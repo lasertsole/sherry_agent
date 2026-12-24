@@ -319,6 +319,15 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:  # noqa: BLE001 - fail-open: the data is already gone
         logger.warning(f"Failed to remove the side-chat link for {session_id}: {e}")
 
+    # (8.5) Fork compression snapshot cache for this session.
+    try:
+        from agent.tools.taskflow.tools._fork_snapshot import clear_fork_snapshot
+
+        if clear_fork_snapshot(session_id):
+            logger.debug(f"Cleared fork snapshot cache for session_id={session_id}")
+    except Exception as e:  # noqa: BLE001 - cache cleanup is best-effort
+        logger.warning(f"Failed to clear fork snapshot cache for session_id={session_id}: {e}")
+
     # (9) Private plan notes produced by this session's subagents.
     try:
         from agent.tools.plan_notes.path import remove_plan_notes_dir

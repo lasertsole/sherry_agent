@@ -1176,15 +1176,29 @@ async def _execute_subagent_scoped(
             inherited_messages: list = []
             if run.fork_from_session_key:
                 try:
-                    from agent.fork import build_fork_messages
-
-                    inherited_messages = await build_fork_messages(
-                        run.fork_from_session_key, skip_inherited_marks=True
+                    from agent.tools.taskflow.tools._fork_snapshot import (
+                        get_branch_fork_messages,
                     )
+
+                    inherited_messages = await get_branch_fork_messages(run.fork_from_session_key)
                 except Exception:
                     logger.debug(
                         "fork checkpoint copy skipped for run {}", run.run_id, exc_info=True
                     )
+                # Each branch child gets an independent copy of the parent's
+                # private plan notes; sibling branches never share later edits.
+                try:
+                    import shutil
+
+                    from agent.tools.plan_notes.path import plan_notes_dir
+
+                    parent_notes = plan_notes_dir(run.fork_from_session_key)
+                    child_notes = plan_notes_dir(run.child_session_key)
+                    if parent_notes.is_dir() and not child_notes.exists():
+                        shutil.copytree(parent_notes, child_notes)
+                        logger.debug("Forked notes dir: {} → {}", parent_notes, child_notes)
+                except Exception:  # noqa: BLE001 - fail-open: fork without notes
+                    logger.debug("Fork notes copy skipped for run {}", run.run_id, exc_info=True)
             # The role-switch message is a control signal: internal and
             # filtered out of compression summaries; run_mode also lets the
             # serializer collapse cross-mode tool noise.
@@ -1456,6 +1470,12 @@ async def _rollback_spawn(
         safe_remove_attachments_dir(attachments_dir, attachments_root_dir)
 
     await delete_subagent_session_for_cleanup(child_session_key)
+    try:
+        from agent.tools.taskflow.tools._fork_snapshot import clear_fork_snapshot
+
+        clear_fork_snapshot(child_session_key)
+    except Exception:  # noqa: BLE001 - cache cleanup is best-effort
+        logger.debug("fork snapshot cleanup skipped for {}", child_session_key, exc_info=True)
     try:
         from agent.tools.plan_notes.path import remove_plan_notes_dir
 

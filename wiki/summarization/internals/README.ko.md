@@ -176,6 +176,10 @@ Reverse signals (stop, undo, roll back, just verify, never mind) end in-flight w
 
 메인 에이전트 전용(`need_update_system_prompt=True`): 압축 후 미들웨어가 시스템 프롬프트를 재구축해 `system_prompt` 상태 키에 기록하므로, 다음 모델 호출은 페르소나 파일 / 장기 기억을 지금 현재 상태 그대로 봅니다. 두 전달 경로: 압축 직후의 `request.override(system_message=SystemMessage(...))`, 그리고 — T1 compact가 이미 일어났지만 안티-스래싱 게이트가 두 번째 압축을 막을 때 — 재구축된 프롬프트는 게이트 경로에서 여전히 전달됩니다(`core.py::_refresh_system_prompt_if_needed`). `@dynamic_prompt` 시스템 프롬프트 미들웨어가 없는 체인(서브에이전트 / 백그라운드 리뷰 파이프라인)은 이 미들웨어가 전달해 주기 때문입니다. 게이트 경로는 요청의 현재 system message와 **내용이 다를 때만** 주입합니다: 내용이 같으면 override도 새 `SystemMessage`도 만들지 않습니다(재주입하지 않음).
 
+## 🪢 포크 전용 압축 스냅샷
+
+TaskFlow 분기 fork는 이제 같은 선행 컨텍스트를 분기마다 각각 압축하지 않습니다. 분기 자식 세션을 dispatch하기 전에 `agent/tools/taskflow/tools/_fork_snapshot.py::prepare_fork_snapshot()`가 **현재 상속된 메시지**(누적 과금 토큰이 아님)를 fork 임계값 `min(int(context_window * 0.60), context_window - 2 * max_output)`과 비교합니다. 임계값에 도달하면 부모 세션에 맞는 `Summarization` 인스턴스를 만들고 실제 `ModelRequest`로 `_aapply_compression_under_lock(request, parent_session_key)`를 호출한 뒤, 반환 메시지를 프로세스 내 유계 LRU(32개, 부모 세션별 async 락)에 캐시합니다. 선행 checkpoint와 컨텍스트는 다시 쓰지 않으며, 스냅샷 생성 중에는 부모 세션의 압축 리뷰/기록 부작용을 억제합니다. 형제 분기는 캐시에서 메시지 복사본을 읽고, fork 재시도는 실패 시 `build_fork_messages()`로 페일오픈합니다. 세션 cleanup/purge와 흐름 종료 cleanup이 캐시를 비웁니다. 각 fork 자식 세션은 부모의 비공개 plan notes도 복사합니다.
+
 ## 📌 등록 지점
 
 ```python

@@ -176,6 +176,10 @@ Reverse signals (stop, undo, roll back, just verify, never mind) end in-flight w
 
 メインエージェントのみ（`need_update_system_prompt=True`）: 圧縮後、ミドルウェアはシステムプロンプトを再構築して `system_prompt` 状態キーに書き込み、次のモデル呼び出しがペルソナファイル / 長期記憶を現時点のまま見るようにします。2 つの配送経路: 圧縮直後の `request.override(system_message=SystemMessage(...))`、および —— T1 の compact が既に起きたがアンチスラッシングゲートが 2 回目を封鎖したとき —— 再構築されたプロンプトはゲート経路でも配送されます（`core.py::_refresh_system_prompt_if_needed`）。`@dynamic_prompt` システムプロンプトミドルウェアを持たないチェーン（サブエージェント / バックグラウンドレビュー パイプライン）はこのミドルウェアの配送に依存するためです。ゲート経路は、リクエストの現在の system message と**内容が異なる場合にのみ**注入します: 内容が一致していれば override も新しい `SystemMessage` も作らず（再注入しません）。
 
+## 🪢 fork 専用圧縮スナップショット
+
+TaskFlow の分岐 fork は、同じ先行コンテキストを分岐ごとに何度も圧縮しません。分岐子セッションを dispatch する前に、`agent/tools/taskflow/tools/_fork_snapshot.py::prepare_fork_snapshot()` が**現在継承しているメッセージ**（累計課金トークンではなく）を fork 閾値 `min(int(context_window * 0.60), context_window - 2 * max_output)` と比較します。閾値に達すると、親セッションに合致する `Summarization` インスタンスを構築し、実 `ModelRequest` で `_aapply_compression_under_lock(request, parent_session_key)` を呼び出し、返却メッセージをプロセス内有界 LRU（32 件、親セッション単位の async ロック付き）へキャッシュします。先行 checkpoint / コンテキストは書き換えず、スナップショット作成時は親セッションの圧縮レビュー・記帳の副作用を抑止します。兄弟分岐はキャッシュからメッセージのコピーを読み、fork 再試行は失敗時に `build_fork_messages()` へフェイルオープンします。セッション cleanup/purge とフロー終端 cleanup はキャッシュを消去します。各 fork 子セッションは親のプライベート plan notes もコピーします。
+
 ## 📌 登録箇所
 
 ```python

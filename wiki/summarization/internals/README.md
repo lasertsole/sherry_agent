@@ -176,6 +176,10 @@ State lives in session-scoped `state_register_mem` under **fourteen** `summariza
 
 Main agent only (`need_update_system_prompt=True`): after a compression the middleware rebuilds the system prompt and writes it to the `system_prompt` state key, so the next model call sees persona files / long-term memory as they are now. Two delivery paths: `request.override(system_message=SystemMessage(...))` directly after compaction, and — when a T1 compact already happened but the anti-thrash gate blocks a second one — the rebuilt prompt is still delivered in the gate path (`core.py::_refresh_system_prompt_if_needed`), because chains without the `@dynamic_prompt` system-prompt middleware (subagent / background-review pipelines) rely on this middleware delivering it. On the gate path the rebuild is injected **only when the request's current system message differs**: if the content already matches, no `override` and no new `SystemMessage` are created (the prompt is not re-injected).
 
+## 🪢 Fork-Only Compression Snapshot
+
+TaskFlow branch forks no longer compress the same predecessor context once per branch. Before a branch child is dispatched, `agent/tools/taskflow/tools/_fork_snapshot.py::prepare_fork_snapshot()` checks the **current inherited messages** (not cumulative billed tokens) against the fork threshold `min(int(context_window * 0.60), context_window - 2 * max_output)`. When crossed, it builds a parent-matched `Summarization` instance and calls `_aapply_compression_under_lock(request, parent_session_key)` with a real `ModelRequest`, then caches the returned messages in a process-local bounded LRU (32 entries, per-parent async lock). The predecessor checkpoint and context are never modified; parent compression reviews/bookkeeping are suppressed for the snapshot pass. Sibling branches read message copies from the snapshot cache, while fork retries fail open to `build_fork_messages()`; session cleanup/purge and flow-terminal cleanup clear the cache. Each fork child also copies the parent's private plan notes.
+
 ## 📌 Registration Sites
 
 ```python

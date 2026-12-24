@@ -352,6 +352,12 @@ async def _finalize_cleanup(run: SubagentRunRecord, reason: str) -> None:
                     )
             await delete_subagent_session_for_cleanup(session_key)
             try:
+                from agent.tools.taskflow.tools._fork_snapshot import clear_fork_snapshot
+
+                clear_fork_snapshot(session_key)
+            except Exception:  # noqa: BLE001 - cache cleanup is best-effort
+                logger.debug("fork snapshot cleanup skipped for {}", session_key)
+            try:
                 from agent.tools.plan_notes.path import remove_plan_notes_dir
 
                 remove_plan_notes_dir(session_key)

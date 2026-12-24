@@ -246,6 +246,20 @@ def _chain_session_input_tokens(session_key: str) -> int:
     return 0
 
 
+def _fork_context_window(fork_from_session_key: str) -> int:
+    """Effective context window of the fork source session (0 = unknown)."""
+    from ._fork_snapshot import resolve_fork_context_window
+
+    return resolve_fork_context_window(fork_from_session_key)
+
+
+def _fork_max_output(fork_from_session_key: str) -> int | None:
+    """Effective output cap of the fork source model (process default fallback)."""
+    from ._fork_snapshot import resolve_fork_max_output
+
+    return resolve_fork_max_output(fork_from_session_key)
+
+
 def _fork_source_for_step(step: dict, steps: list[dict]) -> str | None:
     """The parent child session key a branch-point chain head forks from."""
     deps = [str(dep) for dep in (step.get("depends_on") or []) if str(dep).strip()]
@@ -305,6 +319,23 @@ async def dispatch_taskflow_step(
     mapping = mapping if isinstance(mapping, dict) else {}
     chain_key = str(mapping.get(chain_id) or "").strip() or None
     fork_from = _fork_source_for_step(step, steps)
+    if fork_from:
+        # The dispatch lock serializes sibling branch dispatches, so the first
+        # branch prepares the shared snapshot and later branches reuse it.
+        try:
+            from ._fork_snapshot import prepare_fork_snapshot
+
+            await prepare_fork_snapshot(
+                fork_from,
+                context_window=_fork_context_window(fork_from),
+                max_output=_fork_max_output(fork_from),
+            )
+        except Exception:  # noqa: BLE001 - snapshot preparation is fail-open
+            logger.debug(
+                "fork snapshot preparation skipped for {}",
+                fork_from,
+                exc_info=True,
+            )
     updates: dict[str, str] = {}
     retired: list[str] = []
 

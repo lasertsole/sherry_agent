@@ -176,6 +176,10 @@ Reverse signals (stop, undo, roll back, just verify, never mind) end in-flight w
 
 仅主 agent（`need_update_system_prompt=True`）：压缩后中间件重建系统提示词并写入 `system_prompt` 状态键，让下一次模型调用看到的是当前的人设文件 / 长期记忆。两条送达路径：压缩后直接 `request.override(system_message=SystemMessage(...))`；以及当 T1 已发生过 compact、而防抖闸门又拦下了第二次压缩时，重建的提示词仍会在闸门路径中送达（`core.py::_refresh_system_prompt_if_needed`），因为不带 `@dynamic_prompt` 系统提示词中间件的链路（子 Agent / 后台评审管线）依赖本中间件送达它。闸门路径仅在请求当前 system message **内容不同**时才注入：内容相同则不 override、不新建 `SystemMessage`（不会重复注入）。
 
+## 🪢 仅 fork 使用的压缩快照
+
+TaskFlow 分支 fork 不再让每个分支各压缩一次相同的前驱上下文。在派发分支子会话之前，`agent/tools/taskflow/tools/_fork_snapshot.py::prepare_fork_snapshot()` 会用**当前继承消息**（不是累计计费 token）对照 fork 阈值 `min(int(context_window * 0.60), context_window - 2 * max_output)`；达到阈值时构建与父会话匹配的 `Summarization` 实例，并用真实 `ModelRequest` 调用 `_aapply_compression_under_lock(request, parent_session_key)`，然后把返回消息缓存进进程内有界 LRU（32 项、按父会话加异步锁）。前驱 checkpoint 与上下文保持不变；快照压缩会抑制父会话的压缩复盘/记账副作用。兄弟分支从缓存读取消息副本，fork 重试在失败时回退 `build_fork_messages()`；会话清理/清除和流程终态清理会清空缓存。每个 fork 子会话还会复制父会话的私有 plan notes。
+
 ## 📌 注册点
 
 ```python

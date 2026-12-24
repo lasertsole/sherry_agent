@@ -34,6 +34,13 @@ async def delete_subagent_session_for_cleanup(
         logger.warning("Persisted content cleanup failed for {}: {}", child_session_key, e)
 
     try:
+        from agent.tools.taskflow.tools._fork_snapshot import clear_fork_snapshot
+
+        clear_fork_snapshot(child_session_key)
+    except Exception:  # noqa: BLE001 - cache cleanup is best-effort
+        logger.debug("Fork snapshot cleanup failed for {}", child_session_key)
+
+    try:
         msg = InboundMessage(
             channel="system",
             sender_id="subagent_cleanup",
