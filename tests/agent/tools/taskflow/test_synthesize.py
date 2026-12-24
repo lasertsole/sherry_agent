@@ -20,6 +20,7 @@ Contracts covered:
 import pytest
 
 from agent.tools.taskflow.tools._shared import build_task_with_dep_results
+from config.features import TASKFLOW_INFRA
 
 pytestmark = [pytest.mark.unit]
 
@@ -159,3 +160,64 @@ def test_dependency_done_without_child_key_gets_placeholder():
     # Then the missing child key degrades to the placeholder
     assert _PLACEHOLDER in text
     assert "step-1" in text
+
+
+# ---------------------------------------------------------------------------
+# (d) Phase 1: join steps get bounded upstream handoff automatically
+# ---------------------------------------------------------------------------
+
+
+def _join(depends_on: list[str], **extra: object) -> dict:
+    step: dict = {
+        "step_id": "join",
+        "task": "Integrate the branches.",
+        "depends_on": depends_on,
+        "status": "ready",
+    }
+    step.update(extra)
+    return step
+
+
+def test_join_step_auto_gets_bounded_upstream_results():
+    steps = [_dep_step("step-1", child="child-1"), _dep_step("step-2", child="child-2")]
+    results = [
+        _record("child-1", "A" * 24_000),
+        _record("child-2", "SECOND-FINDING"),
+    ]
+
+    text = build_task_with_dep_results(_join(["step-1", "step-2"]), [*steps], results)
+
+    assert _HEADER in text
+    assert "SECOND-FINDING" in text
+    assert "A" * 4_001 not in text
+    assert len(text) < 20_000
+
+
+def test_join_step_explicit_opt_out_stays_byte_identical():
+    steps = [_dep_step("step-1", child="child-1"), _dep_step("step-2", child="child-2")]
+    results = [_record("child-1", "ONE"), _record("child-2", "TWO")]
+
+    text = build_task_with_dep_results(
+        _join(["step-1", "step-2"], aggregate_deps=False), steps, results
+    )
+
+    assert text == "Integrate the branches."
+
+
+def test_single_dependency_without_flag_stays_unchanged():
+    steps = [_dep_step("step-1", child="child-1")]
+    results = [_record("child-1", "ONE")]
+
+    text = build_task_with_dep_results(_join(["step-1"]), steps, results)
+
+    assert text == "Integrate the branches."
+
+
+def test_join_auto_handoff_respects_disable_flag(monkeypatch):
+    monkeypatch.setitem(TASKFLOW_INFRA, "join_handoff_enabled", False)
+    steps = [_dep_step("step-1", child="child-1"), _dep_step("step-2", child="child-2")]
+    results = [_record("child-1", "ONE"), _record("child-2", "TWO")]
+
+    text = build_task_with_dep_results(_join(["step-1", "step-2"]), steps, results)
+
+    assert text == "Integrate the branches."

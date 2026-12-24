@@ -424,19 +424,26 @@ def build_task_with_dep_results(step: dict, steps: list[dict], results: list[dic
     the dependency step's ``child_session_key`` against the flow's recorded
     result entries (shape: ``{child_session_key, result, result_hash}``), with a
     ``no result recorded`` placeholder for a dependency whose step is unknown or
-    has no recorded result. Without ``aggregate_deps`` (or without dependencies)
-    only the skills + task text comes back, byte-identical to the legacy
-    dispatch for a step that binds no skills.
+    has no recorded result. Join steps (2+ dependencies) get the same bounded
+    handoff automatically when ``join_handoff_enabled`` is on and they do not
+    explicitly opt out with ``"aggregate_deps": false``. Without aggregation (or
+    without dependencies) only the skills + task text comes back, byte-identical
+    to the legacy dispatch for a step that binds no skills.
     """
     from agent.tools.taskflow.tools._skill_prepend import prepend_skills
 
     task = prepend_skills(
         str(step.get("task") or ""), step.get("skills"), expert_id=step.get("expert_id")
     )
-    if not step.get("aggregate_deps"):
-        return task
     depends_on = step.get("depends_on")
     if not depends_on:
+        return task
+    explicit = step.get("aggregate_deps")
+    is_join = isinstance(depends_on, list) and len(depends_on) >= 2
+    auto_join = (
+        explicit is None and is_join and bool(TASKFLOW_INFRA.get("join_handoff_enabled", False))
+    )
+    if not (explicit or auto_join):
         return task
     by_id = {s.get("step_id"): s for s in steps if isinstance(s, dict)}
     results_by_key = {

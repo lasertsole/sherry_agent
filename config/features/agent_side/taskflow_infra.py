@@ -80,6 +80,11 @@ class TaskFlowInfraConfig(TypedDict):
     #: respective bound.
     aggregate_result_per_dep_max_chars: int
     aggregate_result_total_max_chars: int
+    #: Phase 1 bounded join handoff: a step with 2+ dependencies (a join) gets
+    #: its predecessors' bounded results appended under ``## Upstream Results``
+    #: unless it explicitly sets ``aggregate_deps: false``. Default on so the
+    #: Phase 1 A/B measurement runs with handoff enabled; can be toggled off.
+    join_handoff_enabled: bool
     #: Linear chain session reuse (always on): consecutive serial steps share
     #: one child session (same checkpoint thread, new run per step); only newly
     #: planned flows carry chain metadata.
@@ -136,6 +141,7 @@ TASKFLOW_INFRA: TaskFlowInfraConfig = {
     # model's window (the step judge's own result view is 8k).
     "aggregate_result_per_dep_max_chars": 4000,
     "aggregate_result_total_max_chars": 16000,
+    "join_handoff_enabled": True,
     "chain_max_steps": 4,
     "chain_max_tokens": 5_000_000,
 }
