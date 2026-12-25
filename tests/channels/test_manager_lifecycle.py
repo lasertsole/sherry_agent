@@ -256,4 +256,4 @@ class TestAllowFromValidation:
         from channels.manager import _ChannelRegistry
 
         fake = types.SimpleNamespace(config=types.SimpleNamespace(allow_from=["*"]))
-        _ChannelRegistry.validate_allow_from(cast("dict[str, Any]", {"qq": fake}))
+        assert _ChannelRegistry.validate_allow_from(cast("dict[str, Any]", {"qq": fake})) is None
