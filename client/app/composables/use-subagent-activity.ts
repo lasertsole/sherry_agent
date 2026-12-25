@@ -59,10 +59,7 @@ export function useSubagentActivity(runId: Ref<string | null>): UseSubagentActiv
    * @param updated Fresh run record from the backend.
    */
   const mergeRun = (updated: SubagentRun): void => {
-    const merge = (list: SubagentRun[]): SubagentRun[] =>
-      list.map(entry => (entry.run_id === updated.run_id ? { ...entry, ...updated } : entry));
-    store.allTaskRuns = merge(store.allTaskRuns ?? []);
-    store.taskRuns = merge(store.taskRuns ?? []);
+    store.mergeRun(updated);
   };
 
   /**

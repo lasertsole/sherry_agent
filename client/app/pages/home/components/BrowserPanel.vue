@@ -178,20 +178,24 @@
             }"
             :data-responsive-width="viewport.width"
             :data-responsive-height="viewport.height">
-            <img
+            <div
               v-if="cdp && frameSrc"
-              :src="frameSrc"
-              class="h-full w-full border-0 outline-none"
-              alt=""
-              draggable="false"
+              class="h-full w-full outline-none"
               tabindex="0"
-              data-test="browser-frame"
-              @pointerdown="onPointer($event, 'down')"
-              @pointerup="onPointer($event, 'up')"
-              @pointermove="onPointer($event, 'move')"
-              @wheel.prevent="onWheel"
+              data-test="browser-free-cdp-surface"
               @keydown="onKeyDown"
-              @keyup="onKeyUp" />
+              @keyup="onKeyUp">
+              <img
+                :src="frameSrc"
+                class="h-full w-full border-0 outline-none"
+                alt=""
+                draggable="false"
+                data-test="browser-frame"
+                @pointerdown="onPointer($event, 'down')"
+                @pointerup="onPointer($event, 'up')"
+                @pointermove="onPointer($event, 'move')"
+                @wheel.prevent="onWheel" />
+            </div>
             <div
               v-else-if="cdp"
               class="flex h-full w-full items-center justify-center text-xs text-gray-400 dark:text-gray-500">

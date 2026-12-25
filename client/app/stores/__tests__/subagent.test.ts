@@ -56,4 +56,39 @@ describe('stores/subagent', () => {
       )
     ).toBe(true);
   });
+
+  it('exposes actions for every sync write instead of reach-in field mutation', () => {
+    const r1 = makeRun({ run_id: 'r1' });
+    const r2 = makeRun({ run_id: 'r2' });
+
+    store.setTaskRuns([r1]);
+    store.setAllTaskRuns([r1, r2]);
+    expect(store.taskRuns).toEqual([r1]);
+    expect(store.allTaskRuns).toEqual([r1, r2]);
+
+    store.setCachedRuns([r2], [r2]);
+    expect(store.taskRuns).toEqual([r2]);
+    expect(store.allTaskRuns).toEqual([r2]);
+
+    store.setTaskLoading(true);
+    store.setLastTasksFetchedAt(1234);
+    store.setSubagentWsReady(true);
+    store.setSubagentValidSessionIds(new Set(['s1']));
+    expect(store.taskLoading).toBe(true);
+    expect(store.lastTasksFetchedAt).toBe(1234);
+    expect(store.subagentWsReady).toBe(true);
+    expect(store.subagentValidSessionIds.has('s1')).toBe(true);
+
+    store.setTaskRuns([r1]);
+    store.setAllTaskRuns([r1, r2]);
+    store.mergeRun(makeRun({ run_id: 'r1', task: 'steered' }));
+    expect(store.taskRuns[0]!.task).toBe('steered');
+    expect(store.allTaskRuns[0]!.task).toBe('steered');
+    expect(store.allTaskRuns[1]).toEqual(r2);
+
+    store.setActiveActivityRun('r1');
+    expect(store.activeActivityRunId).toBe('r1');
+    store.setActiveActivityRun(null);
+    expect(store.activeActivityRunId).toBeNull();
+  });
 });

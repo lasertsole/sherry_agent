@@ -43,6 +43,75 @@ export const useSubagentStore = defineStore('subagent', () => {
     activeActivityRunId.value = runId;
   }
 
+  /**
+   * Replace the session-filtered run list.
+   * @param runs Runs belonging to the current session.
+   */
+  function setTaskRuns(runs: SubagentRun[]): void {
+    taskRuns.value = runs;
+  }
+
+  /**
+   * Replace the global (all-sessions) run list.
+   * @param runs Runs across all sessions.
+   */
+  function setAllTaskRuns(runs: SubagentRun[]): void {
+    allTaskRuns.value = runs;
+  }
+
+  /**
+   * Replace both lists from one Dexie cache snapshot so they never diverge.
+   * @param sessionRuns Session-filtered runs.
+   * @param allRuns All-sessions runs.
+   */
+  function setCachedRuns(sessionRuns: SubagentRun[], allRuns: SubagentRun[]): void {
+    taskRuns.value = sessionRuns;
+    allTaskRuns.value = allRuns;
+  }
+
+  /**
+   * Toggle the loading indicator for background-task fetches.
+   * @param loading Whether a fetch is in flight.
+   */
+  function setTaskLoading(loading: boolean): void {
+    taskLoading.value = loading;
+  }
+
+  /**
+   * Record the timestamp of the last successful backend fetch.
+   * @param timestamp Epoch milliseconds of the fetch.
+   */
+  function setLastTasksFetchedAt(timestamp: number): void {
+    lastTasksFetchedAt.value = timestamp;
+  }
+
+  /**
+   * Mark whether the `/subagents/ws` ready handshake has been seen.
+   * @param ready Whether the ready frame arrived.
+   */
+  function setSubagentWsReady(ready: boolean): void {
+    subagentWsReady.value = ready;
+  }
+
+  /**
+   * Replace the set of session ids that still exist on the server.
+   * @param ids Valid session ids.
+   */
+  function setSubagentValidSessionIds(ids: Set<string>): void {
+    subagentValidSessionIds.value = ids;
+  }
+
+  /**
+   * Merge a freshly steered run into both lists without waiting for the next WS frame.
+   * @param updated Fresh run record from the backend.
+   */
+  function mergeRun(updated: SubagentRun): void {
+    const merge = (list: SubagentRun[]): SubagentRun[] =>
+      list.map(entry => (entry.run_id === updated.run_id ? { ...entry, ...updated } : entry));
+    taskRuns.value = merge(taskRuns.value);
+    allTaskRuns.value = merge(allTaskRuns.value);
+  }
+
   return {
     // State
     taskRuns,
@@ -54,6 +123,14 @@ export const useSubagentStore = defineStore('subagent', () => {
     activeActivityRunId,
     // Behavior
     isRunning,
-    setActiveActivityRun
+    setActiveActivityRun,
+    setTaskRuns,
+    setAllTaskRuns,
+    setCachedRuns,
+    setTaskLoading,
+    setLastTasksFetchedAt,
+    setSubagentWsReady,
+    setSubagentValidSessionIds,
+    mergeRun
   };
 });

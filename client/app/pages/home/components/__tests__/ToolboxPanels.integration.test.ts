@@ -430,6 +430,12 @@ describe('BrowserPanel — CDP mode', () => {
     const frame = wrapper.get('[data-test="browser-frame"]');
     expect(frame.element.tagName).toBe('IMG');
     expect(frame.attributes('src')).toBe('data:image/jpeg;base64,AAA');
+    // F23: keyboard focus lands on a div, never on an unlabeled <img>.
+    const surface = wrapper.get('[data-test="browser-cdp-surface"]');
+    expect(surface.element.tagName).toBe('DIV');
+    expect(surface.attributes('tabindex')).toBe('0');
+    expect(frame.attributes('tabindex')).toBeUndefined();
+    expect(frame.attributes('alt')).toBe('');
     // The address bar mirrors the server's page, and back follows its history.
     expect(wrapper.get('[data-test="browser-address"]').element.value).toBe('https://x.test');
     expect(wrapper.get('[data-test="browser-back"]').attributes('disabled')).toBeUndefined();
@@ -555,9 +561,12 @@ describe('BrowserPanel — CDP mode', () => {
     await flushPromises();
 
     const rendered = wrapper.get('[data-test="browser-frame"]');
-    // The free-size picture must be focusable: without a tabindex the click
-    // cannot move focus onto it and every forwarded key goes astray.
-    expect(rendered.attributes('tabindex')).toBe('0');
+    // F23: the free-size picture's wrapper is focusable (the <img> itself is
+    // decorative with alt=""); without a tabindex on the div the click cannot
+    // move focus onto it and every forwarded key goes astray.
+    const surface = wrapper.get('[data-test="browser-free-cdp-surface"]');
+    expect(surface.attributes('tabindex')).toBe('0');
+    expect(rendered.attributes('tabindex')).toBeUndefined();
     // happy-dom reports a zero-size rect, so the render scale is 1: screen x
     // becomes the page's CSS x directly.
     await rendered.trigger('pointerdown', { clientX: 120, clientY: 240, button: 0, buttons: 1, pointerType: 'mouse' });

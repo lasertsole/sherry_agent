@@ -35,7 +35,18 @@ function makeRun(overrides: Record<string, unknown> = {}) {
  * @param runs
  */
 function setStore(runs: ReturnType<typeof makeRun>[]) {
-  storeState.store = reactive({ allTaskRuns: [...runs], taskRuns: [...runs] });
+  type Run = ReturnType<typeof makeRun>;
+  const state = reactive({
+    allTaskRuns: [...runs],
+    taskRuns: [...runs],
+    mergeRun(updated: Run) {
+      const merge = (list: Run[]) =>
+        list.map(entry => (entry.run_id === updated.run_id ? { ...entry, ...updated } : entry));
+      state.allTaskRuns = merge(state.allTaskRuns);
+      state.taskRuns = merge(state.taskRuns);
+    }
+  });
+  storeState.store = state;
 }
 
 describe('useSubagentActivity', () => {
@@ -85,10 +96,12 @@ describe('useSubagentActivity', () => {
     const updated = makeRun({ task: 'updated task' });
     bridge.steerSubagentRun.mockResolvedValue(updated);
     const activity = useSubagentActivity(ref('run-1'));
+    const mergeRun = vi.spyOn(storeState.store!, 'mergeRun');
 
     await expect(activity.steer('  focus on tests  ')).resolves.toBe(true);
 
     expect(bridge.steerSubagentRun).toHaveBeenCalledWith('run-1', { new_instructions: 'focus on tests' });
+    expect(mergeRun).toHaveBeenCalledWith(updated);
     const store = storeState.store as { allTaskRuns: Array<{ task: string }>; taskRuns: Array<{ task: string }> };
     expect(store.allTaskRuns[0]!.task).toBe('updated task');
     expect(store.taskRuns[0]!.task).toBe('updated task');

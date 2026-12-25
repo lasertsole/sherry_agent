@@ -462,16 +462,54 @@ vi.stubGlobal('useProjectDirectoryStore', () =>
 // defaults keep the session page mountable with nothing running.
 vi.stubGlobal('useRunningCommandsStore', () => Vue.reactive({ commands: [], sync: () => {} }));
 
-vi.stubGlobal('useSubagentStore', () =>
-  Vue.reactive({
-    taskRuns: [],
-    allTaskRuns: [],
+vi.stubGlobal('useSubagentStore', () => {
+  const state = Vue.reactive({
+    taskRuns: [] as unknown[],
+    allTaskRuns: [] as unknown[],
     taskLoading: false,
+    lastTasksFetchedAt: 0,
     subagentWsReady: false,
-    subagentValidSessionIds: new Set(),
-    isRunning: () => false
-  })
-);
+    subagentValidSessionIds: new Set<string>(),
+    activeActivityRunId: null as string | null,
+    isRunning: () => false,
+    setActiveActivityRun(runId: string | null) {
+      state.activeActivityRunId = runId;
+    },
+    setTaskRuns(runs: unknown[]) {
+      state.taskRuns = runs;
+    },
+    setAllTaskRuns(runs: unknown[]) {
+      state.allTaskRuns = runs;
+    },
+    setCachedRuns(sessionRuns: unknown[], allRuns: unknown[]) {
+      state.taskRuns = sessionRuns;
+      state.allTaskRuns = allRuns;
+    },
+    setTaskLoading(loading: boolean) {
+      state.taskLoading = loading;
+    },
+    setLastTasksFetchedAt(timestamp: number) {
+      state.lastTasksFetchedAt = timestamp;
+    },
+    setSubagentWsReady(ready: boolean) {
+      state.subagentWsReady = ready;
+    },
+    setSubagentValidSessionIds(ids: Set<string>) {
+      state.subagentValidSessionIds = ids;
+    },
+    mergeRun(updated: { run_id: string }) {
+      const merge = (list: unknown[]) =>
+        list.map(entry =>
+          typeof entry === 'object' && entry !== null && (entry as { run_id?: string }).run_id === updated.run_id
+            ? { ...entry, ...updated }
+            : entry
+        );
+      state.taskRuns = merge(state.taskRuns);
+      state.allTaskRuns = merge(state.allTaskRuns);
+    }
+  });
+  return state;
+});
 
 // `useRightSidebarStore` backs the home shell's collapsible right sidebar
 // (log-viewer / statistics tabs) as a Nuxt auto-imported store. The default

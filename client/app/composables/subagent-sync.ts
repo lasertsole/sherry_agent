@@ -51,7 +51,7 @@ export async function loadSubagentValidSessions(): Promise<void> {
   if (subagentSessionsLoaded) return;
   try {
     const set = await getExistingSessionIds();
-    useSubagentStore().subagentValidSessionIds = set;
+    useSubagentStore().setSubagentValidSessionIds(set);
     subagentSessionsLoaded = true;
   } catch (error) {
     // A fetch failure must not block the UI: it is equivalent to "unable to confirm the target session", so the button is simply hidden as if there were no valid target.
@@ -100,10 +100,9 @@ export async function refreshFromCache(sid?: string): Promise<void> {
   try {
     const cached = await readCachedRuns();
     // The global cache is cumulative data across "all sessions" (the Dexie table is global); map it directly into the global task view data
-    store.allTaskRuns = cached.map(toSubagentRun);
     // Session-filtered view: what the toolbar's running-work entry reads (badge + popover).
     const target = resolveSid(sid);
-    store.taskRuns = target ? filterBySession(cached, target) : [];
+    store.setCachedRuns(target ? filterBySession(cached, target) : [], cached.map(toSubagentRun));
   } catch {
     // Ignore cache read failures; the next loadTaskRuns acts as the fallback
   }
@@ -116,14 +115,12 @@ export async function refreshFromCache(sid?: string): Promise<void> {
 export async function loadTaskRuns(sid?: string): Promise<void> {
   const store = useSubagentStore();
   const target = resolveSid(sid);
-  store.taskLoading = true;
+  store.setTaskLoading(true);
   // 1) Local cache first: read IndexedDB and render immediately, so refreshes / first paint never show an empty window
   try {
     const cached = await readCachedRuns();
-    if (target) store.taskRuns = filterBySession(cached, target);
-    else store.taskRuns = [];
     // Global view sync: regardless of whether there is a target, the global task list always comes from the full cache
-    store.allTaskRuns = cached.map(toSubagentRun);
+    store.setCachedRuns(target ? filterBySession(cached, target) : [], cached.map(toSubagentRun));
   } catch (e) {
     logUtil.w('[useSubagentTasks] Failed to read local subtask cache, falling back to server:', e);
   }
@@ -133,16 +130,15 @@ export async function loadTaskRuns(sid?: string): Promise<void> {
       const runs = await fetchSessionRuns(target);
       await cacheRuns(runs);
       const cached = await readCachedRuns();
-      store.taskRuns = filterBySession(cached, target);
       // After the fetch the full cache is up to date, so refresh the global task list too
-      store.allTaskRuns = cached.map(toSubagentRun);
-      store.lastTasksFetchedAt = Date.now();
+      store.setCachedRuns(filterBySession(cached, target), cached.map(toSubagentRun));
+      store.setLastTasksFetchedAt(Date.now());
     } catch (e) {
       // Network failure: keep the Dexie cache as fallback instead of clearing the list, avoiding first-paint flicker
       logUtil.e('[useSubagentTasks] Failed to fetch subagent run records (falling back to local cache)', e);
     }
   }
-  store.taskLoading = false;
+  store.setTaskLoading(false);
 }
 
 /**
@@ -158,7 +154,7 @@ export function setupSubagentWs(): void {
   useSubagentWs({
     onReconnect: () => {
       // After a successful reconnect the server re-sends ready; trigger another full gap-fill fetch at that point
-      useSubagentStore().subagentWsReady = false;
+      useSubagentStore().setSubagentWsReady(false);
     }
   });
 
@@ -178,7 +174,7 @@ export function setupSubagentWs(): void {
   // ready: the server is ready; trigger one full gap-fill (recovers events missed before the connection was established)
   on('ws:subagents:ready', () => {
     const store = useSubagentStore();
-    store.subagentWsReady = true;
+    store.setSubagentWsReady(true);
     // One gap-fill per (re)connect: frames sent while the socket was down are
     // lost, and the tasks button's badge reads these lists.
     void loadTaskRuns();
@@ -204,7 +200,7 @@ export function initTasks(sid?: string): void {
     void loadTaskRuns(target);
   } else if (!target) {
     // No sid (root path): clear the list
-    store.taskRuns = [];
+    store.setTaskRuns([]);
   }
 }
 
