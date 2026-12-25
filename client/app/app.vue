@@ -15,7 +15,7 @@
   <!-- Desktop close-to-tray prompt: the Rust shell prevents the default close
        and emits close-requested; this component decides (or asks). -->
   <CloseToTrayDialog />
-  <Toast position="bottom-right" />
+  <Toast position="top-right" />
   <!-- Global confirm dialog (ConfirmationService is auto-registered along with components by
        @primevue/nuxt-module): destructive operations such as deleting a session/background task
        all go through useConfirm(), replacing native window.confirm -->
@@ -29,6 +29,9 @@
       :class="{ 'conn-banner--warn': bannerState === 'backend-down' }"
       role="status"
       aria-live="polite">
+      <i
+        class="pi pi-exclamation-triangle"
+        aria-hidden="true" />
       {{ connectionBannerText }}
     </div>
   </Transition>
@@ -184,20 +187,23 @@ function persistLocalePreference(code: LocaleCode) {
   text-align: center;
   font-size: 0.875rem;
   font-weight: 500;
-  color: #fff;
-  background-color: #dc2626; /* red-600: browser offline */
+  color: var(--danger);
+  background: var(--overlay);
+  height: 32px;
+  padding: 5px;
+  border-top: 1px solid var(--line);
   box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
 }
 
 /* Network online but backend unreachable: step down one level to amber, reducing "offline" panic */
 .conn-banner--warn {
-  background-color: #d97706; /* amber-600 */
+  color: var(--warning);
 }
 
 /* Banner fade in/out (paired with <Transition name="conn-fade">) */
 .conn-fade-enter-active,
 .conn-fade-leave-active {
-  transition: opacity 0.25s ease;
+  transition: opacity 0.16s ease;
 }
 .conn-fade-enter-from,
 .conn-fade-leave-to {

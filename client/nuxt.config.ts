@@ -3,43 +3,68 @@ import tailwindcss from '@tailwindcss/vite';
 import Aura from '@primevue/themes/aura';
 import { definePreset } from '@primevue/themes';
 
-// Custom dark theme preset
-const NoirPreset = definePreset(Aura, {
+// Keep PrimeVue and teleported overlays on the same root variables as Tailwind.
+function scheme(dark: boolean) {
+  return {
+    primary: {
+      color: 'var(--accent)',
+      inverseColor: 'var(--on-accent)',
+      hoverColor: 'var(--accent-hover)',
+      activeColor: 'var(--accent-down)'
+    },
+    highlight: {
+      background: 'var(--selected)',
+      focusBackground: 'var(--pressed)',
+      color: 'var(--accent)',
+      focusColor: 'var(--ink)'
+    },
+    surface: {
+      0: '#ffffff',
+      50: '#f7f8f6',
+      100: '#eff1ee',
+      200: '#e1e4de',
+      300: '#c9cec6',
+      400: '#aeb4ab',
+      500: '#737973',
+      600: '#585c58',
+      700: '#393b3c',
+      800: '#27282a',
+      900: '#1d1e20',
+      950: '#141414'
+    },
+    text: { color: 'var(--ink)', hoverColor: 'var(--ink)', mutedColor: 'var(--muted)', hoverMutedColor: 'var(--ink)' },
+    content: { background: 'var(--surface)', hoverBackground: 'var(--hover)', borderColor: 'var(--line)' },
+    formField: {
+      background: dark ? 'var(--raised)' : 'var(--surface)',
+      borderColor: 'var(--outline)',
+      placeholderColor: 'var(--muted)',
+      focusBorderColor: 'var(--accent)',
+      color: 'var(--ink)'
+    },
+    overlay: Object.fromEntries(
+      ['select', 'popover', 'modal'].map(key => [
+        key,
+        { background: 'var(--overlay)', borderColor: 'var(--line)', color: 'var(--ink)' }
+      ])
+    )
+  };
+}
+const WorkbenchPreset = definePreset(Aura, {
   semantic: {
     primary: {
-      50: '{slate.50}',
-      100: '{slate.100}',
-      200: '{slate.200}',
-      300: '{slate.300}',
-      400: '{slate.400}',
-      500: '{slate.500}',
-      600: '{slate.600}',
-      700: '{slate.700}',
-      800: '{slate.800}',
-      900: '{slate.900}',
-      950: '{slate.950}'
+      50: '#f4faef',
+      100: '#e6f5d8',
+      200: '#cef1aa',
+      300: '#b5ee80',
+      400: '#a1e65d',
+      500: '#75b837',
+      600: '#528d23',
+      700: '#356d19',
+      800: '#295717',
+      900: '#204514',
+      950: '#12280a'
     },
-    // PrimeVue 4.5's Aura dark surface carries a warm/red tint. Pin the dark
-    // surface scale to neutral zinc (surface 0 near-black) so the shell and
-    // every teleported overlay share the same neutral background.
-    colorScheme: {
-      dark: {
-        surface: {
-          0: '#0a0a0a',
-          50: '{zinc.50}',
-          100: '{zinc.100}',
-          200: '{zinc.200}',
-          300: '{zinc.300}',
-          400: '{zinc.400}',
-          500: '{zinc.500}',
-          600: '{zinc.600}',
-          700: '{zinc.700}',
-          800: '{zinc.800}',
-          900: '{zinc.900}',
-          950: '{zinc.950}'
-        }
-      }
-    }
+    colorScheme: { light: scheme(false), dark: scheme(true) }
   }
 });
 
@@ -50,9 +75,7 @@ export default defineNuxtConfig({
     head: {
       title: process.env.VITE_APP_NAME,
       link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
-      meta: [
-        { name: 'viewport', content: 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no' }
-      ]
+      meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1.0' }]
     }
   },
 
@@ -106,7 +129,7 @@ export default defineNuxtConfig({
   primevue: {
     options: {
       theme: {
-        preset: NoirPreset,
+        preset: WorkbenchPreset,
         options: {
           // Configure the class name that triggers dark mode
           darkModeSelector: '.dark'
@@ -148,7 +171,7 @@ export default defineNuxtConfig({
   // the release bundle is audited by packaging/check_release.py. docs/ is the
   // VitePress site, not an app source tree.
   ignore: ['**/src-tauri/**', 'docs/**', '**/__tests__/**', '**/*.test.*', '**/*.spec.*'],
-  css: ['katex/dist/katex.min.css', '~/assets/css/main.css'],
+  css: ['~/assets/css/main.css', '~/assets/css/workbench.css'],
 
   // Global directives
   vue: {

@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full flex-col gap-4 p-5 text-theme-main">
+  <div class="wb-agent @container flex h-full flex-col gap-4 p-4 text-theme-main">
     <header class="flex items-center justify-between">
       <div>
         <h1 class="m-0 text-lg font-semibold">{{ t('superagent.title') }}</h1>
@@ -9,13 +9,15 @@
         class="rounded px-2 py-1 text-xs"
         :class="error ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'"
         data-test="superagent-status">
-        {{ error || (state?.paused ? t('superagent.paused') : t('superagent.healthy')) }}
+        {{
+          error || (!state ? t('workbench.loading') : state.paused ? t('superagent.paused') : t('superagent.healthy'))
+        }}
       </span>
     </header>
 
     <!-- Operator console: run history + one run's full chat / ledger / summary -->
     <section
-      class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]"
+      class="grid min-h-0 flex-1 grid-cols-1 gap-4 @min-[780px]:grid-cols-[280px_1fr]"
       data-test="superagent-run-console">
       <aside
         class="flex min-h-0 flex-col rounded border border-gray-200 p-3 dark:border-gray-700"
@@ -233,7 +235,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onActivated, onDeactivated, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import SubagentTrajectory from '../home/components/SubagentTrajectory.vue';
@@ -335,12 +337,17 @@ const request = async (path: string) => {
   return response.json();
 };
 
+let polling = false;
 const poll = async () => {
+  if (polling) return;
+  polling = true;
   try {
     state.value = (await request('/state')) as PanelState;
     error.value = '';
   } catch (e) {
     error.value = describeError(e);
+  } finally {
+    polling = false;
   }
 };
 
@@ -376,14 +383,24 @@ watch(
   }
 );
 
-onMounted(() => {
+function resume() {
+  if (timer !== undefined) return;
   void poll();
-  timer = setInterval(() => void poll(), 2000);
+  timer = setInterval(() => {
+    if (!document.hidden) void poll();
+  }, 2000);
+}
+function pause() {
+  clearInterval(timer);
+  timer = undefined;
+}
+onActivated(resume);
+onDeactivated(pause);
+onMounted(() => {
+  resume();
   setupSubagentWs();
   void refreshFromCache();
 });
 
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer);
-});
+onBeforeUnmount(pause);
 </script>

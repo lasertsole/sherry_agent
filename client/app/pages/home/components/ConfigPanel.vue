@@ -1,7 +1,7 @@
 <template>
   <!-- Right-sidebar tab body: mounted and unmounted with its tab, which drives
        loadContent / onHide; the sidebar owns the tab label and its close button. -->
-  <div class="flex flex-col gap-3 h-full min-h-0 overflow-auto p-4 min-w-[420px]">
+  <div class="flex flex-col gap-3 h-full min-h-0 overflow-auto p-4 min-w-0">
     <!-- Loading skeleton: tab strip + a form-shaped body, so the panel does
          not open as a lone spinner. -->
     <div
@@ -64,7 +64,7 @@
             <div
               v-else
               class="w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-400 dark:text-gray-500"
-              :style="{ aspectRatio: String(backgroundAspect) }">
+              :style="{ aspectRatio: String(backgroundAspect), maxHeight: '30vh' }">
               <i class="pi pi-image mr-2" />
               <span class="text-sm">{{ t('config.background.title') }}</span>
             </div>
@@ -1246,5 +1246,37 @@ onBeforeUnmount(onHide);
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* At desktop widths use a persistent category list beside the form. */
+@container (min-width: 850px) {
+  :deep(.p-tabview) {
+    flex-direction: row;
+    gap: 20px;
+  }
+  :deep(.p-tabview-tablist-container) {
+    max-width: 200px;
+    overflow: auto;
+    padding-right: 8px;
+    border-right: 1px solid var(--line);
+  }
+  :deep(.p-tabview-tablist) {
+    flex-direction: column;
+    align-items: stretch;
+    border: 0;
+  }
+  :deep(.p-tabview-tablist-item) {
+    text-align: left;
+  }
+  :deep(.p-tabview-tablist-item-link) {
+    justify-content: flex-start;
+  }
+  :deep(.p-tabview-active-bar) {
+    display: none;
+  }
+  :deep(.p-tabview-panels) {
+    min-width: 0;
+    padding-top: 0;
+  }
 }
 </style>

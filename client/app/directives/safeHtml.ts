@@ -394,6 +394,7 @@ const render = (el: HTMLElement, value: string | null | undefined, fragment: boo
     streaming: el.dataset.streaming === 'true'
   });
   void enhance(el);
+  if (!fragment && el.dataset.streaming !== 'true' && value?.includes('$')) rerenderWhenKatexReady(el);
 };
 
 /**
@@ -426,7 +427,6 @@ export const vSafeHtml: ObjectDirective<HTMLElement, string | null | undefined> 
     const keyHandler = delegatedKey.bind(null);
     delegatedKeyHandlers.set(el, keyHandler);
     el.addEventListener('keydown', keyHandler);
-    if (!fragment) rerenderWhenKatexReady(el);
   },
   updated(el, binding) {
     const fragment = Boolean(binding.modifiers && 'fragment' in binding.modifiers);
@@ -442,7 +442,10 @@ export const vSafeHtml: ObjectDirective<HTMLElement, string | null | undefined> 
     }
     if (state.streaming !== streaming) {
       state.streaming = streaming;
-      if (!streaming) void enhance(el);
+      if (!streaming) {
+        void enhance(el);
+        if (!fragment && binding.value?.includes('$')) rerenderWhenKatexReady(el);
+      }
     }
   },
   unmounted(el) {

@@ -135,6 +135,7 @@ export interface SystemDirEntry {
 
 /** Response of `GET /system/dirs`. */
 export interface SystemDirLevel {
+  roots?: string[];
   /** Absolute, symlink-resolved path of the level. */
   path: string;
   /** Parent directory, or null at the filesystem root (the "go up" stop). */
@@ -153,6 +154,7 @@ export async function fetchSystemDirs(path = ''): Promise<SystemDirLevel> {
   const res = await fetchApiPayload<{
     path?: string;
     parent?: string | null;
+    roots?: string[];
     entries?: SystemDirEntry[];
     truncated?: boolean;
     total?: number;
@@ -161,10 +163,13 @@ export async function fetchSystemDirs(path = ''): Promise<SystemDirLevel> {
     opts: { path },
     method: 'get'
   });
-  if (!res) throw new Error('system folder request failed');
+  if (!res || typeof res.path !== 'string' || !Array.isArray(res.entries)) {
+    throw new Error('system folder request failed');
+  }
   return {
     path: res.path ?? path,
     parent: res.parent ?? null,
+    roots: res.roots ?? [],
     entries: res.entries ?? [],
     truncated: res.truncated === true,
     total: res.total ?? (res.entries ?? []).length

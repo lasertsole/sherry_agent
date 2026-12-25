@@ -106,7 +106,7 @@ describe('ProjectDirectoryPicker', () => {
     const wrapper = await mountPicker(true, '/home/me');
 
     expect(bridgeModule.fetchSystemDirs).toHaveBeenCalledWith('/home/me');
-    expect(wrapper.get('[data-test="dir-picker-path"]').text()).toBe('/home/me');
+    expect((wrapper.get('[data-test="dir-picker-path"]').element as HTMLInputElement).value).toBe('/home/me');
     const names = wrapper.findAll('[data-test="dir-picker-entry"]').map(e => e.attributes('data-name'));
     expect(names).toEqual(['proj-x', 'docs']);
   });
@@ -115,7 +115,7 @@ describe('ProjectDirectoryPicker', () => {
     const wrapper = await mountPicker(true, '');
 
     expect(bridgeModule.fetchSystemDirs).toHaveBeenCalledWith('');
-    expect(wrapper.get('[data-test="dir-picker-path"]').text()).toBe('/home/me');
+    expect((wrapper.get('[data-test="dir-picker-path"]').element as HTMLInputElement).value).toBe('/home/me');
   });
 
   it('enters a folder on click and shows its (empty) level', async () => {
@@ -125,7 +125,7 @@ describe('ProjectDirectoryPicker', () => {
     await flushPromises();
 
     expect(bridgeModule.fetchSystemDirs).toHaveBeenLastCalledWith('/home/me/proj-x');
-    expect(wrapper.get('[data-test="dir-picker-path"]').text()).toBe('/home/me/proj-x');
+    expect((wrapper.get('[data-test="dir-picker-path"]').element as HTMLInputElement).value).toBe('/home/me/proj-x');
     expect(wrapper.find('[data-test="dir-picker-empty"]').exists()).toBe(true);
   });
 
@@ -134,11 +134,11 @@ describe('ProjectDirectoryPicker', () => {
 
     await wrapper.get('[data-test="dir-picker-up"]').trigger('click');
     await flushPromises();
-    expect(wrapper.get('[data-test="dir-picker-path"]').text()).toBe('/home');
+    expect((wrapper.get('[data-test="dir-picker-path"]').element as HTMLInputElement).value).toBe('/home');
 
     await wrapper.get('[data-test="dir-picker-up"]').trigger('click');
     await flushPromises();
-    expect(wrapper.get('[data-test="dir-picker-path"]').text()).toBe('/');
+    expect((wrapper.get('[data-test="dir-picker-path"]').element as HTMLInputElement).value).toBe('/');
 
     // Root has no parent: the button is disabled rather than walking nowhere.
     expect(wrapper.get('[data-test="dir-picker-up"]').attributes('disabled')).toBeDefined();
@@ -171,6 +171,27 @@ describe('ProjectDirectoryPicker', () => {
     expect(bridge.setProjectDirectory).toHaveBeenCalledWith('sid-1', '/home/me');
     expect(wrapper.emitted('update:visible')).toBeUndefined();
     expect(wrapper.get('[data-test="dir-picker-bind-error"]').text()).toContain('cannot be resolved');
+  });
+
+  it('binds an absolute path pasted from a different drive', async () => {
+    bridge.setProjectDirectory.mockResolvedValue({ ok: true, pending: false, state: stateOf('G:/projects') });
+    const wrapper = await mountPicker();
+    await wrapper.get('[data-test="dir-picker-path"]').setValue('G:/projects');
+    await wrapper.get('[data-test="dir-picker-select"]').trigger('click');
+    await flushPromises();
+    expect(bridge.setProjectDirectory).toHaveBeenCalledWith('sid-1', 'G:/projects');
+  });
+
+  it('switches browsing locations across drives without binding the session', async () => {
+    const roots = ['C:/Users/me', 'G:/projects'];
+    bridgeModule.fetchSystemDirs.mockImplementation(async path => ({
+      path: path || roots[0], parent: null, entries: [], total: 0, truncated: false, roots
+    }));
+    const wrapper = await mountPicker(true, roots[0]);
+    await wrapper.get('select').setValue('G:/projects');
+    await flushPromises();
+    expect((wrapper.get('[data-test="dir-picker-path"]').element as HTMLInputElement).value).toBe('G:/projects');
+    expect(bridge.setProjectDirectory).not.toHaveBeenCalled();
   });
 
   it('reports a listing failure without binding anything', async () => {

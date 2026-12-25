@@ -20,13 +20,26 @@
           :aria-label="t('toolbar.projectDirectory.pickerUp')"
           data-test="dir-picker-up"
           @click="goUp" />
-        <span
-          class="min-w-0 truncate font-mono text-xs text-gray-600 dark:text-gray-300"
-          :title="currentPath"
-          data-test="dir-picker-path">
-          {{ currentPath || t('toolbar.projectDirectory.pickerHome') }}
-        </span>
+        <input
+          v-model="address"
+          class="dir-address"
+          :aria-label="t('toolbar.projectDirectory.pickerAddress')"
+          :placeholder="t('toolbar.projectDirectory.pickerAddress')"
+          :disabled="loading || binding"
+          data-test="dir-picker-path"
+          @input="typedAddress = true"
+          @keydown.enter.prevent="load(address.trim())" />
       </div>
+      <select
+        v-if="roots.length"
+        class="dir-address"
+        :aria-label="t('toolbar.projectDirectory.pickerLocations')"
+        :disabled="loading || binding"
+        :value="roots.includes(address) ? address : ''"
+        @change="load(($event.target as HTMLSelectElement).value)">
+        <option disabled value="">{{ t('toolbar.projectDirectory.pickerLocations') }}</option>
+        <option v-for="root in roots" :key="root" :value="root">{{ root }}</option>
+      </select>
 
       <div class="h-64 overflow-auto rounded border border-solid border-gray-100 p-1 dark:border-gray-700">
         <div
@@ -89,7 +102,7 @@
         <Button
           :label="t('toolbar.projectDirectory.pickerSelect')"
           icon="pi pi-check"
-          :disabled="!currentPath || loading"
+          :disabled="!canBind"
           data-test="dir-picker-select"
           @click="apply" />
       </div>
@@ -115,7 +128,14 @@ const store = useProjectDirectoryStore();
 const level = ref<SystemDirLevel | null>(null);
 const loading = ref(false);
 const error = ref<string | null>(null);
-const currentPath = computed(() => level.value?.path ?? '');
+const address = ref('');
+const roots = ref<string[]>([]);
+const binding = ref(false);
+const typedAddress = ref(false);
+const canBind = computed(
+  () => !!address.value.trim() && (!!level.value || typedAddress.value) && !loading.value && !binding.value
+);
+let request = 0;
 const state = computed(() => store.stateFor(props.sessionId));
 
 /**
@@ -124,14 +144,22 @@ const state = computed(() => store.stateFor(props.sessionId));
  * @param path
  */
 const load = async (path: string): Promise<void> => {
+  const id = ++request;
+  address.value = path;
+  level.value = null;
   loading.value = true;
   error.value = null;
   try {
-    level.value = await fetchSystemDirs(path);
+    const result = await fetchSystemDirs(path);
+    if (id !== request) return;
+    level.value = result;
+    address.value = result.path;
+    roots.value = result.roots ?? [];
   } catch (e) {
+    if (id !== request) return;
     error.value = e instanceof Error ? e.message : t('toolbar.projectDirectory.pickerLoadFailed');
   } finally {
-    loading.value = false;
+    if (id === request) loading.value = false;
   }
 };
 
@@ -146,10 +174,16 @@ const goUp = (): void => {
 
 /** Apply the folder the dialog is standing in (the server validates it). */
 const apply = async (): Promise<void> => {
-  if (!currentPath.value) return;
+  const path = address.value.trim();
+  if (!canBind.value) return;
   store.clearError(props.sessionId);
-  await store.select(props.sessionId, currentPath.value);
-  if (!store.stateFor(props.sessionId).error) visible.value = false;
+  binding.value = true;
+  try {
+    await store.select(props.sessionId, path);
+    if (!store.stateFor(props.sessionId).error) visible.value = false;
+  } finally {
+    binding.value = false;
+  }
 };
 
 // Reload on every open (and immediately when mounted open): the filesystem may
@@ -158,10 +192,25 @@ const apply = async (): Promise<void> => {
 watch(
   visible,
   isOpen => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      request++;
+      return;
+    }
     store.clearError(props.sessionId);
+    typedAddress.value = false;
     void load(props.initialPath ?? '');
   },
   { immediate: true }
 );
 </script>
+<style scoped>
+.dir-address {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+</style>

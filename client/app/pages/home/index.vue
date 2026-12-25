@@ -1,7 +1,8 @@
 <template>
   <div
     class="relative w-full h-full flex text-theme-main"
-    :style="chatBackgroundStyle">
+    :class="{ 'show-navigation': !isSidebarCollapsed && !chatFloat.floating }"
+    :style="[chatBackgroundStyle, { '--frame-offset': titlebarInset + 'px' }]">
     <!-- Background overlay layer: light mode = white / dark mode = black; opacity is controlled
          by the slider in the "Background Image" tab — the higher it goes, the more the photo is
          washed out toward pure white/pure black until fully obscured. Placed beneath the content
@@ -18,6 +19,7 @@
          v-model:collapsed); the current session id is two-way synced from the parent via
          v-model:current-session-id (the parent uses it to load the character snapshot). -->
     <SessionSidebar
+      :style="{ '--frame-offset': titlebarInset + 'px' }"
       v-model:collapsed="isSidebarCollapsed"
       v-model:current-session-id="currentSessionId"
       :extra-width="sideExtra.left" />
@@ -158,20 +160,10 @@
            sits on the left; all other function buttons are on the right.
            The button is always visible (after collapsing, the sidebar retracts and this button
            stays in the top-left corner of the session area so it can be expanded again). -->
-          <!-- `@container` + the @max variants below: the toolbar's own width is the middle
-           column's width, so the row thins out in two steps instead of being squeezed.
-           Below 620px the theme switch and the language picker drop out; below 300px only
-           the two sidebar collapse buttons remain — the row needs ~250px (both collapse
-           buttons plus the menu / toggle pair), so anything under that squeezes the
-           row out of the column and a button nobody can reach is worse than a hidden one.
-           Container queries measure the CONTENT box, so the 300 excludes the p-3 padding.
-           The `!` is load-bearing: PrimeVue's own `display` rules are UNLAYERED, and an
-           unlayered rule outranks anything in `@layer utilities`, so a plain
-           `@max-[480px]:hidden` would be dead on a `Button` (probe-verified: the same class
-           hides a plain element and does nothing to `p-button`). -->
+          <!-- Keep both collapse buttons, command search and settings accessible in a narrow column. -->
           <div
             v-if="!collapsedView"
-            class="@container flex items-center justify-between box-border border-b border-solid border-gray-light dark:border-gray-dark p-3 h-15">
+            class="workbar @container flex items-center justify-between box-border border-b border-solid border-gray-light dark:border-gray-dark p-3 h-15">
             <!-- Left: collapse/expand the sidebar, then the body switch
              (sessions ↔ project files) -->
             <div
@@ -217,7 +209,9 @@
                   '@max-[300px]:hidden!'
                 ]"
                 @click="toggleSidebarBodyWithHint" />
-              <TenantSwitcher />
+              <TenantSwitcher /><span class="location truncate text-sm font-semibold">{{
+                t(openSessionId ? 'nav.chat' : 'workbench.home')
+              }}</span>
             </div>
             <!-- Right: the function button area. The theme switch and the language
              picker are NOT here any more — both moved into the left sidebar's
@@ -225,7 +219,18 @@
             <div
               class="flex items-center gap-3"
               data-test="toolbar-right">
-              <div class="hidden md:flex justify-end items-center flex-1 gap-3">
+              <div class="flex justify-end items-center gap-1">
+                <button
+                  type="button"
+                  class="wb-command"
+                  :aria-label="t('workbench.search')"
+                  :title="t('workbench.search')"
+                  @click="openCommandPalette">
+                  <WorkbenchIcon
+                    name="search"
+                    :size="16" /><span>{{ t('shortcuts.commandPalette') }}</span
+                  ><kbd v-if="paletteKeys">{{ paletteKeys }}</kbd>
+                </button>
                 <!-- Notification entry: 🔔 bell icon + red badge with the unread/merged
                  count. It lives on the RIGHT now — among the tools, where the rest of
                  the shell's entries are; clicking opens the notification TAB (Global)
@@ -272,21 +277,15 @@
                   class="@max-[300px]:hidden!"
                   data-test="toolbox-button"
                   @click="isToolboxOpen = true" />
-                <!-- Theme switch: the one app-wide toggle left in the bar (the
-                 interface language lives in the Menu grid's first entry, where a
-                 user who cannot read the current UI will actually find it). It is
-                 the first control to go when the column gets narrow — the wrapper
-                 is a span because ModeSwitch's root is a fragment. -->
-                <span class="@max-[620px]:hidden"><ModeSwitch /></span>
-                <!-- Settings menu entry: the three-bars button. All other functions
-                 (Skills / Knowledge Graph / System Config / Extend) have been moved from the top
-                 bar into the large dialog nine-grid that this button pops open. -->
+                <!-- The menu also offers explicit light, dark and system preferences. -->
+                <ModeSwitch />
+
                 <Button
-                  icon="pi pi-bars"
+                  data-test="workbench-menu"
+                  icon="pi pi-th-large"
                   :title="t('toolbar.settingsMenu')"
                   :aria-label="t('toolbar.settingsMenu')"
                   variant="text"
-                  class="@max-[300px]:hidden!"
                   @click="isSettingsMenuOpen = true" />
                 <!-- Right sidebar toggle: mirrors the left sidebar's collapse button,
                  sitting at the far right of the toolbar (the sidebar it controls
@@ -314,43 +313,60 @@
             :closable="true"
             class="w-[min(92vw,560px)]"
             data-test="toolbox-dialog">
-            <div class="grid grid-cols-2 gap-4">
+            <div class="wb-tools wb-dialog-start" tabindex="-1" autofocus>
               <button
                 v-for="tool in toolboxTools"
                 :key="tool.event"
                 type="button"
-                class="flex flex-col items-center justify-center gap-3 w-full h-32 rounded-xl border border-solid border-gray-light dark:border-gray-dark bg-gray-50 dark:bg-gray-800 hover:border-theme-main hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                class="wb-tool"
                 :title="t(tool.title ?? tool.toolName)"
                 :data-test="`toolbox-${tool.event}`"
                 @click="handleToolboxSelect(tool.event)">
-                <i :class="[tool.icon, 'text-4xl! text-theme-main']" />
-                <span class="text-base text-theme-main">{{ t(tool.toolName) }}</span>
+                <WorkbenchIcon
+                  :name="tool.event"
+                  :size="20" />
+                <span class="text-sm">{{ t(tool.toolName) }}</span>
               </button>
             </div>
           </Dialog>
 
-          <!-- Settings menu: shown centered in a large dialog containing the entry grid.
-           Each function is a square block with a large icon on top and the function name below.
-           Clicking an item directly triggers the corresponding function (right-sidebar tab / route jump). -->
+          <!-- Group menu entries by purpose while keeping one dispatcher. -->
           <Dialog
             v-model:visible="isSettingsMenuOpen"
             :header="t('toolbar.settingsMenu')"
             :modal="true"
             :closable="true"
-            class="w-[min(92vw,800px)]">
-            <div class="grid grid-cols-4 gap-4">
+            class="w-[min(92vw,680px)]">
+            <div class="wb-themes wb-dialog-start" tabindex="-1" autofocus>
               <button
-                v-for="tool in headerTools"
-                :key="tool.event"
-                type="button"
-                class="flex flex-col items-center justify-center gap-3 w-full h-32 rounded-xl border border-solid border-gray-light dark:border-gray-dark bg-gray-50 dark:bg-gray-800 hover:border-theme-main hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer"
-                :title="t(tool.title ?? tool.toolName)"
-                :data-test="`settings-menu-${tool.event}`"
-                @click="handleMenuSelect(tool.event)">
-                <i :class="[tool.icon, 'text-4xl! text-theme-main']" />
-                <span class="text-base text-theme-main">{{ t(tool.toolName) }}</span>
+                v-for="theme in ['light', 'dark', 'system']"
+                :key="theme"
+                :aria-pressed="colorMode.preference === theme"
+                @click="uiStore.setTheme(theme)">
+                <WorkbenchIcon v-if="theme !== 'system'" :name="theme" />{{ t(`workbench.${theme}`) }}
               </button>
             </div>
+            <section
+              v-for="section in sections"
+              :key="section.name"
+              class="wb-category">
+              <h3>{{ t(`workbench.${section.name}`) }}</h3>
+              <div class="wb-tools">
+                <button
+                  v-for="tool in section.tools"
+                  :key="tool.event"
+                  type="button"
+                  class="wb-tool"
+                  :title="t(tool.title ?? tool.toolName)"
+                  :data-test="`settings-menu-${tool.event}`"
+                  @click="handleMenuSelect(tool.event)">
+                  <WorkbenchIcon
+                    :name="tool.event"
+                    :size="20" />
+                  <span class="text-sm">{{ t(tool.toolName) }}</span>
+                </button>
+              </div>
+            </section>
           </Dialog>
           <!-- Session main area: each session is rendered by [sid].vue. Using route.params.sid as
            the page-key gives each session its own KeepAlive cache slot, so switching restores its
@@ -361,6 +377,11 @@
            lingers in memory). -->
           <div class="flex flex-1 min-h-0">
             <div class="flex-1 min-w-0 min-h-0">
+              <WorkspaceStart
+                v-if="!openSessionId"
+                :shortcut="paletteKeys"
+                @search="openCommandPalette"
+                @run="action => (action === 'start' ? newSession.openDialog() : handleMenuSelect(action))" />
               <NuxtPage
                 :page-key="resolvePageKey"
                 :keepalive="{ max: KEEP_ALIVE_MAX }" />
@@ -400,6 +421,7 @@
          come from the command registry — never from this template. -->
     <CommandPalette
       v-model:visible="commandPaletteOpen"
+      :context-actions="sessionActions"
       @open-tab="kind => rightSidebarStore.openTab(kind)" />
   </div>
 </template>
@@ -412,6 +434,9 @@
 useErrorCaptured();
 
 // components
+import WorkbenchIcon from '~/components/WorkbenchIcon.vue';
+import WorkspaceStart from './components/WorkspaceStart.vue';
+
 import SessionSidebar from './components/SessionSidebar.vue';
 import RightSidebar from './components/RightSidebar.vue';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
@@ -982,6 +1007,9 @@ const sideExtra = computed(() => {
 // The This-session tab group belongs to the route's session: switching sessions
 // shows that session's own tabs (or an empty group), never the previous one's.
 watch(openSessionId, sid => rightSidebarStore.setActiveSession(sid), { immediate: true });
+watch(openSessionId, sid => {
+  if (sid && viewportSize.value.width < 760) uiStore.sidebarCollapsed = true;
+});
 
 /**
  * Close one right-sidebar tab. Closing a side-chat panel only detaches its
@@ -996,6 +1024,10 @@ const handleCloseRightTab = (tab: RightSidebarTab): void => {
   // Keep it in the strip's recent-tabs menu (per-session or global).
   rightSidebarStore.rememberClosed(tab, openSessionId.value);
   rightSidebarStore.closeTab(tab.id);
+  if (!rightSidebarStore.activeTabId && !chatFloat.floating) {
+    rightSidebarStore.maximized = false;
+    rightSidebarStore.collapsed = true;
+  }
 };
 /** Mandatory new-session preset dialog state (shared with every New Chat entry point). */
 const newSession = useNewSessionStore();
@@ -1023,6 +1055,57 @@ watch(
 
 /** Whether the Ctrl+K palette is open (transient UI state, never persisted). */
 const commandPaletteOpen = ref(false);
+const sessionActions = computed(() => {
+  const sessionId = openSessionId.value;
+  if (!sessionId) return [];
+  return (
+    [
+      'taskFlowBoard',
+      'sessionActivity',
+      'contextViewer',
+      'tokenBudget',
+      'trajectory',
+      'highRiskGuard',
+      'sessionPreset'
+    ] as const
+  ).map(kind => ({
+    id: 'panel.' + kind,
+    label: t(
+      kind === 'highRiskGuard'
+        ? 'toolbar.highRiskGuard'
+        : kind === 'trajectory'
+          ? 'chatBox.openTrajectory'
+          : 'rightSidebar.' + kind
+    ),
+    section: 'tools' as const,
+    icon: 'pi pi-table',
+    keywords: [kind],
+    handler: () => {
+      if (sessionId !== openSessionId.value) return;
+      if (kind === 'tokenBudget' || kind === 'highRiskGuard') rightSidebarStore.openTab(kind, { sessionId });
+      else rightSidebarStore.openTab(kind);
+    }
+  }));
+});
+const colorMode = useColorMode();
+const paletteKeys = computed(() => {
+  const keys = effectiveKeys('command-palette');
+  return keys ? formatCombo(keys) : '';
+});
+const categories: Record<string, string> = {
+  systemConfig: 'preferences',
+  persona: 'preferences',
+  account: 'preferences',
+  webSearch: 'preferences',
+  stats: 'activity',
+  logs: 'activity',
+  heartbeat: 'activity',
+  cron: 'activity'
+};
+const sections = ['preferences', 'tools', 'activity'].map(name => ({
+  name,
+  tools: headerTools.filter(tool => (categories[tool.event] ?? 'tools') === name)
+}));
 
 // The shell owns the global commands the palette / shortcuts drive. The chords
 // themselves come from the shortcut table (rebindable in Menu → System Settings), so
@@ -1083,6 +1166,20 @@ const handleMenuSelect = (event: string) => {
 };
 
 /** Collapse/expand the left history sidebar */
+watch(isRightSidebarCollapsed, closed => {
+  if (closed)
+    nextTick(() =>
+      middleColumnRef.value?.querySelector<HTMLElement>('[data-test=workbench-menu]')?.focus({ preventScroll: true })
+    );
+});
+watch(isSidebarCollapsed, closed => {
+  if (viewportSize.value.width >= 760 || chatFloat.floating) return;
+  nextTick(() =>
+    document
+      .querySelector<HTMLElement>(closed ? '[data-test=toolbar-left] button' : '.wb-nav-back')
+      ?.focus({ preventScroll: true })
+  );
+});
 const toggleRightSidebar = () => {
   rightSidebarStore.toggle();
 };
@@ -1293,6 +1390,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onViewportResize);
   unbindComposerDock();
+  if (dragFrame) cancelAnimationFrame(dragFrame);
   unregisterGlobalHandler('command-palette', openCommandPalette);
   unregisterGlobalHandler('new-session');
   unregisterGlobalHandler('toggle-sidebar');

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from server.service.stream.dispatch import StreamTurn
+from server.service.stream.dispatch import StreamTurn, active_turn_snapshot
 from server.service.stream.driver import StreamDriver
 from server.service.stream.trajectory import turn_scope
 
@@ -66,6 +66,20 @@ class _OneFrameTurn(StreamTurn):
 
     async def _run_frames(self) -> AsyncGenerator[dict[str, Any]]:
         yield {"type": "chunk", "content": "hello"}
+
+
+def test_failed_model_preparation_clears_active_snapshot(monkeypatch):
+    turn = StreamTurn("failed-prepare")
+
+    async def fail_prepare():
+        assert active_turn_snapshot(turn.session_id) is not None
+        raise ValueError("no model configured")
+
+    monkeypatch.setattr(turn, "_log_started", lambda: None)
+    monkeypatch.setattr(turn, "_prepare", fail_prepare)
+    with pytest.raises(ValueError, match="no model configured"):
+        asyncio.run(anext(turn.run()))
+    assert active_turn_snapshot(turn.session_id) is None
 
 
 def test_stream_turn_stamps_turn_id_and_seq_together():

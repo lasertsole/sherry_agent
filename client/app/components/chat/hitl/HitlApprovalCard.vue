@@ -4,7 +4,9 @@
        while no request pends, so each variant keeps its own form state. -->
   <div
     v-show="!!request"
-    class="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-2">
+    role="region"
+    :aria-label="t('hitl.title')"
+    class="wb-review flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2">
     <HitlQuestionCard
       v-if="isQuestionHitl"
       :request="request"
@@ -21,6 +23,7 @@
 </template>
 
 <script lang="ts" setup>
+import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import type { HitlRequestData } from '~/pages/home/type';
 import type { HitlDecision } from '~/composables/use-hitl-approval';
@@ -34,6 +37,7 @@ import HitlGenericCard from './HitlGenericCard.vue';
  * resume. The cards are presentational + form-local; the decision flow stays in
  * `useHitlApproval`.
  */
+const { t } = useI18n();
 const props = defineProps<{
   /** The pending approval request (`null` while no card is pending). */
   request: HitlRequestData | null;

@@ -69,8 +69,9 @@ describe('HistoryItem.vue — compact single line', () => {
 
   it('uses isActive-prop styling for the active session', () => {
     const active = mountItem({ historyRecord: record, isActive: true });
-    expect(active.classes()).toContain('bg-[#c1d6e5]!');
-    expect(mountItem({ historyRecord: record, isActive: false }).classes()).not.toContain('bg-[#c1d6e5]!');
+    expect(active.attributes('aria-current')).toBe('page');
+    expect(active.classes()).toContain('is-current');
+    expect(mountItem({ historyRecord: record, isActive: false }).classes()).not.toContain('is-current');
   });
 });
 

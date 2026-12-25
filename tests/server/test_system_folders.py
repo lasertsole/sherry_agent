@@ -92,7 +92,7 @@ def test_navigating_into_a_child_moves_the_parent_pointer(tree: Path):
 def test_the_filesystem_root_is_outside_the_browse_roots():
     """M2: an arbitrary absolute path (here ``/``) is refused, not enumerated."""
     with pytest.raises(svc.FileBrowserError) as excinfo:
-        svc.list_subdirectories("/")
+        svc.list_subdirectories(Path.cwd().anchor)
 
     assert excinfo.value.status == 403
 
@@ -118,6 +118,7 @@ def test_empty_path_starts_at_the_server_users_home(tmp_path: Path, monkeypatch)
 def test_a_tilde_path_is_expanded(tmp_path: Path, monkeypatch):
     # expanduser() reads $HOME on POSIX (not Path.home()), so the env is the knob.
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
     level = svc.list_subdirectories("~")
     assert level.path == str(tmp_path.resolve())
@@ -182,7 +183,12 @@ def test_a_symlinked_directory_is_not_listed(tmp_path: Path):
     real = tmp_path / "real"
     (real / "child").mkdir(parents=True)
     link = tmp_path / "link"
-    link.symlink_to(real, target_is_directory=True)
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows requires the symbolic-link privilege")
+        raise
 
     level = svc.list_subdirectories(str(tmp_path))
 
@@ -205,6 +211,7 @@ def test_route_answers_the_level_payload(tree: Path):
     assert payload["success"] is True
     assert payload["path"] == str(tree.resolve())
     assert payload["parent"] == str(tree.resolve().parent)
+    assert str(tree.resolve().parent) in payload["roots"]
     assert [entry["name"] for entry in payload["entries"]] == [".hidden", "alpha", "Beta"]
     assert payload["truncated"] is False
     assert payload["total"] == 3

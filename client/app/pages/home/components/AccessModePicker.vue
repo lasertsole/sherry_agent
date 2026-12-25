@@ -13,7 +13,7 @@
         :aria-label="t('accessMode.label')"
         @click="toggle">
         <i
-          class="text-sm"
+          class="text-[20px]"
           :class="GLYPHS[mode]"></i>
       </button>
     </template>

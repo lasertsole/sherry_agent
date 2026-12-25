@@ -32,6 +32,7 @@ per-session module state stay stable for existing tests).
 import asyncio
 import json
 import time
+from contextlib import aclosing
 from typing import Any, Literal
 from collections.abc import AsyncGenerator
 
@@ -607,17 +608,22 @@ class StreamTurn:
         drops frames that are not newer, which closes the race between "snapshot
         read" and "in-flight frame delivered after the reply".
         """
-        async for frame in self._run_frames():
-            self._frame_seq += 1
-            frame["seq"] = self._frame_seq
-            if self.turn_id:
-                frame["turn_id"] = self.turn_id
-            yield frame
+        _ACTIVE_TURNS[self.session_id] = self
+        try:
+            async with aclosing(self._run_frames()) as frames:
+                async for frame in frames:
+                    self._frame_seq += 1
+                    frame["seq"] = self._frame_seq
+                    if self.turn_id:
+                        frame["turn_id"] = self.turn_id
+                    yield frame
+        finally:
+            if _ACTIVE_TURNS.get(self.session_id) is self:
+                _ACTIVE_TURNS.pop(self.session_id, None)
 
     async def _run_frames(self) -> AsyncGenerator[dict[str, Any]]:
         start_time = time.time()
         self._log_started()
-        _ACTIVE_TURNS[self.session_id] = self
         await self._prepare()
         # Arm the stream guard HERE, not in the base ``_prepare``: subclasses
         # override that hook without calling super (the chat turn does), so a
@@ -712,8 +718,6 @@ class StreamTurn:
                 logger.debug("trajectory error event failed", exc_info=True)
             reraise_with_diag(e, diag_summary)
         finally:
-            if _ACTIVE_TURNS.get(self.session_id) is self:
-                _ACTIVE_TURNS.pop(self.session_id, None)
             await self._cleanup(kind, source)
 
     # ---- the per-chunk dispatch `run` drives ----------------------------

@@ -119,7 +119,7 @@
         severity="danger" />
       <Button
         v-debounce:click.500="handleSend"
-        :label="t('chatInput.send')"
+        :label="t(sending ? 'workbench.queue' : 'chatInput.send')"
         class="send"
         :title="sendTitle"
         :disabled="!sendingAllowed || disabled" />
@@ -548,14 +548,16 @@ defineExpose({
     width: 100%;
     box-sizing: border-box;
     outline: none;
-    word-break: break-all;
-    padding: 0.5rem;
+    overflow-wrap: anywhere;
+    font-size: 15px;
+    line-height: 1.65;
+    padding: 12px 16px;
     overflow-y: auto;
 
     // contenteditable placeholder (implemented via a pseudo-element)
     &:empty::before {
       content: attr(placeholder);
-      color: #9ca3af;
+      color: var(--muted);
       pointer-events: none;
     }
   }
@@ -563,9 +565,9 @@ defineExpose({
   // A workspace file is hovering the composer: the dashed outline names the
   // drop target (the mention chip is inserted at the caret on drop).
   &.drag-over > .inputBox {
-    outline: 1px dashed var(--color-theme-main);
+    outline: 1px dashed var(--accent);
     outline-offset: -2px;
-    background-color: color-mix(in srgb, var(--color-theme-main) 6%, transparent);
+    background-color: color-mix(in srgb, var(--accent) 6%, transparent);
   }
 
   // One inline file reference: an atomic chip the caret skips over. The
@@ -578,8 +580,8 @@ defineExpose({
     padding: 0 0.375rem;
     margin: 0 0.125rem;
     border-radius: 0.375rem;
-    background-color: color-mix(in srgb, var(--color-theme-main) 12%, transparent);
-    color: var(--color-theme-main);
+    background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
     font-size: 0.75rem;
     line-height: 1.4;
     white-space: nowrap;
@@ -596,9 +598,9 @@ defineExpose({
     padding: 0 0.375rem;
     margin: 0 0.125rem;
     border-radius: 0.375rem;
-    background-color: color-mix(in srgb, var(--color-theme-main) 7%, transparent);
-    border-left: 2px solid var(--color-theme-main);
-    color: var(--color-theme-main);
+    background-color: color-mix(in srgb, var(--accent) 7%, transparent);
+    border-left: 2px solid var(--accent);
+    color: var(--accent);
     font-size: 0.75rem;
     line-height: 1.4;
     max-width: 20rem;

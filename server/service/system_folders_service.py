@@ -33,6 +33,7 @@ class FolderLevel:
     entries: list[dict[str, str]]
     truncated: bool
     total: int
+    roots: list[str]
 
 
 def _allowed_browse_roots() -> list[Path]:
@@ -53,7 +54,7 @@ def _allowed_browse_roots() -> list[Path]:
     except Exception:  # noqa: BLE001 - config helpers must not break the listing
         logger.debug("dir picker: config roots unavailable", exc_info=True)
     raw = os.environ.get("SHERRY_DIR_PICKER_ROOTS", "")
-    roots.extend(Path(os.path.expanduser(part.strip())) for part in raw.split(os.pathsep))
+    roots.extend(Path(part.strip()).expanduser() for part in raw.split(os.pathsep) if part.strip())
     resolved: list[Path] = []
     for root in roots:
         if not str(root).strip():
@@ -67,8 +68,8 @@ def _allowed_browse_roots() -> list[Path]:
     return resolved
 
 
-def _within_allowed_roots(path: Path) -> bool:
-    return any(path == root or path.is_relative_to(root) for root in _allowed_browse_roots())
+def _within_allowed_roots(path: Path, roots: list[Path]) -> bool:
+    return any(path.is_relative_to(root) for root in roots)
 
 
 def _is_dir(entry: os.DirEntry[str]) -> bool:
@@ -104,7 +105,8 @@ def list_subdirectories(path: str | None = None) -> FolderLevel:
         raise FileBrowserError(f"directory does not exist: {target}", 404) from None
     if not target.is_dir():
         raise FileBrowserError(f"not a directory: {target}")
-    if not _within_allowed_roots(target):
+    roots = _allowed_browse_roots()
+    if not _within_allowed_roots(target, roots):
         raise FileBrowserError("directory is outside the allowed browse roots", 403)
 
     try:
@@ -119,11 +121,12 @@ def list_subdirectories(path: str | None = None) -> FolderLevel:
     cap = int(FILE_BROWSER["max_entries_per_level"])
     parent = target.parent
     # Never offer a "go up" step the next call would refuse.
-    parent_outside = parent != target and not _within_allowed_roots(parent)
+    parent_outside = parent != target and not _within_allowed_roots(parent, roots)
     return FolderLevel(
         path=str(target),
         parent=None if (parent == target or parent_outside) else str(parent),
         entries=[{"name": name, "path": str(target / name)} for name in names[:cap]],
         truncated=len(names) > cap,
         total=len(names),
+        roots=[str(root) for root in roots if root.is_dir()],
     )

@@ -23,7 +23,7 @@
     "test:e2e:packaged:spike": "node e2e/packaged/run.mjs --spike",
     "test:e2e:packaged:list": "node e2e/packaged/run.mjs --list",
     "test:e2e:packaged:mock": "python3 e2e/packaged/mock_llm.py --selftest",
-    "dpdm": "dpdm 'app/**/*.{ts,mjs}' --circular --exit-code circular:1 --no-progress",
+    "dpdm": "dpdm \"app/**/*.{ts,mjs}\" --circular --exit-code circular:1 --no-progress",
     "build:desktop": "nuxt generate",
     "test:recovery": "vitest run --config vitest.recovery.config.ts"
   },
@@ -65,6 +65,7 @@
     "@eslint/js": "^10.0.1",
     "@eslint/json": "^2.1.0",
     "@eslint/markdown": "^8.0.3",
+    "@nuxt/cli": "4.0.3",
     "@nuxtjs/color-mode": "^4.0.1",
     "@pinia/testing": "^2.0.1",
     "@playwright/test": "^1.63.0",

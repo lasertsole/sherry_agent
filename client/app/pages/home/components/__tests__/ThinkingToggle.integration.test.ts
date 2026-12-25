@@ -41,7 +41,7 @@ const MenuStub = {
       this.opened = !this.opened;
     }
   },
-  template: `<div v-if="opened" class="menu-stub"><button v-for="i in model" :key="i.label" class="lvl" @click="i.command()"><i v-if="i.icon" :class="i.icon"></i>{{ i.label }}</button></div>`
+  template: `<div v-if="opened" class="menu-stub"><slot name="start" /><button v-for="i in model" :key="i.label" class="lvl" @click="i.command()"><i v-if="i.icon" :class="i.icon"></i>{{ i.label }}</button></div>`
 };
 
 const stubs = {
@@ -64,9 +64,7 @@ describe('ThinkingToggle.vue (integration, store mocked)', () => {
     });
     expect(storeApi.hydrate).toHaveBeenCalledWith('sid-1');
     expect(wrapper.find('.ml-auto').exists()).toBe(true);
-    // The label is a brain glyph now (a custom CSS-mask icon: PrimeIcons 8 has no
-    // brain, so `pi-brain` would have rendered nothing), and the word is gone from
-    // the i18n block.
+    // The feature name is shown inside the popup.
     expect(wrapper.find('i.brain-icon').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('思考');
     // on_off mode is a picker too (not a switch): the trigger names the current
@@ -83,6 +81,8 @@ describe('ThinkingToggle.vue (integration, store mocked)', () => {
     });
     expect(wrapper.find('button.trigger').text()).toBe('开启');
     await wrapper.find('button.trigger').trigger('click');
+    expect(wrapper.get('.menu-stub > :first-child').text()).toBe('模型思考');
+    expect(wrapper.get('.menu-stub').findAll('button')).toHaveLength(2);
     expect(wrapper.findAll('button.lvl').map(b => b.text())).toEqual(['开启', '关闭']);
     const checked = wrapper.findAll('button.lvl').find(b => b.text() === '开启');
     expect(checked?.find('i').classes()).toContain('pi-check');

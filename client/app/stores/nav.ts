@@ -8,7 +8,7 @@
 import { defineStore } from 'pinia';
 import { computed, defineAsyncComponent, markRaw, ref, watch, type Component } from 'vue';
 import SessionListPanel from '@/pages/home/components/nav/SessionListPanel.vue';
-import FilesPanel from '@/pages/home/components/nav/FilesPanel.vue';
+
 import { useMeetingStore } from './meeting';
 
 export interface NavItem {
@@ -49,7 +49,7 @@ function builtinItems(): NavItem[] {
       id: 'files',
       icon: 'pi-folder',
       labelKey: 'nav.files',
-      component: markRaw(FilesPanel),
+      component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/FilesPanel.vue'))),
       scope: 'session'
     },
     {

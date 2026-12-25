@@ -847,7 +847,12 @@ export const useRightSidebarStore = defineStore(
   },
   {
     persist: {
-      pick: ['collapsed', 'width', 'maximized', 'recentClosed']
+      pick: ['collapsed', 'width', 'maximized', 'recentClosed'],
+      // Only a cold restore can have a stale open flag without the transient tabs.
+      // A deliberate expansion in a running shell must survive route changes.
+      afterHydrate: ({ store }) => {
+        if (!store.maximized && store.tabs.length === 0) store.collapsed = true;
+      }
     }
   }
 );

@@ -6,20 +6,24 @@
     <header class="flex shrink-0 flex-col gap-1">
       <div class="flex items-baseline gap-2">
         <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">{{ t('taskBoard.title') }}</span>
-        <span class="text-[11px] text-gray-400 dark:text-gray-500">
+        <span class="text-xs text-gray-400 dark:text-gray-500">
           {{ t('taskBoard.flows', { n: totals.flows }) }}
         </span>
         <span
-          class="ml-auto font-mono text-[11px] text-gray-500 dark:text-gray-400"
+          class="ml-auto font-mono text-xs text-gray-500 dark:text-gray-400"
           data-test="taskboard-counts">
           {{ totals.done }}/{{ totals.total }}
         </span>
       </div>
       <div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
         <div
-          class="h-full rounded-full bg-theme-main transition-all"
+          class="h-full rounded-full bg-[var(--accent)] transition-[width] duration-150"
           :style="{ width: `${percent}%` }"
           data-test="taskboard-progress"
+          role="progressbar"
+          :aria-valuenow="percent"
+          aria-valuemin="0"
+          aria-valuemax="100"
           :aria-label="t('taskBoard.percent', { percent })" />
       </div>
     </header>
@@ -45,11 +49,11 @@
             {{ flow.description || flow.flow_id }}
           </span>
           <span
-            class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+            class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium"
             :class="flowStatusClass(flow.status)">
             {{ flow.status }}
           </span>
-          <span class="shrink-0 font-mono text-[10px] text-gray-400 dark:text-gray-500">
+          <span class="shrink-0 font-mono text-xs text-gray-400 dark:text-gray-500">
             {{ t('taskBoard.steps', { done: flow.done, total: flow.total }) }}
           </span>
         </div>
@@ -61,7 +65,7 @@
             :key="lane.status"
             class="flex min-w-[9rem] flex-1 flex-col gap-1 rounded-lg bg-gray-50/70 p-1.5 dark:bg-gray-900/40"
             :data-test="`taskboard-lane-${lane.status}`">
-            <span class="flex items-center gap-1 text-[10px] font-medium text-gray-500 dark:text-gray-400">
+            <span class="flex items-center gap-1 text-xs font-medium text-gray-500 dark:text-gray-400">
               <i
                 :class="['pi text-[9px]', statusIcon(lane.status)]"
                 aria-hidden="true" />
@@ -76,13 +80,13 @@
               :data-test="`taskboard-step-${step.step_id}`">
               <div class="flex items-center gap-1">
                 <i
-                  :class="['pi text-[10px]', statusIcon(step.status)]"
+                  :class="['pi text-xs', statusIcon(step.status)]"
                   :data-test="`taskboard-step-icon-${step.step_id}`"
                   aria-hidden="true" />
-                <span class="truncate font-mono text-[10px] text-gray-400 dark:text-gray-500">{{ step.step_id }}</span>
+                <span class="truncate font-mono text-xs text-gray-400 dark:text-gray-500">{{ step.step_id }}</span>
               </div>
               <span
-                class="break-words text-[11px] text-gray-700 dark:text-gray-200"
+                class="break-words text-xs text-gray-700 dark:text-gray-200"
                 :class="isTerminal(step.status) ? 'text-gray-400 line-through dark:text-gray-500' : ''"
                 :title="step.task">
                 {{ clip(step.task) }}

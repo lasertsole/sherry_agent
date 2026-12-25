@@ -248,7 +248,7 @@ describe('home/index.vue (integration, backend mocked)', () => {
     // Branding present in the sidebar LOGO area.
     // The logo label falls back to the neutral default name when the session has
     // no character name (it is the persona name only when the persona sets one).
-    expect(wrapper.text()).toContain('🍊雪莉');
+    expect(wrapper.get('[data-test=sidebar-title-row]').text()).toContain('🍊雪莉');
   });
 
   it('opens the Ctrl+K command palette, and ignores the Shift/Alt variants', async () => {
@@ -454,7 +454,7 @@ describe('home/index.vue (integration, backend mocked)', () => {
     }
   });
 
-  it('thins the toolbar to the two collapse buttons on a narrow column', () => {
+  it('preserves the menu and both collapse buttons on a narrow column', () => {
     // Container queries cannot be evaluated in happy-dom, so this pins the
     // contract at the class level: the three optional controls carry the narrow
     // variant (with `!` — PrimeVue's unlayered display rules beat a layered
@@ -471,7 +471,7 @@ describe('home/index.vue (integration, backend mocked)', () => {
       const wrapper = mountHome();
 
       expect(wrapper.get('button[title="项目文件"]').classes()).toContain('@max-[300px]:hidden!');
-      expect(wrapper.get('button[title="菜单"]').classes()).toContain('@max-[300px]:hidden!');
+      expect(wrapper.get('button[title="菜单"]').classes()).not.toContain('@max-[300px]:hidden!');
       const bell = wrapper.get('button[title="通知"]');
       expect(bell.element.parentElement?.className ?? '').toContain('@max-[300px]:hidden!');
       // The two collapse buttons stay in every width.

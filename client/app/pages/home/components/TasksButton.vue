@@ -15,7 +15,7 @@
         :title="tooltip"
         :aria-label="t('tasksButton.label')"
         @click="togglePopover($event, toggle, open)">
-        <i class="terminal-icon text-sm text-gray-500 dark:text-gray-400"></i>
+        <i class="terminal-icon text-[20px] text-gray-500 dark:text-gray-400"></i>
         <span
           v-if="activeCount"
           class="absolute -top-0.5 -right-0.5 flex min-w-[15px] h-[15px] items-center justify-center rounded-full px-1 text-[10px] leading-none font-medium text-white bg-red-500">

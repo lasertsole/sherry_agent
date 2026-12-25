@@ -2,6 +2,15 @@
   <div
     class="expert-list-panel flex flex-col h-full"
     data-test="expert-list-panel">
+    <small
+      v-if="store.useMock"
+      role="status"
+      class="wb-demo"
+      ><i
+        class="pi pi-flask"
+        aria-hidden="true" />
+      {{ t('workbench.demo') }}</small
+    >
     <div class="flex items-center justify-between px-3 py-2">
       <span class="font-medium">{{ t('nav.experts') }}</span>
       <Button

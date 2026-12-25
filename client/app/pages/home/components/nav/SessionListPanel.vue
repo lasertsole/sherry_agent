@@ -145,6 +145,7 @@
             :class="batchMode ? 'h-8' : ''">
             <Checkbox
               v-if="batchMode"
+              class="wb-session-check"
               :model-value="selectedSessionIds.includes(entry.row.item.id)"
               binary
               :aria-label="entry.row.item.title"
@@ -174,30 +175,35 @@
     </div>
     <div
       v-else
-      class="h-17 flex items-center justify-between gap-2">
-      <div class="flex shrink-0 items-center gap-1">
+      class="wb-batch-bar">
+      <label class="wb-batch-action">
         <Checkbox
+          class="wb-session-check"
           :model-value="isCheckAllSession"
           :indeterminate="isIndeterminate"
           binary
           @update:model-value="handleToggleSelectAll" />
         <span class="truncate whitespace-nowrap">{{ t('history.selectAll') }}</span>
-      </div>
+      </label>
       <Button
         icon="pi pi-trash"
         :label="t('history.batchDelete')"
-        class="shrink-0 [&>.p-button-label]:truncate [&>.p-button-label]:whitespace-nowrap"
+        class="wb-batch-action wb-batch-delete"
+        size="small"
+        severity="danger"
+        text
         :disabled="selectedSessionIds.length === 0 || batchDeleting"
         :loading="batchDeleting"
         v-debounce:click.500="handleBatchDelete" />
-      <Button
-        icon="pi pi-times"
-        :label="t('common.cancel')"
-        size="small"
-        text
-        severity="secondary"
+      <button
+        type="button"
+        :aria-label="t('common.cancel')"
+        :title="t('common.cancel')"
+        class="wb-batch-exit"
         data-test="batch-mode-exit"
-        @click="exitBatchMode" />
+        @click="exitBatchMode">
+        <i class="pi pi-arrow-left" aria-hidden="true"></i>
+      </button>
     </div>
     <!-- One menu for the whole list: rows emit their right-click upward. -->
     <ContextMenu
