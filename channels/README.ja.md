@@ -17,7 +17,7 @@ channels モジュールはプラグインベースのアーキテクチャを�
 - **メッセージルーティング**: `MessageBus` 上のインバウンド/アウトバウンド `asyncio.Queue`。アウトバウンドメッセージは `ChannelManager._dispatch_outbound()` によって一致するチャネルへルーティングされます
 - **アクセス制御**: 設定可能な送信者ホワイトリスト（`allow_from`）。空のリストはすべての送信者を拒否し、`"*"` はすべて許可します
 - **非同期処理**: asyncio 上に構築され、同時メッセージ処理をサポートします
-- **安全な起動**: `_validate_allow_from()` は、設定されたチャネルの `allow_from` が空のリストの場合（全員を拒否することになる）に `SystemExit` で起動を中断します
+- **安全な起動**: `_validate_allow_from()` は、設定されたチャネルの `allow_from` が空のリストの場合（全員を拒否することになる）に `ChannelConfigError` で起動を中断します
 - **依存関係の自動インストール**: `_ensure_deps()` が各プラグインの `requirements.txt` をインストールします（可能な場合は `uv`、フォールバックで `pip`）。インストールに失敗してもチャネルはスキップされず、登録されたまま `start()` 内で遅延リトライされます
 
 ## ファイル構造
@@ -58,7 +58,7 @@ channels/
 
 - `__init__(config=None, bus=None)`: 設定が渡されない場合は `plugins/channels/config.json` を読み込みます（ファイルが存在しない場合は初期化が早期リターン — チャネルもバスもなし）。バスが渡されない場合は `MessageBus()` を生成し、その後 `_init_channels()` を実行
 - `_init_channels()`: `channels.registry.discover_all()` で検出されたチャネルのうち、設定セクションが `"enabled": true` のものをすべてインスタンス化。インスタンス化の例外はログに記録され、そのチャネルはスキップされます。最後に `_validate_allow_from()` を呼び出し
-- `_validate_allow_from()`: いずれかのチャネルの `allow_from` が `[]` の場合に `SystemExit` を送出
+- `_validate_allow_from()`: いずれかのチャネルの `allow_from` が `[]` の場合に `ChannelConfigError` を送出
 - `start_service()`: `_dispatch_outbound()` ディスパッチャ（唯一のアウトバウンドコンシューマ）、`_inbound_consume_loop()` コンシューマ、およびチャネルごとの `_start_channel()` タスクをスケジュールして返ります（非ブロッキング——イベントループは呼び出し側が所有。有効なチャネルがない場合は警告して返る）
 - `async stop_service()`: ディスパッチャタスクをキャンセルし、全チャネルの `stop()` を呼び出し、イベントループを停止
 - `_dispatch_outbound()`: 1 秒の `asyncio.wait_for` タイムアウトで `bus.consume_outbound()` をポーリングし、各メッセージを `self._channels[msg.channel].send(msg)` へ転送
@@ -122,7 +122,7 @@ channels/
 - `enabled`: チャネルの有効/無効（`ChannelManager` が読み取り）
 - `app_id`: QQ アプリケーション ID（プラグインローカルファイルから。`secret` とともに `start()` の接続に必須）
 - `secret`: QQ アプリケーションシークレット（ルート設定）
-- `allow_from`: 許可された送信者 ID。`"*"` はすべて許可。空のリストは `SystemExit` で起動を中断
+- `allow_from`: 許可された送信者 ID。`"*"` はすべて許可。空のリストは `ChannelConfigError` で起動を中断
 - `msg_format`: `"plain"`（デフォルト）または `"markdown"`
 - `receiver`: プロアクティブ（ハートビート）配信のデフォルト `chat_id`
 - `heartbeat`: `true` の場合、ハートビートサービスがエージェントの出力をこのチャネルの `receiver` へ送信（`server/service/lifecycle/heartbeat.py` の `process_heartbeat_notify()` を参照）

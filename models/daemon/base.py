@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -303,8 +304,9 @@ def _reap_child(pid: int) -> None:
 def _pid_is_daemon(spec: DaemonSpec, pid: int) -> bool:
     """True when *pid*'s command line names this daemon's import target.
 
-    A pid file can outlive its daemon (idle exit is ``os._exit``), and a later
-    process may reuse the number. Killing on the number alone would signal an
+    A pid file can outlive its daemon (idle shutdown never removes the pid
+    file), and a later process may reuse the number. Killing on the number
+    alone would signal an
     unrelated program at atexit, so the command line is checked when ``psutil``
     is importable; a pid we cannot inspect is treated as foreign (leave it
     alone — the idle watchdog retires it on its own).
@@ -397,14 +399,30 @@ def send_json(handler: Any, status: int, payload: dict[str, Any]) -> None:
     handler.wfile.write(body)
 
 
+def idle_server_shutdown(server: Any) -> Callable[[], None]:
+    """Idle callback that requests a graceful ``serve_forever()`` exit.
+
+    ``BaseServer.shutdown`` must be called from a thread other than the one
+    blocked in ``serve_forever``. The watchdog already runs on its own thread;
+    dispatching shutdown on a short-lived daemon thread keeps the watchdog
+    callback non-blocking and lets the owner's ``finally`` (``server_close``)
+    and ``atexit`` hooks run, instead of ``os._exit(0)`` bypassing them.
+    """
+
+    def _on_idle() -> None:
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    return _on_idle
+
+
 class IdleWatchdog:
     """Exit the daemon process after *timeout_s* without a touched request.
 
     Daemons are caches: a model that has not been used for the idle window is
-    worth zero memory, and the next client call cold-starts it again. The exit
-    is ``os._exit`` on purpose — the HTTP server thread is blocked in
-    ``serve_forever`` and a graceful shutdown would need a second thread to
-    join the first.
+    worth zero memory, and the next client call cold-starts it again. The
+    ``on_idle`` callback decides how to retire the process; the model daemons
+    use :func:`idle_server_shutdown` so ``serve_forever`` returns and the
+    owner's ``finally`` / ``atexit`` hooks run.
     """
 
     def __init__(self, timeout_s: float, on_idle: Any, *, interval_s: float = 5.0) -> None:

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import socket
 
-from loguru import logger
+__all__ = ["StartupError", "assert_port_available"]
 
-__all__ = ["assert_port_available"]
+
+class StartupError(RuntimeError):
+    """A pre-flight startup check failed; the entrypoint decides how to exit."""
 
 
 def assert_port_available(host: str, port: int) -> None:
-    """Exit with a clear message when the API port is already taken.
+    """Raise :class:`StartupError` when the API port is already taken.
 
     Robyn's own ``start`` check is an ``input()`` loop: with stdin EOF (a
     desktop/headless launch) it prints "Port ... already in use" / "Invalid
@@ -25,12 +27,9 @@ def assert_port_available(host: str, port: int) -> None:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind((bind_host, int(port)))
     except OSError as exc:
-        logger.error(
-            "API port {} is already in use ({}); refusing to start. Stop the process "
-            "holding the port or set API_PORT to a free one.",
-            port,
-            exc,
-        )
-        raise SystemExit(1) from exc
+        raise StartupError(
+            f"API port {port} is already in use ({exc}); refusing to start. Stop the process "
+            "holding the port or set API_PORT to a free one."
+        ) from exc
     finally:
         probe.close()

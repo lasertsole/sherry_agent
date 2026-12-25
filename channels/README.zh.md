@@ -17,7 +17,7 @@ Channels 模块采用插件化架构，可以轻松添加新的聊天平台集�
 - **消息路由**：`MessageBus` 上的入站/出站 `asyncio.Queue`；出站消息由 `ChannelManager._dispatch_outbound()` 路由到匹配的通道
 - **访问控制**：可配置的发件人白名单 (`allow_from`)；空列表拒绝所有发件人，`"*"` 允许所有
 - **异步处理**：基于 asyncio 构建，支持并发消息处理
-- **安全启动**：`_validate_allow_from()` 在某个已配置通道的 `allow_from` 为空列表时（将拒绝所有人）以 `SystemExit` 中止启动
+- **安全启动**：`_validate_allow_from()` 在某个已配置通道的 `allow_from` 为空列表时（将拒绝所有人）以 `ChannelConfigError` 中止启动
 - **依赖自动安装**：`_ensure_deps()` 安装各插件的 `requirements.txt`（优先使用 `uv`，回退到 `pip`）；安装失败不会跳过该通道——通道仍会注册，并在 `start()` 中延迟重试
 
 ## 文件结构
@@ -58,7 +58,7 @@ channels/
 
 - `__init__(config=None, bus=None)`：未传入配置时加载 `plugins/channels/config.json`（若文件不存在则初始化提前返回——没有通道也没有总线）；未传入总线时创建 `MessageBus()`；随后执行 `_init_channels()`
 - `_init_channels()`：实例化所有已发现且配置段中 `"enabled": true` 的通道（经 `channels.registry.discover_all()`）；实例化异常会被记录并跳过该通道；最后调用 `_validate_allow_from()`
-- `_validate_allow_from()`：任何通道的 `allow_from` 等于 `[]` 时抛出 `SystemExit`
+- `_validate_allow_from()`：任何通道的 `allow_from` 等于 `[]` 时抛出 `ChannelConfigError`
 - `start_service()`：调度 `_dispatch_outbound()` 分发器（唯一的出站消费者）、`_inbound_consume_loop()` 消费者以及每个通道的 `_start_channel()` 任务，然后返回（非阻塞——事件循环由调用方负责；未启用任何通道时警告并返回）
 - `async stop_service()`：取消分发器任务，对每个通道调用 `stop()`，并停止事件循环
 - `_dispatch_outbound()`：以 1 秒的 `asyncio.wait_for` 超时轮询 `bus.consume_outbound()`，并将每条消息转发给 `self._channels[msg.channel].send(msg)`
@@ -122,7 +122,7 @@ channels/
 - `enabled`：启用/禁用通道（由 `ChannelManager` 读取）
 - `app_id`：QQ 应用 ID（来自插件本地文件；与 `secret` 一起为 `start()` 连接所必需）
 - `secret`：QQ 应用密钥（根配置）
-- `allow_from`：允许的发件人 ID；`"*"` 允许所有；空列表会以 `SystemExit` 中止启动
+- `allow_from`：允许的发件人 ID；`"*"` 允许所有；空列表会以 `ChannelConfigError` 中止启动
 - `msg_format`：`"plain"`（默认）或 `"markdown"`
 - `receiver`：主动（心跳）投递的默认 `chat_id`
 - `heartbeat`：为 `true` 时，心跳服务将代理输出发送到该通道的 `receiver`（见 `server/service/lifecycle/heartbeat.py` 的 `process_heartbeat_notify()`）

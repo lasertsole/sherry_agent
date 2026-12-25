@@ -22,7 +22,7 @@ from typing import Any
 from loguru import logger
 
 from config.features import LOCAL_DAEMONS
-from models.daemon.base import IdleWatchdog, send_json
+from models.daemon.base import IdleWatchdog, idle_server_shutdown, send_json
 
 HOST: str = LOCAL_DAEMONS["host"]
 PORT: int = LOCAL_DAEMONS["reranker_port"]
@@ -81,7 +81,7 @@ def _pairs(raw: Any) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
     for item in raw:
         if (
-            not isinstance(item, (list, tuple))
+            not isinstance(item, list | tuple)
             or len(item) != 2
             or not all(isinstance(part, str) for part in item)
         ):
@@ -124,7 +124,7 @@ class _Handler(BaseHTTPRequestHandler):
                         raise ValueError("top_k must be a positive integer")
                     gap_score = payload.get("gap_score")
                     if gap_score is not None and (
-                        isinstance(gap_score, bool) or not isinstance(gap_score, (int, float))
+                        isinstance(gap_score, bool) or not isinstance(gap_score, int | float)
                     ):
                         raise ValueError("gap_score must be a number")
                     result = model.rank(
@@ -162,13 +162,13 @@ class _Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     threading.Thread(target=_get_model, daemon=True).start()
+    server = ThreadingHTTPServer((HOST, PORT), _Handler)
     watchdog = IdleWatchdog(
         float(LOCAL_DAEMONS["reranker_idle_timeout_s"]),
-        lambda: os._exit(0),
+        idle_server_shutdown(server),
     )
     _Handler.watchdog = watchdog
     watchdog.start()
-    server = ThreadingHTTPServer((HOST, PORT), _Handler)
     logger.info(f"Reranker daemon listening on http://{HOST}:{PORT}")
     try:
         server.serve_forever()

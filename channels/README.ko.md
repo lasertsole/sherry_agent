@@ -17,7 +17,7 @@ channels 모듈은 새로운 채팅 플랫폼 통합을 쉽게 추가할 수 있
 - **메시지 라우팅**: `MessageBus`의 인바운드/아웃바운드 `asyncio.Queue`. 아웃바운드 메시지는 `ChannelManager._dispatch_outbound()`가 일치하는 채널로 라우팅합니다
 - **접근 제어**: 구성 가능한 발신자 화이트리스트(`allow_from`). 빈 목록은 모든 발신자를 거부하며, `"*"`는 모두 허용합니다
 - **비동기 처리**: asyncio 기반으로 동시 메시지 처리를 지원합니다
-- **안전한 시작**: `_validate_allow_from()`는 구성된 채널의 `allow_from`가 빈 목록일 때(모두를 거부하게 됨) `SystemExit`로 시작을 중단합니다
+- **안전한 시작**: `_validate_allow_from()`는 구성된 채널의 `allow_from`가 빈 목록일 때(모두를 거부하게 됨) `ChannelConfigError`로 시작을 중단합니다
 - **의존성 자동 설치**: `_ensure_deps()`가 각 플러그인의 `requirements.txt`를 설치합니다(가능하면 `uv`, 폴백으로 `pip`). 설치가 실패해도 채널은 건너뛰어지지 않고, 등록된 상태로 `start()`에서 지연 재시도됩니다
 
 ## 파일 구조
@@ -58,7 +58,7 @@ channels/
 
 - `__init__(config=None, bus=None)`: 설정이 전달되지 않으면 `plugins/channels/config.json`을 로드합니다(파일이 없으면 초기화가 조기 반환 — 채널도 버스도 없음). 버스가 전달되지 않으면 `MessageBus()`를 생성한 뒤 `_init_channels()` 실행
 - `_init_channels()`: `channels.registry.discover_all()`로 발견된 채널 중 설정 섹션이 `"enabled": true`인 채널을 모두 인스턴스화. 인스턴스화 예외는 로그로 기록되고 해당 채널은 건너뜁니다. 마지막에 `_validate_allow_from()` 호출
-- `_validate_allow_from()`: 채널의 `allow_from`가 `[]`이면 `SystemExit` 발생
+- `_validate_allow_from()`: 채널의 `allow_from`가 `[]`이면 `ChannelConfigError` 발생
 - `start_service()`: `_dispatch_outbound()` 디스패처(유일한 아웃바운드 소비자), `_inbound_consume_loop()` 소비자, 채널별 `_start_channel()` 작업을 예약하고 반환합니다(비블로킹 — 이벤트 루프는 호출자가 소유. 활성화된 채널이 없으면 경고 후 반환)
 - `async stop_service()`: 디스패처 작업을 취소하고 모든 채널의 `stop()`을 호출한 뒤 이벤트 루프를 중지
 - `_dispatch_outbound()`: 1초 `asyncio.wait_for` 타임아웃으로 `bus.consume_outbound()`를 폴링하고 각 메시지를 `self._channels[msg.channel].send(msg)`로 전달
@@ -122,7 +122,7 @@ channels/
 - `enabled`: 채널 활성화/비활성화 (`ChannelManager`가 읽음)
 - `app_id`: QQ 애플리케이션 ID (플러그인 로컬 파일에서. `secret`과 함께 `start()` 연결에 필수)
 - `secret`: QQ 애플리케이션 시크릿 (루트 설정)
-- `allow_from`: 허용된 발신자 ID. `"*"`는 모두 허용. 빈 목록은 `SystemExit`로 시작을 중단
+- `allow_from`: 허용된 발신자 ID. `"*"`는 모두 허용. 빈 목록은 `ChannelConfigError`로 시작을 중단
 - `msg_format`: `"plain"`(기본값) 또는 `"markdown"`
 - `receiver`: 능동적(하트비트) 전송의 기본 `chat_id`
 - `heartbeat`: `true`이면 하트비트 서비스가 에이전트 출력을 이 채널의 `receiver`로 전송 (`server/service/lifecycle/heartbeat.py`의 `process_heartbeat_notify()` 참조)

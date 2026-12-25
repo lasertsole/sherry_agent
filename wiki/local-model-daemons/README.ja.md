@@ -40,7 +40,7 @@
 - **spawn は重複しない。** 記録された pid が生きていれば再 spawn しません。古い pid ファイルは置き換えます。
 - **ReadyState は 3 値。** `READY`、`WARMING`（プロセスはある、待つ）、`UNAVAILABLE`（プロセスがなく起動もできない）。この区別があるため、クライアントは重複ロードなしでフォールバックできます。
 - **kill** は SIGTERM、最大 5 秒待機、SIGKILL、そして自分の子プロセスを回収します。atexit kill は実際に spawn したプロセスだけが登録します。
-- **アイドル終了** は `IdleWatchdog`：`*_idle_timeout_s` の間リクエストがなければ `os._exit(0)`。次の呼び出しで再びコールドスタートします。
+- **アイドル終了** は `IdleWatchdog`：`*_idle_timeout_s` の間リクエストがなければ `idle_server_shutdown` 経由で `server.shutdown()` を呼び、`serve_forever`・`finally`・`atexit` を正常に終了させます。次の呼び出しで再びコールドスタートします。
 
 ### 端点、ポート、pid ファイル
 

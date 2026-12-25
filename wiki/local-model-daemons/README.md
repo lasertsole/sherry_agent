@@ -40,7 +40,7 @@ The client half is shared. `DaemonSpec` names the endpoint, the pid file and the
 - **Spawn is de-duplicated.** A live recorded pid suppresses a second spawn; a stale pid file is replaced.
 - **ReadyState is three-valued.** `READY`, `WARMING` (a process exists, keep waiting) and `UNAVAILABLE` (no process exists and none could be started). The distinction is what lets a client fall back without spawning a duplicate loader.
 - **Kill** sends SIGTERM, waits up to 5 s, then SIGKILL, and reaps its own child. The atexit kill is registered only by the process that actually spawned the daemon.
-- **Idle exit** is `IdleWatchdog`: after `*_idle_timeout_s` without a request the daemon calls `os._exit(0)`. The next call cold-starts it again.
+- **Idle exit** is `IdleWatchdog`: after `*_idle_timeout_s` without a request the daemon requests `server.shutdown()` via `idle_server_shutdown`, so `serve_forever`, `finally` and `atexit` hooks unwind cleanly. The next call cold-starts it again.
 
 ### Endpoints, ports and pid files
 

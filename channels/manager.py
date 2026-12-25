@@ -12,6 +12,10 @@ from collections.abc import Callable, Awaitable
 from pub.types.bus import InboundMessage, OutboundMessage
 
 
+class ChannelConfigError(ValueError):
+    """A channel's configuration is invalid (e.g. an empty ``allowFrom`` list)."""
+
+
 class _ChannelRegistry:
     """Startup concerns of the channel system: config loading, plugin-channel
     discovery and allow-from validation.
@@ -58,7 +62,7 @@ class _ChannelRegistry:
     def validate_allow_from(channels: dict[str, BaseChannel]) -> None:
         for name, ch in channels.items():
             if getattr(ch.config, "allow_from", None) == []:
-                raise SystemExit(
+                raise ChannelConfigError(
                     f'Error: "{name}" has empty allowFrom (denies all). '
                     f'Set ["*"] to allow everyone, or add specific user IDs.'
                 )

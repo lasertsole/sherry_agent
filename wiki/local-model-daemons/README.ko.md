@@ -40,7 +40,7 @@
 - **spawn은 중복되지 않습니다.** 기록된 pid가 살아 있으면 다시 spawn하지 않습니다. 오래된 pid 파일은 교체합니다.
 - **ReadyState는 세 값입니다.** `READY`, `WARMING`(프로세스는 있으나 대기), `UNAVAILABLE`(프로세스가 없고 시작도 불가). 이 구분 덕분에 클라이언트는 중복 로더 없이 폴백할 수 있습니다.
 - **kill**은 SIGTERM, 최대 5초 대기, SIGKILL, 그리고 자신의 자식 프로세스를 회수합니다. atexit kill은 실제로 spawn한 프로세스만 등록합니다.
-- **유휴 종료**는 `IdleWatchdog`: `*_idle_timeout_s` 동안 요청이 없으면 `os._exit(0)`. 다음 호출에서 다시 콜드 스타트합니다.
+- **유휴 종료**는 `IdleWatchdog`: `*_idle_timeout_s` 동안 요청이 없으면 `idle_server_shutdown`을 통해 `server.shutdown()`을 호출해 `serve_forever`, `finally`, `atexit`이 정상적으로 종료되도록 합니다. 다음 호출에서 다시 콜드 스타트합니다.
 
 ### 엔드포인트, 포트, pid 파일
 

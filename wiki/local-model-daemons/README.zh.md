@@ -40,7 +40,7 @@
 - **spawn 去重。** 记录的 pid 仍存活时不重复 spawn；陈旧 pid 文件会被替换。
 - **ReadyState 三态。** `READY`、`WARMING`（进程存在，继续等）、`UNAVAILABLE`（没有进程且起不来）。正是这个区分让客户端能安全回退，而不会同时再加载一份权重。
 - **kill** 先 SIGTERM，等最多 5 秒，再 SIGKILL，并回收自己的子进程。只有真正 spawn 了 daemon 的进程才注册 atexit kill。
-- **空闲退出** 由 `IdleWatchdog` 负责：`*_idle_timeout_s` 内没有请求就 `os._exit(0)`，下次调用再冷启动。
+- **空闲退出** 由 `IdleWatchdog` 负责：`*_idle_timeout_s` 内没有请求就通过 `idle_server_shutdown` 触发 `server.shutdown()`，让 `serve_forever`、`finally` 与 `atexit` 正常收尾，下次调用再冷启动。
 
 ### 端点、端口与 pid 文件
 

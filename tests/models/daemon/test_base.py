@@ -384,6 +384,52 @@ class TestIdleWatchdog:
         finally:
             watchdog.stop()
 
+    def test_idle_server_shutdown_lets_finally_run(self):
+        """A graceful shutdown unwinds serve_forever instead of os._exit."""
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        closed = threading.Event()
+
+        class _Server(ThreadingHTTPServer):
+            daemon_threads = True
+
+            def server_close(self) -> None:
+                closed.set()
+                super().server_close()
+
+        server = _Server(("127.0.0.1", 0), BaseHTTPRequestHandler)
+        watchdog = base.IdleWatchdog(0.2, base.idle_server_shutdown(server), interval_s=0.1)
+        watchdog.start()
+        try:
+            server.serve_forever(poll_interval=0.05)
+        finally:
+            watchdog.stop()
+            server.server_close()
+
+        assert closed.is_set()
+
+    @pytest.mark.parametrize(
+        "module_path",
+        [
+            "models/embed_model/text/daemon.py",
+            "models/LLMs/local_daemon/server.py",
+            "models/reranker_model/daemon.py",
+        ],
+    )
+    def test_idle_callbacks_never_hard_exit(self, module_path):
+        import ast
+
+        root = Path(__file__).resolve().parents[3]
+        tree = ast.parse((root / module_path).read_text(encoding="utf-8"))
+        hard_exits = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "_exit"
+        ]
+        assert hard_exits == []
+
 
 def test_send_json_writes_one_json_body():
     written: list[bytes] = []

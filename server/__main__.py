@@ -10,7 +10,7 @@ import nest_asyncio
 from logs import init_logger
 from loguru import logger
 from config import STATIC_DIR, SRC_DIR
-from server.service.startup import assert_port_available
+from server.service.startup import StartupError, assert_port_available
 from config import API_HOST, API_PORT
 from config.network_settings import get_network_setting
 from config.path import load_env
@@ -636,8 +636,7 @@ def _configure_static_and_start(app) -> None:
     app.start(host=API_HOST, port=API_PORT, _check_port=False)
 
 
-def main() -> None:
-    """Boot and serve (the packaged desktop entry calls this too)."""
+def _boot_and_serve() -> None:
     tripped = _record_boot_and_gate()
     _init_agent_core_and_hooks()
     _init_background_services(tripped)
@@ -645,6 +644,19 @@ def main() -> None:
     _run_boot_recovery_sweeps()
     _prime_auth_and_session_state()
     _configure_static_and_start(app)
+
+
+def main() -> None:
+    """Boot and serve (the packaged desktop entry calls this too).
+
+    Pre-flight checks in library modules raise typed ``StartupError``; only
+    this entrypoint turns a failed check into a process exit code.
+    """
+    try:
+        _boot_and_serve()
+    except StartupError as exc:
+        logger.critical("STARTUP ABORTED: {}", exc)
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

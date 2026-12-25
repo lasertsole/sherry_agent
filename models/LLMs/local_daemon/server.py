@@ -26,7 +26,7 @@ from typing import Any
 from loguru import logger
 
 from config.features import LOCAL_DAEMONS
-from models.daemon.base import IdleWatchdog, send_json
+from models.daemon.base import IdleWatchdog, idle_server_shutdown, send_json
 
 HOST: str = LOCAL_DAEMONS["host"]
 # The child is one ROLE of the shared server (text chat on 9014, vision on
@@ -196,13 +196,13 @@ def _idle_timeout_s() -> float:
 
 def main() -> None:
     threading.Thread(target=_get_model, daemon=True).start()
+    server = ThreadingHTTPServer((HOST, PORT), _Handler)
     watchdog = IdleWatchdog(
         _idle_timeout_s(),
-        lambda: os._exit(0),
+        idle_server_shutdown(server),
     )
     _Handler.watchdog = watchdog
     watchdog.start()
-    server = ThreadingHTTPServer((HOST, PORT), _Handler)
     logger.info(f"Local chat daemon listening on http://{HOST}:{PORT}")
     try:
         server.serve_forever()

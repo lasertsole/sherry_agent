@@ -16,7 +16,6 @@ Run: ``python -c "from models.embed_model.text.daemon import main; main()"``
 from __future__ import annotations
 
 import json
-import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -24,7 +23,7 @@ from typing import Any
 from loguru import logger
 
 from config.features import LOCAL_DAEMONS
-from models.daemon.base import IdleWatchdog, send_json
+from models.daemon.base import IdleWatchdog, idle_server_shutdown, send_json
 
 HOST: str = LOCAL_DAEMONS["host"]
 PORT: int = LOCAL_DAEMONS["embed_port"]
@@ -116,13 +115,13 @@ class _Handler(BaseHTTPRequestHandler):
 def main() -> None:
     # Preload in the background so /healthy is reachable while the GGUF maps.
     threading.Thread(target=_get_model, daemon=True).start()
+    server = ThreadingHTTPServer((HOST, PORT), _Handler)
     watchdog = IdleWatchdog(
         float(LOCAL_DAEMONS["embed_idle_timeout_s"]),
-        lambda: os._exit(0),
+        idle_server_shutdown(server),
     )
     _Handler.watchdog = watchdog
     watchdog.start()
-    server = ThreadingHTTPServer((HOST, PORT), _Handler)
     logger.info(f"Embedding daemon listening on http://{HOST}:{PORT}")
     try:
         server.serve_forever()

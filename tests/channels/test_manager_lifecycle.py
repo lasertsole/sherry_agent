@@ -242,3 +242,18 @@ class TestStartService:
                 asyncio.gather(*asyncio.all_tasks(real_loop), return_exceptions=True)
             )
             real_loop.close()
+
+
+class TestAllowFromValidation:
+    def test_empty_allow_from_raises_typed_config_error(self):
+        from channels.manager import ChannelConfigError, _ChannelRegistry
+
+        fake = types.SimpleNamespace(config=types.SimpleNamespace(allow_from=[]))
+        with pytest.raises(ChannelConfigError, match="empty allowFrom"):
+            _ChannelRegistry.validate_allow_from(cast("dict[str, Any]", {"qq": fake}))
+
+    def test_non_empty_allow_from_passes(self):
+        from channels.manager import _ChannelRegistry
+
+        fake = types.SimpleNamespace(config=types.SimpleNamespace(allow_from=["*"]))
+        _ChannelRegistry.validate_allow_from(cast("dict[str, Any]", {"qq": fake}))

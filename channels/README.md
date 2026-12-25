@@ -17,7 +17,7 @@ The channels module implements a plugin-based architecture that allows easy addi
 - **Message Routing**: Inbound and outbound `asyncio.Queue`s on the `MessageBus`; outbound messages are routed to the matching channel by `ChannelManager._dispatch_outbound()`
 - **Access Control**: Configurable sender whitelist (`allow_from`); an empty list denies all senders, `"*"` allows all
 - **Asynchronous**: Built on asyncio for concurrent message handling
-- **Safe Startup**: `_validate_allow_from()` aborts with `SystemExit` if a configured channel has an empty `allow_from` (would deny everyone)
+- **Safe Startup**: `_validate_allow_from()` aborts with `ChannelConfigError` if a configured channel has an empty `allow_from` (would deny everyone)
 - **Dependency Auto-Install**: `_ensure_deps()` installs each plugin's `requirements.txt` (via `uv` when available, `pip` fallback); a failed install does not skip the channel — it is registered anyway and retried lazily in `start()`
 
 ## File Structure
@@ -58,7 +58,7 @@ Coordinates all enabled channels. A module-level singleton `channel_manager` is 
 
 - `__init__(config=None, bus=None)`: loads `plugins/channels/config.json` when no config is passed (if the file does not exist, initialization returns early — no channels and no bus); creates a `MessageBus()` when no bus is passed; then runs `_init_channels()`
 - `_init_channels()`: instantiates every discovered channel (via `channels.registry.discover_all()`) whose config section has `"enabled": true`; instantiation errors are logged and the channel is skipped; then calls `_validate_allow_from()`
-- `_validate_allow_from()`: raises `SystemExit` if any channel's `allow_from` equals `[]`
+- `_validate_allow_from()`: raises `ChannelConfigError` if any channel's `allow_from` equals `[]`
 - `start_service()`: schedules the `_dispatch_outbound()` dispatcher (the sole outbound consumer), the `_inbound_consume_loop()` consumer, and a `_start_channel()` task per channel, then returns (non-blocking — the caller owns the event loop; warns and returns when no channels are enabled)
 - `async stop_service()`: cancels the dispatcher task, calls `stop()` on every channel, stops the event loop
 - `_dispatch_outbound()`: polls `bus.consume_outbound()` with a 1-second `asyncio.wait_for` timeout and forwards each message to `self._channels[msg.channel].send(msg)`
@@ -122,7 +122,7 @@ Credentials in `plugins/channels/qq/config.json` (actual content):
 - `enabled`: enable/disable the channel (read by `ChannelManager`)
 - `app_id`: QQ application ID (from the plugin-local file; required, together with `secret`, for `start()` to connect)
 - `secret`: QQ application secret (root config)
-- `allow_from`: allowed sender IDs; `"*"` allows all; an empty list aborts startup with `SystemExit`
+- `allow_from`: allowed sender IDs; `"*"` allows all; an empty list aborts startup with `ChannelConfigError`
 - `msg_format`: `"plain"` (default) or `"markdown"`
 - `receiver`: default `chat_id` for proactive (heartbeat) delivery
 - `heartbeat`: when `true`, the heartbeat service sends agent output to the channel's `receiver` (see `process_heartbeat_notify()` in `server/service/lifecycle/heartbeat.py`)
