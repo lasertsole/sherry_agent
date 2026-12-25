@@ -54,15 +54,63 @@ _SHUTDOWN_GRACE_SECONDS = float(os.getenv("SHERRY_SHUTDOWN_GRACE_SECONDS", "3"))
 #: hard-exits immediately afterwards, so cleanup never waits on a slow child.
 _SHUTDOWN_CLEANUP_BUDGET_SECONDS = 0.5
 
+#: Bounded window for the main loop to process the in-flight task cancellations
+#: requested by :func:`_cancel_inflight_turns` before the hard exit.
+_SHUTDOWN_CANCEL_SETTLE_SECONDS = 0.05
+
 _shutdown_started = False
+
+
+def _cancel_inflight_turns() -> int:
+    """Ask live turn / subagent tasks to cancel before ``os._exit``.
+
+    The hard exit kills every coroutine anyway, but an explicit cancellation
+    gives their ``finally`` / ``CancelledError`` handlers a brief, bounded
+    window to flush checkpoints, release state and mark runs interrupted.
+    Runs on the signal daemon thread while Robyn owns the main loop, so every
+    cancel is dispatched via ``call_soon_threadsafe`` on the task's own loop —
+    never ``task.cancel()`` directly across threads. Fail-open: a closed loop
+    or an unreadable registry must never block the exit.
+    """
+    tasks: list[asyncio.Task] = []
+    try:
+        from server.trigger.ws.messages import _active_tasks
+
+        tasks.extend(task for task in list(_active_tasks.values()) if not task.done())
+    except Exception:  # noqa: BLE001 - a lookup failure must not block exit
+        logger.debug("shutdown: active-turn lookup failed", exc_info=True)
+    try:
+        from agent.tools.subagent.registry.task_refs import _task_refs
+
+        tasks.extend(task for task in list(_task_refs.values()) if not task.done())
+    except Exception:  # noqa: BLE001 - a lookup failure must not block exit
+        logger.debug("shutdown: subagent task lookup failed", exc_info=True)
+
+    cancelled = 0
+    seen: set[int] = set()
+    for task in tasks:
+        if id(task) in seen:
+            continue
+        seen.add(id(task))
+        try:
+            task.get_loop().call_soon_threadsafe(task.cancel)
+            cancelled += 1
+        except Exception:  # noqa: BLE001 - loop may already be closed
+            logger.debug("shutdown: task cancellation skipped", exc_info=True)
+    if cancelled:
+        logger.info("shutdown: requested cancellation of {} in-flight task(s)", cancelled)
+        time.sleep(min(_SHUTDOWN_CANCEL_SETTLE_SECONDS, _SHUTDOWN_CLEANUP_BUDGET_SECONDS))
+    return cancelled
 
 
 def _do_graceful_cleanup() -> None:
     """Synchronously settle shutdown-owned subsystems before ``os._exit``.
 
-    In-process turns die with the process, and the model daemons are detached
-    children with their own idle watchdog — neither is touched here. Three
-    things are settled within a bounded budget:
+    In-process turns and subagent tasks are asked to cancel via
+    :func:`_cancel_inflight_turns` (thread-safe, bounded settle window — not
+    awaited to completion), and the model daemons are detached children with
+    their own idle watchdog. The remaining shutdown-owned subsystems are
+    settled within a bounded budget:
 
     * terminal background commands (the one child that would survive the hard
       exit) via the bounded ``background_registry.kill_all`` sweep;
@@ -75,6 +123,8 @@ def _do_graceful_cleanup() -> None:
     MUST stay synchronous and bounded (no ``await``, no unbounded drain). Every
     step is fail-open: a teardown error must never block the exit.
     """
+    _cancel_inflight_turns()
+
     kill_on_exit = True
     try:
         from config.features import TERMINAL_BG

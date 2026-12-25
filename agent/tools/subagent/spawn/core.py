@@ -22,6 +22,7 @@ THIS module's globals, so a monkeypatched ``spawn.core._build_child_agent`` (or
 
 import asyncio
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -609,44 +610,49 @@ async def _confirm_external_writable_dirs(
     return None
 
 
-async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
-    """The orchestration behind :func:`spawn_subagent_direct` (one request in)."""
+@dataclass
+class _SpawnState:
+    """Mutable per-spawn state threaded through the ordered admission phases."""
+
+    request: SpawnRequest
+    config: Any
+    writable_dirs: list[str] = field(default_factory=list)
+    cwd: str | None = None
+    child_depth: int = 0
+    is_main_agent: bool = True
+    project_root: Any = None
+    isolation_cfg: Any = None
+    normalized_task_name: str | None = None
+    ownership: Any = None
+    child_session_key: str = ""
+    role: Any = None
+    isolated_workspace: Any = None
+    functional_role: Any = None
+    role_def: Any = None
+    expert_available_skills: Any = None
+    model_plan: Any = None
+    role_model_profile: Any = None
+    child_origin: Any = None
+    child_scopes: Any = None
+    attachments_dir: Any = None
+    attachments_root_dir: Any = None
+    attachment_prompt_suffix: str = ""
+    run: Any = None
+    extra_tool_names: list[str] = field(default_factory=list)
+    timeout_seconds: float = 0.0
+
+
+async def _admit_spawn(state: _SpawnState) -> SpawnResult | None:
+    """Phases 1–3: request validation, writable_dirs gate, runtime isolation."""
+    request = state.request
     task = request.task
-    requester_session_key = request.requester_session_key
     agent_id = request.agent_id
-    task_name = request.task_name
-    label = request.label
-    thinking = request.thinking
-    cleanup = request.cleanup
-    attachments = request.attachments
+    requester_session_key = request.requester_session_key
     cwd = request.cwd
-    writable_dirs = request.writable_dirs or []
-    completion_owner_key = request.completion_owner_key
-    expects_completion_message = request.expects_completion_message
-    run_timeout_seconds = request.run_timeout_seconds
-    output_schema = request.output_schema
-    model = request.model
-    goal_max_turns = request.goal_max_turns
-    functional_role_hint = request.functional_role_hint
-    extra_tools = request.extra_tools
-    persona_prompt = request.persona_prompt
-    isolation = request.isolation
-    flow_id = request.flow_id
-    step_id = request.step_id
-    approval_context = request.approval_context
-    environment = request.environment
-    expert_id = request.expert_id
-    skills_whitelist = request.skills_whitelist
-    expert_iteration_budget = request.iteration_budget
-    expert_max_output_tokens = request.max_output_tokens_override
-    expert_context_window = request.context_window_override
-    existing_session_key = (request.existing_session_key or "").strip() or None
-    fork_from_session_key = (request.fork_from_session_key or "").strip() or None
-    chain_id = request.chain_id
-    chain_position = request.chain_position
+    writable_dirs = list(request.writable_dirs or [])
 
     # --- Phases 1–2: input validation and the admission gate ---
-    config = get_config()
+    config = state.config
     child_depth, refusal = _validate_spawn_request(task, agent_id, requester_session_key, config)
     if refusal is not None:
         logger.warning(
@@ -698,8 +704,6 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
 
             add_writable_dirs_allowlist(external, requester_session_key)
 
-    normalized_task_name = normalize_subagent_task_name(task_name)
-
     # --- Phase 3: Runtime isolation & cwd ---
     isolation_cfg = resolve_runtime_isolation(requester_session_key, agent_id=agent_id, cwd=cwd)
     iso_ok, iso_reason = validate_runtime_isolation(isolation_cfg)
@@ -730,34 +734,55 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
             )
             return SpawnResult(status="forbidden", error=cwd_reason)
 
+    state.child_depth = child_depth
+    state.is_main_agent = is_main_agent
+    state.project_root = project_root
+    state.writable_dirs = writable_dirs
+    state.isolation_cfg = isolation_cfg
+    state.cwd = cwd
+    state.normalized_task_name = normalize_subagent_task_name(request.task_name)
+    return None
+
+
+async def _resolve_spawn_identity(state: _SpawnState) -> SpawnResult | None:
+    """Phases 4–6: ownership, isolation, capability/model/origin resolution."""
+    request = state.request
+    agent_id = request.agent_id
+    requester_session_key = request.requester_session_key
+    cwd = state.cwd
+    child_depth = state.child_depth
+
     # --- Phase 4: Ownership & capability resolution ---
     ownership = resolve_spawn_ownership(
         requester_session_key=requester_session_key,
-        completion_owner_key=completion_owner_key,
+        completion_owner_key=request.completion_owner_key,
     )
 
     # Build a globally-unique session key for the child (or continue an
     # existing chain session: same checkpoint thread, new run record).
+    existing_session_key = (request.existing_session_key or "").strip() or None
     child_session_key = existing_session_key or f"agent:{agent_id}:subagent:{uuid.uuid4()}"
     role, _ = resolve_subagent_capabilities(child_depth)
 
     # A human-approved high-risk keyword rides into THIS spawn only: the child's
     # guardrails read the approval from its own register, so the next unrelated
     # spawn asks again.
-    _stamp_approval_context(child_session_key, approval_context)
+    _stamp_approval_context(child_session_key, request.approval_context)
 
     # --- Phase 4.1: Workspace isolation (opt-in) ---
     cwd, isolated_workspace, refusal = _create_isolated_child_workspace(
-        isolation, cwd, child_session_key
+        request.isolation, cwd, child_session_key
     )
     if refusal is not None:
         return refusal
 
     # --- Phase 4.5: Functional role resolution ---
     # Both runtime modes share the single dual-mode role definition.
-    functional_role = _resolve_functional_role(functional_role_hint, agent_id)
+    functional_role = _resolve_functional_role(request.functional_role_hint, agent_id)
     role_def: RoleDefinition | None = load_role_definition(functional_role)
-    expert_available_skills = _expert_available_skills(expert_id, functional_role, skills_whitelist)
+    expert_available_skills = _expert_available_skills(
+        request.expert_id, functional_role, request.skills_whitelist
+    )
 
     # --- Phase 4.6: capability containment (role allow-list) ---
     # Specialized role → the roles its allow-list permits (its own role; an
@@ -782,16 +807,12 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
 
     # --- Phase 5: Model & thinking plan ---
     model_plan = resolve_model_and_thinking_plan(
-        model_override=model,
-        thinking_override_raw=thinking,
+        model_override=request.model,
+        thinking_override_raw=request.thinking,
         requester_thinking=None,
         target_agent_thinking=None,
         model_tier=role_def.model_tier if role_def else None,
     )
-
-    resolved_model = model_plan.resolved_model
-    resolved_model_tier = model_plan.model_tier
-    thinking_resolved = model_plan.thinking_override
 
     # The requester session may pin a MODEL per functional role (preset subagent models):
     # a profile descriptor that outranks the role's model_tier. None = tier.
@@ -801,13 +822,42 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     child_origin = resolve_requester_origin_for_child(requester_session_key, agent_id=agent_id)
     child_scopes = resolve_least_privilege_scopes(agent_id, role)
 
+    state.ownership = ownership
+    state.child_session_key = child_session_key
+    state.role = role
+    state.cwd = cwd
+    state.isolated_workspace = isolated_workspace
+    state.functional_role = functional_role
+    state.role_def = role_def
+    state.expert_available_skills = expert_available_skills
+    state.model_plan = model_plan
+    state.role_model_profile = role_model_profile
+    state.child_origin = child_origin
+    state.child_scopes = child_scopes
+    return None
+
+
+async def _register_spawn_run(state: _SpawnState) -> SpawnResult | None:
+    """Phases 7–8.6: attachments, tool policy, run registration and stamps."""
+    request = state.request
+    requester_session_key = request.requester_session_key
+    cwd = state.cwd
+    config = state.config
+    child_session_key = state.child_session_key
+    isolated_workspace = state.isolated_workspace
+    ownership = state.ownership
+    role_def = state.role_def
+    role = state.role
+    functional_role = state.functional_role
+    model_plan = state.model_plan
+
     # --- Phase 7: Attachment materialization ---
     (
         attachments_dir,
         attachments_root_dir,
         attachment_prompt_suffix,
         refusal,
-    ) = await _materialize_child_attachments(attachments, cwd, config)
+    ) = await _materialize_child_attachments(request.attachments, cwd, config)
     if refusal is not None:
         await _rollback_spawn(child_session_key, None, attachments_dir, attachments_root_dir)
         if isolated_workspace is not None:
@@ -819,51 +869,54 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         return refusal
 
     # --- Phases 8–8.6: tool policy, then registry registration ---
-    tool_allow, tool_deny = _resolve_child_tool_policy(role_def, role, extra_tools)
-    extra_tool_names: list[str] = list(dict.fromkeys(extra_tools or []))
+    tool_allow, tool_deny = _resolve_child_tool_policy(role_def, role, request.extra_tools)
+    extra_tool_names: list[str] = list(dict.fromkeys(request.extra_tools or []))
 
     # A descendant may never outlive its parent's remaining subtree budget.
     # Resolved BEFORE registration so the frozen value is what grandchildren read.
-    timeout_seconds = resolve_run_timeout_for_requester(requester_session_key, run_timeout_seconds)
+    timeout_seconds = resolve_run_timeout_for_requester(
+        requester_session_key, request.run_timeout_seconds
+    )
+    fork_from_session_key = (request.fork_from_session_key or "").strip() or None
 
     run = register_run(
         child_session_key=child_session_key,
         requester_session_key=ownership.completion_requester_session_key,
-        task=task,
-        task_name=normalized_task_name,
-        cleanup=cleanup,
-        agent_id=agent_id,
-        thinking=thinking_resolved or thinking,
+        task=request.task,
+        task_name=state.normalized_task_name,
+        cleanup=request.cleanup,
+        agent_id=request.agent_id,
+        thinking=model_plan.thinking_override or request.thinking,
         max_output_tokens=resolve_child_max_output_tokens(
-            model_profile=role_model_profile,
-            model_override=model,
+            model_profile=state.role_model_profile,
+            model_override=request.model,
             functional_role=functional_role,
-            model_tier=resolved_model_tier,
+            model_tier=model_plan.model_tier,
             role=role,
         ),
         run_timeout_seconds=timeout_seconds,
-        depth=child_depth,
-        label=label,
+        depth=state.child_depth,
+        label=request.label,
         functional_role=functional_role,
         inherited_tool_allow=tool_allow,
         inherited_tool_deny=tool_deny,
-        scopes=child_scopes,
-        output_schema=output_schema,
-        step_id=step_id,
-        flow_id=flow_id,
+        scopes=state.child_scopes,
+        output_schema=request.output_schema,
+        step_id=request.step_id,
+        flow_id=request.flow_id,
         attachments_dir=attachments_dir,
         attachments_root_dir=attachments_root_dir,
         controller_session_key=ownership.controller_session_key,
         completion_owner_session_key=ownership.completion_requester_session_key,
         spawned_by=requester_session_key,
         spawned_cwd=cwd,
-        writable_dirs=writable_dirs,
-        expects_completion_message=expects_completion_message,
+        writable_dirs=state.writable_dirs,
+        expects_completion_message=request.expects_completion_message,
         wake_on_descendant_settle=True,  # auto-resume parent when child tree settles
-        expert_id=expert_id,
+        expert_id=request.expert_id,
         team_id=_resolve_requester_team_id(requester_session_key),
-        chain_id=chain_id,
-        chain_position=chain_position,
+        chain_id=request.chain_id,
+        chain_position=request.chain_position,
         fork_from_session_key=fork_from_session_key,
     )
 
@@ -872,13 +925,13 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     # flow's finish gate can query by flow_id instead of first reconstructing
     # the session set from its steps. Set AFTER registration (a refused spawn
     # leaves no run and must not leave a stale marker).
-    _stamp_taskflow_context(child_session_key, flow_id, step_id)
+    _stamp_taskflow_context(child_session_key, request.flow_id, request.step_id)
     _stamp_expert_context(
         child_session_key,
-        expert_id,
-        iteration_budget=expert_iteration_budget,
-        max_output_tokens=expert_max_output_tokens,
-        context_window=expert_context_window,
+        request.expert_id,
+        iteration_budget=request.iteration_budget,
+        max_output_tokens=request.max_output_tokens_override,
+        context_window=request.context_window_override,
     )
 
     caps = resolve_subagent_output_caps(run.max_output_tokens)
@@ -901,11 +954,36 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
 
     get_terminal_gen_tracker().register_expected(run.run_id, run.generation)
 
+    child_origin = state.child_origin
     if child_origin.channel or child_origin.account_id:
         from ..registry.memory import update as update_run
 
         origin_data = child_origin.model_dump(exclude_none=True)
         update_run(run.run_id, origin_data=origin_data)
+
+    state.attachments_dir = attachments_dir
+    state.attachments_root_dir = attachments_root_dir
+    state.attachment_prompt_suffix = attachment_prompt_suffix
+    state.extra_tool_names = extra_tool_names
+    state.timeout_seconds = timeout_seconds
+    state.run = run
+    return None
+
+
+async def _launch_spawn_run(state: _SpawnState) -> SpawnResult:
+    """Phases 10–12: prompts, background launch, hook dispatch and result."""
+    request = state.request
+    requester_session_key = request.requester_session_key
+    config = state.config
+    ownership = state.ownership
+    child_session_key = state.child_session_key
+    isolated_workspace = state.isolated_workspace
+    role = state.role
+    functional_role = state.functional_role
+    role_def = state.role_def
+    model_plan = state.model_plan
+    run = state.run
+    child_depth = state.child_depth
 
     # --- Phase 10: System prompt & context assembly ---
     logger.info(
@@ -919,7 +997,7 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
 
     system_prompt, user_message = _assemble_child_prompts(
         run,
-        task=task,
+        task=request.task,
         role=role,
         functional_role=functional_role,
         role_def=role_def,
@@ -928,13 +1006,13 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         child_session_key=child_session_key,
         controller_session_key=ownership.controller_session_key,
         requester_display_key=ownership.completion_requester_display_key,
-        attachment_prompt_suffix=attachment_prompt_suffix,
+        attachment_prompt_suffix=state.attachment_prompt_suffix,
         isolated=isolated_workspace is not None,
-        output_schema=output_schema,
-        persona_prompt=persona_prompt,
-        environment=environment,
-        expert_id=expert_id,
-        available_skills=expert_available_skills,
+        output_schema=request.output_schema,
+        persona_prompt=request.persona_prompt,
+        environment=request.environment,
+        expert_id=request.expert_id,
+        available_skills=state.expert_available_skills,
     )
     # Warn if the run already looks orphaned at creation time (e.g. parent disconnected)
     orphan_reason = resolve_run_orphan_reason(run)
@@ -947,8 +1025,8 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     from config.features import COMPLETION_JUDGE
 
     effective_goal_max_turns = (
-        int(goal_max_turns)
-        if goal_max_turns is not None
+        int(request.goal_max_turns)
+        if request.goal_max_turns is not None
         else int(COMPLETION_JUDGE["goal_max_turns"])
     )
 
@@ -958,12 +1036,12 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
             system_prompt=system_prompt,
             user_message=user_message,
             tools=build_main_tools(),
-            timeout_seconds=timeout_seconds,
-            model_override=resolved_model,
-            model_tier=resolved_model_tier,
-            model_profile=role_model_profile,
-            extra_tools=extra_tool_names,
-            output_schema=output_schema,
+            timeout_seconds=state.timeout_seconds,
+            model_override=model_plan.resolved_model,
+            model_tier=model_plan.model_tier,
+            model_profile=state.role_model_profile,
+            extra_tools=state.extra_tool_names,
+            output_schema=request.output_schema,
             goal_max_turns=effective_goal_max_turns,
         )
     )
@@ -989,6 +1067,26 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         status="accepted",
         child_session_key=child_session_key,
         run_id=run.run_id,
-        task_name=normalized_task_name,
+        task_name=state.normalized_task_name,
         note=accepted_note,
     )
+
+
+async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
+    """The orchestration behind :func:`spawn_subagent_direct` (one request in).
+
+    Split into ordered admission phases threaded through :class:`_SpawnState`
+    so each phase stays small while preserving the exact original execution
+    order, early-refusal points and module-global monkeypatch seams.
+    """
+    state = _SpawnState(
+        request=request,
+        config=get_config(),
+        writable_dirs=list(request.writable_dirs or []),
+        cwd=request.cwd,
+    )
+    for phase in (_admit_spawn, _resolve_spawn_identity, _register_spawn_run):
+        refusal = await phase(state)
+        if refusal is not None:
+            return refusal
+    return await _launch_spawn_run(state)

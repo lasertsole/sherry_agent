@@ -30,6 +30,7 @@ CLEANUP_FUNCTION = "_do_graceful_cleanup"
 # Mapping: called symbol -> module that exports it (for actionable diagnostics).
 # Keep this in sync when a new shutdown-owned subsystem is added.
 REQUIRED_SEAMS: dict[str, str] = {
+    "_cancel_inflight_turns": "server.__main__",
     "kill_all": "agent.tools.terminal.bg_registry",
     "stop_bridge": "agent.tools.subagent.events",
     "shutdown_sweeper_blocking": "agent.tools.subagent.registry",

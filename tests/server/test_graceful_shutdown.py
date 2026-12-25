@@ -10,6 +10,7 @@ synchronously and within a bounded budget.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 import pytest
 
@@ -212,3 +213,95 @@ class TestDoGracefulCleanup:
         monkeypatch.setattr(registry, "shutdown_sweeper_blocking", _boom)
 
         assert server_main._do_graceful_cleanup() is None
+
+
+class _FakeLoop:
+    def __init__(self, *, broken: bool = False) -> None:
+        self.callbacks: list[Callable[[], None]] = []
+        self.broken = broken
+
+    def call_soon_threadsafe(self, cb: Callable[[], None], *args: object) -> None:
+        if self.broken:
+            raise RuntimeError("Event loop is closed")
+        self.callbacks.append(cb)
+
+
+class _FakeTask:
+    def __init__(self, loop: _FakeLoop, *, done: bool = False) -> None:
+        self._loop = loop
+        self._done = done
+        self.cancelled = 0
+
+    def get_loop(self) -> _FakeLoop:
+        return self._loop
+
+    def done(self) -> bool:
+        return self._done
+
+    def cancel(self) -> None:
+        self.cancelled += 1
+
+
+class TestCancelInflightTurns:
+    def test_cleanup_requests_cancellation_first(self, monkeypatch: pytest.MonkeyPatch):
+        calls: list[str] = []
+        monkeypatch.setattr(
+            server_main, "_cancel_inflight_turns", lambda: calls.append("cancel") or 0
+        )
+        monkeypatch.setattr(
+            "agent.tools.subagent.events.stop_bridge", lambda: calls.append("bridge")
+        )
+
+        server_main._do_graceful_cleanup()
+
+        assert calls[0] == "cancel"
+        assert "bridge" in calls
+
+    def test_cancel_is_scheduled_on_each_owning_loop_once(self, monkeypatch: pytest.MonkeyPatch):
+        import agent.tools.subagent.registry.task_refs as task_refs
+        import server.trigger.ws.messages as ws_messages
+
+        loop = _FakeLoop()
+        turn = _FakeTask(loop)
+        subagent = _FakeTask(loop)
+        finished = _FakeTask(loop, done=True)
+        monkeypatch.setattr(ws_messages, "_active_tasks", {"s1": turn, "s2": finished})
+        monkeypatch.setattr(task_refs, "_task_refs", {"run1": subagent, "run2": turn})
+        sleeps: list[float] = []
+        monkeypatch.setattr(server_main.time, "sleep", lambda s: sleeps.append(s))
+
+        assert server_main._cancel_inflight_turns() == 2
+        # The owning loop runs the scheduled cancellations during the settle window.
+        assert len(loop.callbacks) == 2
+        for callback in loop.callbacks:
+            callback()
+
+        assert turn.cancelled == 1
+        assert subagent.cancelled == 1
+        assert finished.cancelled == 0
+        assert len(sleeps) == 1
+        assert 0 < sleeps[0] <= server_main._SHUTDOWN_CLEANUP_BUDGET_SECONDS
+
+    def test_no_live_tasks_is_a_quiet_noop(self, monkeypatch: pytest.MonkeyPatch):
+        import agent.tools.subagent.registry.task_refs as task_refs
+        import server.trigger.ws.messages as ws_messages
+
+        monkeypatch.setattr(ws_messages, "_active_tasks", {})
+        monkeypatch.setattr(task_refs, "_task_refs", {})
+        sleeps: list[float] = []
+        monkeypatch.setattr(server_main.time, "sleep", lambda s: sleeps.append(s))
+
+        assert server_main._cancel_inflight_turns() == 0
+        assert sleeps == []
+
+    def test_a_closed_loop_does_not_block_exit(self, monkeypatch: pytest.MonkeyPatch):
+        import agent.tools.subagent.registry.task_refs as task_refs
+        import server.trigger.ws.messages as ws_messages
+
+        broken = _FakeTask(_FakeLoop(broken=True))
+        monkeypatch.setattr(ws_messages, "_active_tasks", {"s1": broken})
+        monkeypatch.setattr(task_refs, "_task_refs", {})
+        monkeypatch.setattr(server_main.time, "sleep", lambda s: None)
+
+        assert server_main._cancel_inflight_turns() == 0
+        assert broken.cancelled == 0

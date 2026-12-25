@@ -261,30 +261,7 @@ async def taskflow_plan(
 
     existing = await store_sqlite.get_flow(flow_id, session_id)
     if existing is not None:
-        if is_terminal(existing["status"]):
-            return (
-                f"Error: flow_id '{flow_id}' already exists and is terminal "
-                f"(status={existing['status']}); pass another flow_id to plan new work"
-            )
-        if not existing["state"].get("steps"):
-            # An EMPTY non-terminal flow (typically created by
-            # taskflow(action='create') under the same id) used to answer every
-            # plan retry with "already planned (idempotent): steps: 0" — a dead
-            # end that could never run. Name the way out.
-            return (
-                f"Error: flow_id '{flow_id}' already exists but has 0 steps "
-                f"(status={existing['status']}); nothing was planned. Register the steps "
-                "with taskflow(action='update_steps', flow_id=..., steps=[...]), or cancel "
-                "the empty flow and plan again."
-            )
-        stamp_creator_flow_context(session_id, flow_id)
-        return (
-            f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
-            f"revision={existing['expected_revision']}, status={existing['status']}; "
-            "nothing new was created. Inspect with taskflow_inspect(action='summary'); ready "
-            "steps auto-dispatch — if one remains ready because auto-dispatch failed/disabled, "
-            "retry it with taskflow(action='dispatch')."
-        )
+        return _existing_flow_reply(existing, flow_id, session_id)
 
     # Refuse BEFORE spending a planner call: the flow could not be created anyway.
     if not ack_dup:
@@ -307,6 +284,57 @@ async def taskflow_plan(
     source_task = read_current_user_task(session_id)
     source_core, hard_constraints = split_source_task(source_task)
 
+    plan = await _generate_plan(goal, context, limit, source_core, hard_constraints)
+    if isinstance(plan, str):
+        return plan
+
+    created = await _create_planned_flow(flow_id, goal, plan, source_task, session_id)
+    if isinstance(created, str):
+        return created
+    flow, steps = created
+
+    auto_dispatch_note, flow, steps = await _auto_dispatch_ready_steps(
+        flow_id, flow, steps, session_id
+    )
+    return _format_plan_report(goal, flow_id, flow, steps, auto_dispatch_note)
+
+
+def _existing_flow_reply(existing: dict, flow_id: str, session_id: str) -> str:
+    """Reply for an already-created flow (terminal, empty, or idempotent)."""
+    if is_terminal(existing["status"]):
+        return (
+            f"Error: flow_id '{flow_id}' already exists and is terminal "
+            f"(status={existing['status']}); pass another flow_id to plan new work"
+        )
+    if not existing["state"].get("steps"):
+        # An EMPTY non-terminal flow (typically created by
+        # taskflow(action='create') under the same id) used to answer every
+        # plan retry with "already planned (idempotent): steps: 0" — a dead
+        # end that could never run. Name the way out.
+        return (
+            f"Error: flow_id '{flow_id}' already exists but has 0 steps "
+            f"(status={existing['status']}); nothing was planned. Register the steps "
+            "with taskflow(action='update_steps', flow_id=..., steps=[...]), or cancel "
+            "the empty flow and plan again."
+        )
+    stamp_creator_flow_context(session_id, flow_id)
+    return (
+        f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
+        f"revision={existing['expected_revision']}, status={existing['status']}; "
+        "nothing new was created. Inspect with taskflow_inspect(action='summary'); ready "
+        "steps auto-dispatch — if one remains ready because auto-dispatch failed/disabled, "
+        "retry it with taskflow(action='dispatch')."
+    )
+
+
+async def _generate_plan(
+    goal: str,
+    context: str | None,
+    limit: int,
+    source_core: str,
+    hard_constraints: list[str],
+) -> list[dict] | str:
+    """Ask the auxiliary planner for a constraint-valid step list (one retry)."""
     # lazy re-export resolved through models/__init__.__getattr__
     from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -363,7 +391,17 @@ async def taskflow_plan(
     except Exception as exc:  # noqa: BLE001 - the tool boundary reports it as text
         logger.warning("taskflow_plan: planner failed for '{}': {}", goal[:60], exc)
         return f"Error: plan generation failed ({type(exc).__name__}: {exc})"
+    return plan
 
+
+async def _create_planned_flow(
+    flow_id: str,
+    goal: str,
+    plan: list[dict],
+    source_task: str,
+    session_id: str,
+) -> tuple[dict, list[dict]] | str:
+    """Persist a planned flow with its todo GC root; return (flow, steps) or an error."""
     steps = [
         new_step(
             entry["step_id"],
@@ -393,30 +431,7 @@ async def taskflow_plan(
         existing = await store_sqlite.get_flow(flow_id, session_id)
         if existing is None:
             return f"Error: flow_id '{flow_id}' already exists; pass another flow_id"
-        if is_terminal(existing["status"]):
-            return (
-                f"Error: flow_id '{flow_id}' already exists and is terminal "
-                f"(status={existing['status']}); pass another flow_id to plan new work"
-            )
-        if not existing["state"].get("steps"):
-            # An EMPTY non-terminal flow (typically created by
-            # taskflow(action='create') under the same id) used to answer every
-            # plan retry with "already planned (idempotent): steps: 0" — a dead
-            # end that could never run. Name the way out.
-            return (
-                f"Error: flow_id '{flow_id}' already exists but has 0 steps "
-                f"(status={existing['status']}); nothing was planned. Register the steps "
-                "with taskflow(action='update_steps', flow_id=..., steps=[...]), or cancel "
-                "the empty flow and plan again."
-            )
-        stamp_creator_flow_context(session_id, flow_id)
-        return (
-            f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
-            f"revision={existing['expected_revision']}, status={existing['status']}; "
-            "nothing new was created. Inspect with taskflow_inspect(action='summary'); ready "
-            "steps auto-dispatch — if one remains ready because auto-dispatch failed/disabled, "
-            "retry it with taskflow(action='dispatch')."
-        )
+        return _existing_flow_reply(existing, flow_id, session_id)
 
     # Same entry defense as taskflow_create: a planned flow must own a GC root
     # from birth. The goal is the natural todo text.
@@ -431,7 +446,16 @@ async def taskflow_plan(
         )
 
     stamp_creator_flow_context(session_id, flow_id)
+    return flow, steps
 
+
+async def _auto_dispatch_ready_steps(
+    flow_id: str,
+    flow: dict,
+    steps: list[dict],
+    session_id: str,
+) -> tuple[str, dict, list[dict]]:
+    """Auto-dispatch the initial ready set and return (note, fresh flow, steps)."""
     # Auto-dispatch the initial ready set: the sibling branches with no
     # dependencies start together instead of waiting for the model to name each
     # id. This is the same batch path a manual dispatch uses, so it takes the
@@ -467,7 +491,17 @@ async def taskflow_plan(
         if fresh is not None:
             flow = fresh
             steps = list((flow.get("state") or {}).get("steps") or [])
+    return auto_dispatch_note, flow, steps
 
+
+def _format_plan_report(
+    goal: str,
+    flow_id: str,
+    flow: dict,
+    steps: list[dict],
+    auto_dispatch_note: str,
+) -> str:
+    """Render the post-dispatch plan summary shown back to the model."""
     lines = [
         f"TaskFlow planned: flow_id={flow_id}, revision={flow['expected_revision']}, "
         f"steps={len(steps)}; todo bound: {goal}",

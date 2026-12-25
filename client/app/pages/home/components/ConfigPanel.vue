@@ -188,7 +188,7 @@
                     class="h-full rounded-full bg-sky-500 transition-[width] duration-300"
                     :style="{ width: `${codeEmbedder?.percent ?? 0}%` }" />
                 </div>
-                <p class="m-0 text-[11px] text-gray-400 dark:text-gray-500">
+                <p class="m-0 text-xs text-gray-400 dark:text-gray-500">
                   {{ codeEmbedder?.percent ?? 0 }}% ·
                   {{ formatCodeEmbedderSize(codeEmbedder?.downloaded_bytes ?? 0) }} /
                   {{ formatCodeEmbedderSize(codeEmbedder?.total_bytes ?? 0) }}
@@ -230,7 +230,7 @@
               <!-- Why three independently configurable families exist: the
                    heterogeneous-judge guidance, shown once above the cards. -->
               <p
-                class="m-0 rounded-lg border border-solid border-sky-100 bg-sky-50/60 px-3 py-2 text-[11px] leading-relaxed text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-300"
+                class="m-0 rounded-lg border border-solid border-sky-100 bg-sky-50/60 px-3 py-2 text-xs leading-relaxed text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-300"
                 data-test="heterogeneous-judge-hint">
                 {{ t('config.llm.heterogeneousJudge') }}
               </p>

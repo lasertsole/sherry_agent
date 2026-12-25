@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "checks"))
 
-from check_shutdown_wiring import (  # noqa: E402
+from check_shutdown_wiring import (  # noqa: E402  # pyright: ignore[reportMissingImports]
     CLEANUP_FUNCTION,
     REQUIRED_SEAMS,
     find_unwired_seams,
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_real_cleanup_wires_every_required_seam() -> None:
-    from check_shutdown_wiring import CLEANUP_MODULE
+    from check_shutdown_wiring import CLEANUP_MODULE  # pyright: ignore[reportMissingImports]
 
     source = CLEANUP_MODULE.read_text(encoding="utf-8")
     assert find_unwired_seams(source) == []
@@ -59,4 +59,8 @@ def test_import_alone_does_not_count_as_wiring() -> None:
 
 
 def test_required_seams_are_nonempty() -> None:
-    assert set(REQUIRED_SEAMS) >= {"stop_bridge", "shutdown_sweeper_blocking"}
+    assert set(REQUIRED_SEAMS) >= {
+        "_cancel_inflight_turns",
+        "stop_bridge",
+        "shutdown_sweeper_blocking",
+    }
