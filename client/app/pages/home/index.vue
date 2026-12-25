@@ -313,7 +313,10 @@
             :closable="true"
             class="w-[min(92vw,560px)]"
             data-test="toolbox-dialog">
-            <div class="wb-tools wb-dialog-start" tabindex="-1" autofocus>
+            <div
+              class="wb-tools wb-dialog-start"
+              tabindex="-1"
+              autofocus>
               <button
                 v-for="tool in toolboxTools"
                 :key="tool.event"
@@ -337,13 +340,18 @@
             :modal="true"
             :closable="true"
             class="w-[min(92vw,680px)]">
-            <div class="wb-themes wb-dialog-start" tabindex="-1" autofocus>
+            <div
+              class="wb-themes wb-dialog-start"
+              tabindex="-1"
+              autofocus>
               <button
                 v-for="theme in ['light', 'dark', 'system']"
                 :key="theme"
                 :aria-pressed="colorMode.preference === theme"
                 @click="uiStore.setTheme(theme)">
-                <WorkbenchIcon v-if="theme !== 'system'" :name="theme" />{{ t(`workbench.${theme}`) }}
+                <WorkbenchIcon
+                  v-if="theme !== 'system'"
+                  :name="theme" />{{ t(`workbench.${theme}`) }}
               </button>
             </div>
             <section
@@ -443,45 +451,23 @@ import RightSidebar from './components/RightSidebar.vue';
 import { detachSideChatSession } from '~/composables/use-side-chat';
 import type { RightSidebarTab } from '~/stores/right-sidebar';
 import { useNavStore } from '~/stores/nav';
-import { useSidebarWidthStore } from '~/stores/sidebar-width';
-import { useChatFloatStore } from '~/stores/chat-float';
+import { useChatFloatShell } from './use-chat-float-shell';
 import NewSessionPresetDialog from './components/NewSessionPresetDialog.vue';
 import OnboardingDialog from '~/components/OnboardingDialog.vue';
 import CommandPalette from '~/components/CommandPalette.vue';
 import SessionPresetButton from './components/SessionPresetButton.vue';
 import { ensureSessionCharacter } from './components/SessionSidebar.vue';
 // function
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 import { useChatBackgroundStore } from '~/stores/chat-background';
-import {
-  FLOATING_DRAG_CLICK_THRESHOLD_PX,
-  FLOATING_MARGIN_PX,
-  FLOATING_RESIZE_HEIGHT_MAX_PX,
-  FLOATING_RESIZE_HEIGHT_MIN_PX,
-  FLOATING_RESIZE_WIDTH_MAX_PX,
-  FLOATING_RESIZE_WIDTH_MIN_PX,
-  clampCollapsedHeight,
-  clampCollapsedPosition,
-  clampFloatingPosition,
-  distributeSideExtra,
-  floatingSlotForViewport,
-  isFloatingAvailable,
-  resolveFloatingPosition,
-  resolveFloatingSize,
-  resolveNearestFloatingAnchor,
-  type FloatingPosition,
-  type FloatingSize
-} from '@/common/floating-window';
+import {} from '@/common/floating-window';
 import { headerTools, toolboxTools } from './config';
 import ModeSwitch from './components/ModeSwitch.vue';
 import TenantSwitcher from '~/components/TenantSwitcher.vue';
 import { buildHomeToolbarCommands, type HomeToolbarContext } from './dialogs';
 import { buildNotificationCommandEntries, buildSessionCommandEntries, buildToolbarCommandEntries } from './commands';
-import { middleMinWidthCss } from '@/common/layout';
-import { TITLEBAR_HEIGHT } from '@/common/titlebar';
-import { isTauriRuntime } from '~/utils/project-directory';
 
 const { t, locale } = useI18n();
 
@@ -618,391 +604,32 @@ const { sidebarCollapsed: isSidebarCollapsed } = storeToRefs(uiStore);
 
 /** Right sidebar (viewer + tool tabs): collapse flag + the tab actions the menu uses */
 const rightSidebarStore = useRightSidebarStore();
-/** Left column width (draggable in SessionSidebar; the auto-collapse reads it) */
-const sidebarWidthStore = useSidebarWidthStore();
 
-// ── Floating conversation column ───────────────────────────────────────────
-/** Whether the middle column is popped out as a window (persisted, global). */
-const chatFloat = useChatFloatStore();
-/**
- * Title-bar height to reserve in the home layout, in px. The desktop shell draws
- * its own 36px bar; the Web build keeps the browser chrome and reserves nothing.
- */
-const isDesktop = isTauriRuntime();
-const titlebarInset = isDesktop ? TITLEBAR_HEIGHT : 0;
-/** Viewport size the float geometry is derived from (updated on window resize). */
-const viewportSize = ref({
-  width: typeof window === 'undefined' ? 0 : window.innerWidth,
-  height: typeof window === 'undefined' ? 0 : window.innerHeight
-});
-/**
- * The shell's usable content area: the float stays inside it AND below the
- * title bar. Passing the titlebar-adjusted slot means every clamp, snap anchor
- * and size cap keeps its clearance without any extra math at the call sites.
- */
-const floatSlot = computed(() =>
-  floatingSlotForViewport(viewportSize.value.width, viewportSize.value.height, titlebarInset)
-);
-/** The middle column element (the composer dock is measured inside it). */
-const middleColumnRef = ref<HTMLElement | null>(null);
-/** Measured height of the composer dock (0 = no session page / not measured yet). */
-const composerDockHeight = ref(0);
-let composerDockObserver: ResizeObserver | null = null;
-let observedDock: HTMLElement | null = null;
-
-/** The resting size: the user's saved size, or the viewport-ratio default. */
-const baseFloatSize = computed(() =>
-  resolveFloatingSize(floatSlot.value, { width: chatFloat.width, height: chatFloat.height })
-);
-/** The input-only bar's height: the composer dock (a fallback while unmeasured). */
-const collapsedHeight = computed(() =>
-  clampCollapsedHeight(composerDockHeight.value > 0 ? composerDockHeight.value : 160, floatSlot.value)
-);
-/** True while a downward resize has crossed the expanded minimum. */
-const resizingCollapsed = ref(false);
-/** The input-only presentation: persisted, or previewed live during a resize. */
-const collapsedView = computed(() => chatFloat.floating && (chatFloat.collapsed || resizingCollapsed.value));
-/** Live resize preview (null = no resize in progress). */
-const resizeDraft = shallowRef<FloatingSize | null>(null);
-/** The window's size: the input-only bar, a live resize, or the resting size. */
-const floatSize = computed<FloatingSize>(() => {
-  const width = resizeDraft.value?.width ?? baseFloatSize.value.width;
-  if (collapsedView.value) return { width, height: collapsedHeight.value };
-  return resizeDraft.value ?? baseFloatSize.value;
-});
-/** Whether this window is wide enough to offer the float at all. */
-const canFloatChat = computed(() => isFloatingAvailable(viewportSize.value.width));
-/** Live drag position (null = resting on the anchor). */
-const dragPosition = shallowRef<FloatingPosition | null>(null);
-/** Top-left corner kept after a resize (the anchor re-applies on the next move). */
-const resizePosition = shallowRef<FloatingPosition | null>(null);
-/** The window's current corner: dragging > resizing > the anchor. */
-const floatPosition = computed<FloatingPosition>(() => {
-  const explicit = dragPosition.value ?? resizePosition.value;
-  if (explicit) return explicit;
-  const resting = resolveFloatingPosition(chatFloat.anchor, floatSlot.value, floatSize.value);
-  // The input-only bar's expand pill hangs above the bar: keep the bar far
-  // enough below the title bar for the pill to stay visible.
-  return collapsedView.value ? clampCollapsedPosition(resting, floatSlot.value, floatSize.value) : resting;
-});
-
-/** (Re)bind the composer-dock observer to the active session page's dock. */
-const bindComposerDock = (): void => {
-  const dock = middleColumnRef.value?.querySelector<HTMLElement>('[data-test="chat-composer-dock"]') ?? null;
-  composerDockHeight.value = dock ? Math.round(dock.getBoundingClientRect().height) : 0;
-  if (dock === observedDock) return;
-  composerDockObserver?.disconnect();
-  composerDockObserver = null;
-  observedDock = dock;
-  if (!dock || typeof ResizeObserver === 'undefined') return;
-  composerDockObserver = new ResizeObserver(() => {
-    composerDockHeight.value = Math.round(dock.getBoundingClientRect().height);
-  });
-  composerDockObserver.observe(dock);
-};
-
-/** Stop measuring the dock (the float is docked, or the page is gone). */
-const unbindComposerDock = (): void => {
-  composerDockObserver?.disconnect();
-  composerDockObserver = null;
-  observedDock = null;
-  composerDockHeight.value = 0;
-};
-/**
- * The middle column's box. Docked it keeps the conversation's double floor;
- * floating it takes the window's geometry and drops the floor (`minWidth: 0`),
- * or a 35%-viewport minimum would win over the computed width.
- */
-const middleColumnStyle = computed(() =>
-  chatFloat.floating
-    ? {
-        left: `${floatPosition.value.left}px`,
-        top: `${floatPosition.value.top}px`,
-        width: `${floatSize.value.width}px`,
-        height: `${floatSize.value.height}px`,
-        minWidth: '0px'
-      }
-    : { minWidth: middleMinWidthCss() }
-);
-/** True while the header is being dragged (disables the snap transition). */
-const draggingFloat = ref(false);
-let floatDrag: {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  origin: FloatingPosition;
-  moved: boolean;
-} | null = null;
-let pendingDrag: FloatingPosition | null = null;
-let dragFrame = 0;
-
-/** Flush the coalesced drag position (one style patch per animation frame). */
-const applyPendingDrag = (): void => {
-  dragFrame = 0;
-  if (!pendingDrag) return;
-  dragPosition.value = clampFloatingPosition(pendingDrag, floatSlot.value, floatSize.value);
-};
-
-const startFloatDrag = (event: PointerEvent): void => {
-  if (event.button !== 0) return;
-  // A control inside the header (the restore button) must keep its own click.
-  if ((event.target as HTMLElement | null)?.closest('button, a, input, [contenteditable="true"]')) return;
-  const header = event.currentTarget as HTMLElement;
-  try {
-    header.setPointerCapture?.(event.pointerId);
-  } catch {
-    // Pointer capture is an enhancement (and absent in a bare test DOM).
-  }
-  floatDrag = {
-    pointerId: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    origin: floatPosition.value,
-    moved: false
-  };
-  event.preventDefault();
-};
-
-const moveFloatDrag = (event: PointerEvent): void => {
-  const session = floatDrag;
-  if (!session || session.pointerId !== event.pointerId) return;
-  const dx = event.clientX - session.startX;
-  const dy = event.clientY - session.startY;
-  if (!session.moved && Math.hypot(dx, dy) < FLOATING_DRAG_CLICK_THRESHOLD_PX) return;
-  session.moved = true;
-  draggingFloat.value = true;
-  pendingDrag = { left: session.origin.left + dx, top: session.origin.top + dy };
-  if (!dragFrame) dragFrame = requestAnimationFrame(applyPendingDrag);
-};
-
-/**
- * End a drag: a sub-threshold pointer sequence is a click; a real drag snaps to
- * the nearest anchor (or, when cancelled, returns to the anchor it started
- * from — the drag position is simply dropped).
- * @param event The pointerup / pointercancel event.
- * @param snap Whether to snap to the nearest anchor (false = abandon the drag).
- */
-const finishFloatDrag = (event: PointerEvent, snap: boolean): void => {
-  const session = floatDrag;
-  if (!session || session.pointerId !== event.pointerId) return;
-  floatDrag = null;
-  try {
-    (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
-  } catch {
-    // The pointer is already gone; nothing to release.
-  }
-  if (!session.moved) {
-    draggingFloat.value = false;
-    pendingDrag = null;
-    return;
-  }
-  if (dragFrame) {
-    cancelAnimationFrame(dragFrame);
-    dragFrame = 0;
-  }
-  if (pendingDrag) dragPosition.value = clampFloatingPosition(pendingDrag, floatSlot.value, floatSize.value);
-  pendingDrag = null;
-  draggingFloat.value = false;
-  const dropped = dragPosition.value ?? floatPosition.value;
-  dragPosition.value = null;
-  if (snap) {
-    chatFloat.setAnchor(resolveNearestFloatingAnchor(dropped, floatSlot.value, floatSize.value));
-    // The anchor now owns the position; a resize offset from before must not win.
-    resizePosition.value = null;
-  }
-};
-
-const endFloatDrag = (event: PointerEvent): void => finishFloatDrag(event, true);
-const cancelFloatDrag = (event: PointerEvent): void => finishFloatDrag(event, false);
-
-type FloatResizeMode = 'left' | 'right' | 'bottom';
-
-/** True while an edge is being dragged (disables the snap transition). */
-const resizingFloat = ref(false);
-let floatResize: {
-  pointerId: number;
-  mode: FloatResizeMode;
-  startX: number;
-  startY: number;
-  startWidth: number;
-  startHeight: number;
-  startLeft: number;
-  startTop: number;
-  moved: boolean;
-} | null = null;
-
-/**
- * Start dragging one edge. The opposite edge (and the top) stay put; the
- * position override is captured so a width drag never re-centers the window.
- * @param event The pointerdown event.
- * @param mode Which edge is being dragged.
- */
-const startFloatResize = (event: PointerEvent, mode: FloatResizeMode): void => {
-  if (event.button !== 0) return;
-  event.preventDefault();
-  event.stopPropagation();
-  const edge = event.currentTarget as HTMLElement;
-  try {
-    edge.setPointerCapture?.(event.pointerId);
-  } catch {
-    // Pointer capture is an enhancement (and absent in a bare test DOM).
-  }
-  resizePosition.value = floatPosition.value;
-  floatResize = {
-    pointerId: event.pointerId,
-    mode,
-    startX: event.clientX,
-    startY: event.clientY,
-    startWidth: floatSize.value.width,
-    startHeight: collapsedView.value ? collapsedHeight.value : floatSize.value.height,
-    startLeft: floatPosition.value.left,
-    startTop: floatPosition.value.top,
-    moved: false
-  };
-  resizingFloat.value = true;
-};
-
-const moveFloatResize = (event: PointerEvent): void => {
-  const session = floatResize;
-  if (!session || session.pointerId !== event.pointerId) return;
-  const dx = event.clientX - session.startX;
-  const dy = event.clientY - session.startY;
-  if (!session.moved && Math.hypot(dx, dy) < FLOATING_DRAG_CLICK_THRESHOLD_PX) return;
-  session.moved = true;
-  const slot = floatSlot.value;
-  if (session.mode === 'bottom') {
-    const rawHeight = session.startHeight + dy;
-    // Below the expanded minimum the window becomes the input-only bar. Keep
-    // the composer (the bar's bottom) where it was, so the input box does not
-    // jump when the message area disappears.
-    if (composerDockHeight.value > 0 && rawHeight < FLOATING_RESIZE_HEIGHT_MIN_PX) {
-      resizingCollapsed.value = true;
-      resizePosition.value = clampCollapsedPosition(
-        {
-          left: session.startLeft,
-          top: session.startTop + session.startHeight - collapsedHeight.value
-        },
-        slot,
-        { width: session.startWidth, height: collapsedHeight.value }
-      );
-      resizeDraft.value = { width: session.startWidth, height: collapsedHeight.value };
-      return;
-    }
-    resizingCollapsed.value = false;
-    const maxHeight = Math.max(
-      FLOATING_RESIZE_HEIGHT_MIN_PX,
-      Math.min(FLOATING_RESIZE_HEIGHT_MAX_PX, slot.top + slot.height - session.startTop - FLOATING_MARGIN_PX)
-    );
-    resizeDraft.value = {
-      width: session.startWidth,
-      height: Math.min(maxHeight, Math.max(FLOATING_RESIZE_HEIGHT_MIN_PX, rawHeight))
-    };
-    return;
-  }
-  let width: number;
-  if (session.mode === 'right') {
-    const maxWidth = Math.max(
-      FLOATING_RESIZE_WIDTH_MIN_PX,
-      Math.min(FLOATING_RESIZE_WIDTH_MAX_PX, slot.width - session.startLeft - FLOATING_MARGIN_PX)
-    );
-    width = Math.min(maxWidth, Math.max(FLOATING_RESIZE_WIDTH_MIN_PX, session.startWidth + dx));
-  } else {
-    // Left edge: the right edge stays fixed.
-    const rightEdge = session.startLeft + session.startWidth;
-    const minLeft = Math.max(slot.left + FLOATING_MARGIN_PX, rightEdge - FLOATING_RESIZE_WIDTH_MAX_PX);
-    const maxLeft = rightEdge - FLOATING_RESIZE_WIDTH_MIN_PX;
-    const left = Math.min(maxLeft, Math.max(minLeft, session.startLeft + dx));
-    width = rightEdge - left;
-    resizePosition.value = { left, top: session.startTop };
-  }
-  resizeDraft.value = {
-    width,
-    height: collapsedView.value ? collapsedHeight.value : session.startHeight
-  };
-};
-
-/**
- * Finish a resize: commit the size (or the input-only state) on release, drop
- * the preview on cancel.
- * @param event The pointerup / pointercancel event.
- * @param commit Whether to persist the draft.
- */
-const finishFloatResize = (event: PointerEvent, commit: boolean): void => {
-  const session = floatResize;
-  if (!session || session.pointerId !== event.pointerId) return;
-  floatResize = null;
-  try {
-    (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
-  } catch {
-    // The pointer is already gone; nothing to release.
-  }
-  if (!session.moved) {
-    resizeDraft.value = null;
-    resizingCollapsed.value = false;
-    resizingFloat.value = false;
-    return;
-  }
-  const draft = resizeDraft.value;
-  if (commit && draft) {
-    if (session.mode === 'bottom') {
-      if (resizingCollapsed.value) {
-        // Keep the last expanded height so the expand control restores it.
-        chatFloat.setCollapsed(true);
-      } else {
-        chatFloat.setCollapsed(false);
-        chatFloat.setSize({ width: chatFloat.width, height: draft.height });
-      }
-    } else {
-      chatFloat.setSize({ width: draft.width, height: chatFloat.height });
-    }
-  }
-  resizeDraft.value = null;
-  resizingCollapsed.value = false;
-  resizingFloat.value = false;
-};
-
-const endFloatResize = (event: PointerEvent): void => finishFloatResize(event, true);
-const cancelFloatResize = (event: PointerEvent): void => finishFloatResize(event, false);
-
-/** Collapse the normal window into the input-only bar (one click). */
-const collapseChatFloat = (): void => {
-  if (!chatFloat.floating || collapsedView.value || composerDockHeight.value <= 0) return;
-  // Same geometry as a drag-collapse: keep the composer's bottom in place.
-  const width = floatSize.value.width;
-  const bottom = floatPosition.value.top + floatSize.value.height;
-  chatFloat.setCollapsed(true);
-  resizePosition.value = clampCollapsedPosition(
-    { left: floatPosition.value.left, top: bottom - collapsedHeight.value },
-    floatSlot.value,
-    { width, height: collapsedHeight.value }
-  );
-};
-
-/** Leave the input-only bar, restoring the stored/default height. */
-const expandChatFloat = (): void => {
-  // Grow upward: the bar's bottom (the composer) stays put.
-  const bottom = floatPosition.value.top + collapsedHeight.value;
-  const nextSize = baseFloatSize.value;
-  chatFloat.setCollapsed(false);
-  resizePosition.value = clampFloatingPosition(
-    { left: floatPosition.value.left, top: bottom - nextSize.height },
-    floatSlot.value,
-    nextSize
-  );
-};
-
-/**
- * Extra width each side column receives while the chat floats: the docked
- * middle column's width, split equally between the sides that are expanded
- * (only one expanded → it takes everything; none → nothing grows). A maximized
- * right panel covers the shell, so it counts as unexpanded for the split.
- */
-const sideExtra = computed(() => {
-  if (!chatFloat.floating) return { left: 0, right: 0 };
-  const left = uiStore.sidebarCollapsed ? 0 : sidebarWidthStore.width;
-  const right = rightSidebarStore.collapsed || rightSidebarStore.maximized ? 0 : rightSidebarStore.width;
-  return distributeSideExtra(left, right, viewportSize.value.width);
-});
+const {
+  chatFloat,
+  titlebarInset,
+  middleColumnRef,
+  composerDockHeight,
+  middleColumnStyle,
+  collapsedView,
+  draggingFloat,
+  resizingFloat,
+  canFloatChat,
+  sideExtra,
+  viewportSize,
+  startFloatDrag,
+  moveFloatDrag,
+  endFloatDrag,
+  cancelFloatDrag,
+  startFloatResize,
+  moveFloatResize,
+  endFloatResize,
+  cancelFloatResize,
+  collapseChatFloat,
+  expandChatFloat,
+  dockChatFloat,
+  toggleChatFloat
+} = useChatFloatShell(openSessionId);
 
 // The This-session tab group belongs to the route's session: switching sessions
 // shows that session's own tabs (or an empty group), never the previous one's.
@@ -1197,159 +824,6 @@ const toggleSidebar = () => {
 
 // Load the global chat area background image after mount (session list fetching is already
 // done inside the SessionSidebar component)
-// Narrow-window safety net (ZCode's shell behaviour): when the conversation is
-// squeezed below a readable width, the accessory columns retract — right first,
-// left second. Only WINDOW resizes trigger it, so opening a panel by hand is
-// never undone by the layout. Suspended while the chat floats: the middle
-// column takes no flex width then, so measuring would retract the widened sides.
-const { measure: measureAutoCollapse } = useAutoCollapse({
-  // Read/write the store state directly: `storeToRefs` drops primitive keys on a
-  // plain reactive store (and the test double is exactly that), which would
-  // leave this accessor reading `undefined`.
-  isSidebarCollapsed: () => uiStore.sidebarCollapsed,
-  setSidebarCollapsed: value => {
-    uiStore.sidebarCollapsed = value;
-  },
-  sidebarWidth: () => sidebarWidthStore.width,
-  isRightCollapsed: () => rightSidebarStore.collapsed,
-  setRightCollapsed: value => {
-    rightSidebarStore.collapsed = value;
-  },
-  rightSidebarWidth: () => rightSidebarStore.width,
-  isSuspended: () => chatFloat.floating
-});
-
-/**
- * What the shell looked like when the right panel maximized (see the watcher
- * below). Declared here because dockChatFloat consumes it to suppress the
- * watcher's own restore branch.
- */
-const preMaximizeSnapshot = ref<{ leftExpanded: boolean; middleFloating: boolean } | null>(null);
-
-/**
- * Put the conversation column back into the flow. The drag leftovers are
- * cleared and the auto-collapse net re-measures once the restored layout is on
- * screen (its resize path was paused while the window floated).
- */
-function dockChatFloat(): void {
-  // A maximized right panel is what pushed the conversation out into the float;
-  // docking must restore it, or the docked column stays hidden under the
-  // full-screen overlay. Clear the snapshot FIRST: the maximize watcher's
-  // restore branch would otherwise call dockChatFloat again (double dock).
-  if (rightSidebarStore.maximized) {
-    preMaximizeSnapshot.value = null;
-    rightSidebarStore.maximized = false;
-  }
-  chatFloat.dock();
-  // Docking resets the input-only state: the next open is the normal window.
-  chatFloat.setCollapsed(false);
-  dragPosition.value = null;
-  resizePosition.value = null;
-  resizeDraft.value = null;
-  resizingCollapsed.value = false;
-  resizingFloat.value = false;
-  pendingDrag = null;
-  draggingFloat.value = false;
-  unbindComposerDock();
-  if (dragFrame) {
-    cancelAnimationFrame(dragFrame);
-    dragFrame = 0;
-  }
-  void nextTick(() => {
-    requestAnimationFrame(() => measureAutoCollapse());
-  });
-}
-
-/** Flip between the docked column and the floating window. */
-function toggleChatFloat(): void {
-  if (chatFloat.floating) {
-    dockChatFloat();
-    return;
-  }
-  if (!canFloatChat.value) return;
-  chatFloat.open();
-}
-
-// The input-only bar needs the composer dock's measured height: bind when the
-// window opens, on a session switch, and on a reload that persisted an open
-// float (the immediate call runs before mount, so the bind is deferred a frame).
-watch(
-  () => chatFloat.floating,
-  floating => {
-    if (!floating) {
-      unbindComposerDock();
-      return;
-    }
-    // The page is already mounted when a click opens the float; the rAF retry
-    // covers the persisted-open boot and a just-switched session page.
-    void nextTick(() => {
-      bindComposerDock();
-      requestAnimationFrame(bindComposerDock);
-    });
-  },
-  { immediate: true }
-);
-watch(openSessionId, () => {
-  if (!chatFloat.floating) return;
-  void nextTick(() => requestAnimationFrame(bindComposerDock));
-});
-
-/**
- * The right sidebar's global expand covers the shell, so the conversation has
- * to leave the layout while it is open. Snapshot the states that were true at
- * the moment it expanded (BEFORE auto-floating, or "was docked" would be
- * recorded as "was floating"):
- *  - on expand: remember (left expanded?, chat floating?) and always float;
- *  - on restore: keep floating only when the left was expanded AND the chat was
- *    already floating; every other combination docks.
- * `immediate` covers a boot with a persisted `maximized`: the boot state is the
- * snapshot. (The ref itself is declared above dockChatFloat, which consumes it.)
- */
-watch(
-  () => rightSidebarStore.maximized,
-  maximized => {
-    if (maximized) {
-      preMaximizeSnapshot.value = {
-        leftExpanded: !uiStore.sidebarCollapsed,
-        middleFloating: chatFloat.floating
-      };
-      // A maximize implies an expanded panel. The explicit toggle does this too;
-      // the boot path (a persisted `maximized`) does not, and a persisted
-      // collapsed flag would leave the overlay with no body — and therefore no
-      // restore button — on screen.
-      rightSidebarStore.expand?.();
-      if (!chatFloat.floating && canFloatChat.value) chatFloat.open();
-      return;
-    }
-    const snapshot = preMaximizeSnapshot.value;
-    // `immediate` also runs the restore branch on a normal boot (maximized is
-    // false). Only a maximize that actually happened may change the float then —
-    // otherwise a persisted floating window would be docked on every reload.
-    if (!snapshot) return;
-    preMaximizeSnapshot.value = null;
-    const keepFloating = !!snapshot.leftExpanded && !!snapshot.middleFloating && canFloatChat.value;
-    if (keepFloating) chatFloat.open();
-    else dockChatFloat();
-  },
-  { immediate: true }
-);
-
-/** Keep the float's geometry valid when the window changes size. */
-const onViewportResize = (): void => {
-  viewportSize.value = { width: window.innerWidth, height: window.innerHeight };
-  if (chatFloat.floating && !isFloatingAvailable(window.innerWidth)) {
-    dockChatFloat();
-    return;
-  }
-  // A resized window keeps its corner; the computed size already re-clamps.
-  // The input-only bar also re-applies the pill's clearance (a shorter window
-  // can otherwise push its top under the title bar).
-  if (resizePosition.value) {
-    resizePosition.value = collapsedView.value
-      ? clampCollapsedPosition(resizePosition.value, floatSlot.value, floatSize.value)
-      : clampFloatingPosition(resizePosition.value, floatSlot.value, floatSize.value);
-  }
-};
 
 /**
  * Whether the first-run tour is on screen. Checked ONCE per boot against the
@@ -1360,10 +834,6 @@ const onboardingVisible = ref(false);
 
 onMounted(() => {
   chatBackgroundStore.loadBackground();
-  // The float's geometry follows the window: its size and anchor are re-derived
-  // on resize, and a window too narrow no longer offers the float.
-  viewportSize.value = { width: window.innerWidth, height: window.innerHeight };
-  window.addEventListener('resize', onViewportResize);
   // Global chords: the palette (Ctrl+K), a new session (Ctrl+N) and the left
   // sidebar (Ctrl+B). Registered by id; the shortcut table decides the keys and
   // a rebind takes effect on the next press.
@@ -1388,9 +858,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', onViewportResize);
-  unbindComposerDock();
-  if (dragFrame) cancelAnimationFrame(dragFrame);
   unregisterGlobalHandler('command-palette', openCommandPalette);
   unregisterGlobalHandler('new-session');
   unregisterGlobalHandler('toggle-sidebar');
