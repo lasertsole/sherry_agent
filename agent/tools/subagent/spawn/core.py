@@ -670,6 +670,12 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         list(getattr(requester_run, "writable_dirs", None) or []) if requester_run else []
     )
     project_root = cwd or current_project_dir(requester_session_key)
+    if not writable_dirs:
+        # Default to the requester's frozen scope (or the project root for the
+        # main agent) so check_writable_dir is active even when the caller
+        # omits an explicit scope. Inheriting the parent scope keeps descendants
+        # from widening beyond what the parent was granted.
+        writable_dirs = [str(project_root)] if is_main_agent else requester_writable_dirs
     allowed, scope_reason = validate_writable_dirs(
         writable_dirs, requester_writable_dirs, is_main_agent, project_root
     )

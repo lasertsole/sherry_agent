@@ -729,6 +729,78 @@ class TestSpawnSubagentDirect:
             set_config(orig_config)
             clear_registry()
 
+    @pytest.mark.asyncio
+    async def test_writable_dirs_defaults_to_cwd_for_main_agent(self, tmp_path):
+        """Omitting writable_dirs confines a child to its project root."""
+        from pathlib import Path
+
+        from langchain_core.tools import ToolException
+
+        from agent.tools.pub_base.path_utils import check_writable_dir
+        from agent.tools.subagent.registry import get_run
+        from agent.tools.subagent.spawn.core import spawn_subagent_direct
+
+        result = await spawn_subagent_direct(
+            task="Fix src/auth/login.py",
+            requester_session_key="agent:main:session:default_scope",
+            cwd=str(tmp_path),
+        )
+        assert result.status == "accepted"
+        assert result.run_id is not None
+        run = get_run(result.run_id)
+        assert run is not None
+        assert run.writable_dirs == [str(tmp_path)]
+
+        check_writable_dir(
+            tmp_path / "src" / "auth" / "login.py",
+            result.child_session_key,
+            "write file",
+        )
+        with pytest.raises(ToolException, match="outside your writable directories"):
+            check_writable_dir(Path("/etc/evil"), result.child_session_key, "write file")
+
+    @pytest.mark.asyncio
+    async def test_explicit_writable_dirs_not_overridden(self, tmp_path):
+        from agent.tools.subagent.registry import get_run
+        from agent.tools.subagent.spawn.core import spawn_subagent_direct
+
+        narrow = str(tmp_path / "src" / "auth")
+        result = await spawn_subagent_direct(
+            task="Fix login.py",
+            requester_session_key="agent:main:session:explicit_scope",
+            cwd=str(tmp_path),
+            writable_dirs=[narrow],
+        )
+        assert result.status == "accepted"
+        assert result.run_id is not None
+        run = get_run(result.run_id)
+        assert run is not None
+        assert run.writable_dirs == [narrow]
+
+    @pytest.mark.asyncio
+    async def test_descendant_inherits_parent_writable_scope(self, tmp_path):
+        from agent.tools.subagent.registry import get_run, register_run
+        from agent.tools.subagent.spawn.core import spawn_subagent_direct
+
+        parent_scope = str(tmp_path / "src")
+        parent_key = "agent:main:subagent:parent1"
+        register_run(
+            child_session_key=parent_key,
+            requester_session_key="agent:main:session:inherit",
+            task="parent task",
+            writable_dirs=[parent_scope],
+        )
+        result = await spawn_subagent_direct(
+            task="child task",
+            requester_session_key=parent_key,
+            cwd=str(tmp_path),
+        )
+        assert result.status == "accepted"
+        assert result.run_id is not None
+        run = get_run(result.run_id)
+        assert run is not None
+        assert run.writable_dirs == [parent_scope]
+
 
 def test_steer_system_prompt_hides_session_keys():
     from types import SimpleNamespace
