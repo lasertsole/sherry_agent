@@ -50,7 +50,7 @@
     "mermaid": "^12.2.0",
     "mitt": "^3.0.1",
     "nuxt": "^4.6.4",
-    "pdfjs-dist": "^6.4.299",
+    "pdfjs-dist": "^6.5.438",
     "pinia": "^4.1.1",
     "pinia-plugin-persistedstate": "^4.7.1",
     "primeicons": "^8.0.2",
