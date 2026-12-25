@@ -28,6 +28,7 @@ from .protocol import language_id, path_to_uri, to_position
 
 __all__ = ["LSPClient"]
 
+_POLL_INTERVAL_S = 0.05
 _TIMEOUT_ERROR_CODE = -32000
 _CLOSED_ERROR_CODE = -32001
 _CONTENT_MODIFIED_CODE = -32801
@@ -413,7 +414,7 @@ class LSPClient:
             with self._state_lock:
                 if self._diagnostics_seq.get(uri, 0) > generation:
                     return list(self._diagnostics.get(uri, []))
-            time.sleep(0.05)
+            time.sleep(_POLL_INTERVAL_S)
         return None
 
     def position_params(self, file_path: str, line: int, character: int) -> dict:
@@ -430,7 +431,7 @@ class LSPClient:
             with self._state_lock:
                 if uri in self._diagnostics:
                     return list(self._diagnostics[uri])
-            time.sleep(0.05)
+            time.sleep(_POLL_INTERVAL_S)
         return []
 
     def cached_diagnostics(self, uri: str) -> list | None:

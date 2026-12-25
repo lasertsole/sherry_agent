@@ -187,8 +187,8 @@ class PtcRpcServer:
             finally:
                 try:
                     conn.close()
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.debug("PTC RPC client socket close failed: {}", exc)
 
     def stop(self) -> None:
         """Signal the accept loop to stop and close the listener."""
@@ -197,8 +197,8 @@ class PtcRpcServer:
         if sock is not None:
             try:
                 sock.close()
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.debug("PTC RPC listener close failed: {}", exc)
             self._sock = None
 
     # ── request handling ─────────────────────────────────────────────────

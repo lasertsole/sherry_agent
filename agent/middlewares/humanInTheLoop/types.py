@@ -246,7 +246,7 @@ class HITLConfig:
     yolo_mode: bool = False
     write_approval_memory: bool = False
     write_approval_skills: bool = False
-    clarify_timeout: int = 3600
+    clarify_timeout: int = HITL_DEFAULTS["clarify_timeout"]
     kanban_recurrence_limit: int = BLOCK_RECURRENCE_LIMIT
     mcp_reload_confirm: bool = True
     destructive_slash_confirm: bool = True

@@ -104,7 +104,11 @@ def _initial_state(
                     record["structured_result"] = json.loads(result)
                     record["schema_validated"] = True
                 except (TypeError, ValueError):
-                    pass
+                    logger.debug(
+                        "LDW fallback: malformed structured result for step {}",
+                        step_id,
+                        exc_info=True,
+                    )
             results.append(record)
         elif not deps_satisfied(step, steps):
             step["status"] = StepStatus.BLOCKED.value

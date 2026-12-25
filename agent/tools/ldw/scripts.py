@@ -55,7 +55,7 @@ def _owning_skill(plan_key: str, *, root: Path | None = None) -> Path | None:
             if path.is_file() and not path.is_symlink():
                 return path.parent.parent
     except OSError:
-        pass
+        logger.debug("LDW replay: could not scan skill scripts under {}", base, exc_info=True)
     return None
 
 

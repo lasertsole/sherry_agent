@@ -94,7 +94,7 @@ def extract_reported_input_tokens(response: Any) -> int | None:
                 return int(value)
             return None
         result = getattr(response, "result", None)
-        if isinstance(result, (list, tuple)):
+        if isinstance(result, list | tuple):
             for msg in reversed(list(result)):
                 tokens = extract_reported_input_tokens(msg)
                 if tokens is not None:
@@ -104,6 +104,7 @@ def extract_reported_input_tokens(response: Any) -> int | None:
             return extract_reported_input_tokens(inner)
         return None
     except Exception:
+        logger.debug("Failed to extract reported input tokens from response", exc_info=True)
         return None
 
 

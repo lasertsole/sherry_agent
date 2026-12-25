@@ -214,8 +214,8 @@ def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
     # without killpg; this is only a final belt-and-braces direct kill.
     try:
         proc.kill()
-    except OSError:
-        pass
+    except OSError as exc:
+        logger.debug("PTC final direct kill failed: {}", exc)
 
 
 def _truncate(value: str, limit: int) -> str:

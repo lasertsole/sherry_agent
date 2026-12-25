@@ -43,6 +43,7 @@ __all__ = [
 
 #: Seconds a child gets to exit after SIGTERM, and again after SIGKILL.
 DEFAULT_GRACE_SECONDS = 5.0
+_POLL_INTERVAL_S = 0.05
 DEFAULT_KILL_GRACE_SECONDS = 5.0
 
 type ReapOutcome = Literal["exited", "terminated", "killed", "abandoned"]
@@ -184,7 +185,7 @@ def _wait_group_gone(pgid: int, budget: float) -> bool:
     while time.monotonic() < deadline:
         if not _group_alive(pgid):
             return True
-        time.sleep(0.05)
+        time.sleep(_POLL_INTERVAL_S)
     return not _group_alive(pgid)
 
 
@@ -286,7 +287,7 @@ async def akill_process_tree(
     while time.monotonic() < deadline:
         if not _group_alive(target):
             return "terminated"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_INTERVAL_S)
     if not _group_alive(target):
         return "terminated"
 
@@ -301,7 +302,7 @@ async def akill_process_tree(
     while time.monotonic() < deadline:
         if not _group_alive(target):
             return "killed"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_INTERVAL_S)
     if not _group_alive(target):
         return "killed"
     logger.warning("process group {} did not exit after SIGKILL; abandoning", target)

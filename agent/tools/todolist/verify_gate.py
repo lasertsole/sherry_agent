@@ -36,6 +36,9 @@ from config.features import TODOLIST_INFRA
 from agent.tools.pub_base.evidence_ledger import EvidenceLedger
 
 
+#: Max characters for each JSON blob embedded in the Phase 2 verification prompt.
+_VERIFY_JSON_MAX_CHARS = 8000
+
 _VERIFY_FORK_FALLBACK_SYSTEM_PROMPT = (
     "You verify whether a completed todo plan actually delivered the work it claims. "
     "Use the available read-only tools to inspect the changed files and rerun focused "
@@ -302,9 +305,9 @@ async def _fork_verify_todos(
         "todolist. Decide whether the completed work actually satisfies every "
         "work todo, using the available tools rather than trusting the text.\n\n"
         "Work todos:\n"
-        f"{json.dumps(work, ensure_ascii=False, indent=2)[:8000]}\n\n"
+        f"{json.dumps(work, ensure_ascii=False, indent=2)[:_VERIFY_JSON_MAX_CHARS]}\n\n"
         "Executor handoffs (success steps):\n"
-        f"{json.dumps(claims, ensure_ascii=False, indent=2)[:8000]}\n\n"
+        f"{json.dumps(claims, ensure_ascii=False, indent=2)[:_VERIFY_JSON_MAX_CHARS]}\n\n"
         f"{fact_section}\n\n"
         "Changed paths reported by shadow git:\n"
         f"{path_lines}\n\n"

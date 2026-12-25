@@ -37,6 +37,9 @@ from server.trigger import auth
 from server.trigger import auth_user
 
 
+_POLL_INTERVAL_S = 0.05
+
+
 class WSPushChannel:
     max_pending: int = 2000
 
@@ -76,7 +79,7 @@ class WSPushChannel:
         while True:
             # Wait for at least one frame to be available.
             while not queue:
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(_POLL_INTERVAL_S)
             while queue:
                 frame = queue.popleft()
                 try:

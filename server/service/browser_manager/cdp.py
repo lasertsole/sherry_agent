@@ -38,6 +38,7 @@ __all__ = [
 
 #: One CDP message may carry a full-page screenshot (bounded by config later).
 MAX_MESSAGE_BYTES = 64 * 1024 * 1024
+_POLL_INTERVAL_S = 0.05
 
 #: Every one of these was measured to matter for screencast cadence: without the
 #: anti-throttle set Chrome treats the window as backgrounded and the cadence
@@ -249,7 +250,7 @@ async def _wait_for_debug_port(user_data_dir: str, timeout_s: float) -> tuple[in
                     version = None
                 if version and version.get("webSocketDebuggerUrl"):
                     return port, str(version["webSocketDebuggerUrl"])
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_INTERVAL_S)
     raise TimeoutError(f"the browser did not publish a debug port within {timeout_s}s")
 
 

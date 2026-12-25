@@ -9,6 +9,7 @@ class HitlDefaultsConfig(TypedDict):
     yolo_deny_paths: list[str]
     first_call_confirmation_enabled: bool
     first_call_confirmation_tools: tuple[str, ...]
+    clarify_timeout: int
 
 
 HITL_DEFAULTS: HitlDefaultsConfig = {
@@ -30,6 +31,8 @@ HITL_DEFAULTS: HitlDefaultsConfig = {
     # its existing policy, since nobody is present to answer.
     "first_call_confirmation_enabled": False,
     "first_call_confirmation_tools": ("write_file", "patch_file"),
+    # Timeout in seconds for clarify() interrupts in the HITL middleware.
+    "clarify_timeout": 3600,
     # Security floor for external path access: these paths stay denied even
     # when YOLO is on, the session allowlist matches, or a subagent inherits
     # its parent's authorization. `~` is expanded at check time; a trailing

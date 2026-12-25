@@ -48,6 +48,8 @@ _delivered_keys: set[str] = set()  # In-memory idempotency tracking
 _delivery_mirror: dict[str, str] = {}  # Content-based deduplication mirror
 # Max entries in the delivery mirror before eviction
 _MIRROR_MAX = SUBAGENT_INFRA["delivery_mirror_max"]
+_DELIVERED_KEYS_MAX = 10000
+_DELIVERED_KEYS_EVICT_HALF = 5000
 
 #: Per-run blocked verdicts learned from the TaskFlow auto-resume.
 #:
@@ -137,8 +139,8 @@ def _mark_delivered(run: SubagentRunRecord) -> None:
     """Record delivery in the idempotency set, evicting oldest entries when full."""
     key = build_idempotency_key(run.run_id, run.generation)
     _delivered_keys.add(key)
-    if len(_delivered_keys) > 10000:  # Evict oldest half when capacity exceeded
-        oldest = list(_delivered_keys)[:5000]
+    if len(_delivered_keys) > _DELIVERED_KEYS_MAX:  # Evict oldest half when capacity exceeded
+        oldest = list(_delivered_keys)[:_DELIVERED_KEYS_EVICT_HALF]
         for k in oldest:
             _delivered_keys.discard(k)
 
