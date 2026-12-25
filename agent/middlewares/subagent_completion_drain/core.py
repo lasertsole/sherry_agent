@@ -31,7 +31,8 @@ parent turn. Like the drain itself, the reconcile is fail-open.
 
 The sync ``before_model`` is best-effort: production turns are async-only
 (``astream``/``ainvoke``). Inside a running event loop it is a debug-logged
-no-op; otherwise it runs the async impl via ``asyncio.run``.
+no-op; otherwise it runs the async impl via the shared ``pub.func.run_async``
+bridge (persistent loop, no per-call loop churn).
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import HumanMessage
 from loguru import logger
+from pub.func.run_async import run_async
 
 __all__ = ["SubagentCompletionDrainMiddleware"]
 
@@ -325,7 +327,7 @@ class SubagentCompletionDrainMiddleware(AgentMiddleware):
             asyncio.get_running_loop()
         except RuntimeError:
             try:
-                return asyncio.run(self.abefore_model(state, runtime))
+                return run_async(self.abefore_model(state, runtime), timeout=None)
             except Exception:
                 logger.exception("completion drain (sync) failed; continuing without injection")
                 return None

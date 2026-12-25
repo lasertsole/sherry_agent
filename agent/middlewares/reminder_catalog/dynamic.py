@@ -15,6 +15,7 @@ an unreadable register costs a reminder, never a turn.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from collections.abc import Mapping
 from typing import Any
@@ -29,6 +30,7 @@ from pub.func.message.system_reminder import (
     system_reminder_metadata,
     wrap_reminder,
 )
+from pub.func.run_async import run_async
 
 from .core import (
     _content_hash,
@@ -166,13 +168,11 @@ class DynamicReminderMiddleware(AgentMiddleware):
 
     def before_model(self, state, runtime=None) -> dict[str, Any] | None:
         """Sync best-effort path (production main agent streams async-only)."""
-        import asyncio
-
         try:
             asyncio.get_running_loop()
         except RuntimeError:
             try:
-                return asyncio.run(self.abefore_model(state, runtime))
+                return run_async(self.abefore_model(state, runtime), timeout=None)
             except Exception:
                 logger.exception("DynamicReminderMiddleware (sync) failed")
                 return None

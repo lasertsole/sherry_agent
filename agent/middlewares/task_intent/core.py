@@ -56,6 +56,7 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import HumanMessage
 from loguru import logger
+from pub.func.run_async import run_async
 
 from config.path import resolve_boulder_path, resolve_plan_path
 
@@ -482,7 +483,7 @@ class TaskIntentMiddleware(AgentMiddleware):
             asyncio.get_running_loop()
         except RuntimeError:
             try:
-                return asyncio.run(self.abefore_model(state, runtime))
+                return run_async(self.abefore_model(state, runtime), timeout=None)
             except Exception:
                 logger.exception("TaskIntentMiddleware (sync) failed; continuing without steering")
                 return None

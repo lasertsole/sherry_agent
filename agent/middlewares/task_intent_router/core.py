@@ -27,6 +27,7 @@ from typing import Any, override
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain_core.messages import BaseMessage, HumanMessage
 from loguru import logger
+from pub.func.run_async import run_async
 
 from agent.middlewares.task_intent_router.intent import TurnIntent, classify_turn_intent
 from agent.tools.subagent.registry.session_state import is_hitl_pending
@@ -181,7 +182,7 @@ class TaskIntentRouterMiddleware(AgentMiddleware):
             asyncio.get_running_loop()
         except RuntimeError:
             try:
-                return asyncio.run(self._route(state, runtime))
+                return run_async(self._route(state, runtime), timeout=None)
             except Exception:
                 logger.exception("TaskIntentRouterMiddleware (sync) failed; no-op")
                 return None

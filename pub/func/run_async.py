@@ -44,7 +44,7 @@ def _get_tool_loop():
         return _tool_loop
 
 
-def run_async(coro, timeout: float = 300):
+def run_async(coro, timeout: float | None = 300):
     """Run an async coroutine from a sync context.
 
     If the current thread already has a running event loop (e.g., inside
