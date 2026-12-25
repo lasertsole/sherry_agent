@@ -48,5 +48,10 @@ HITL_DEFAULTS: HitlDefaultsConfig = {
         "~/.gitconfig",
         "~/.npmrc",
         "~/.pypirc",
+        "~/.kube/",
+        "~/.docker/",
+        "~/.netrc",
+        "~/.pgpass",
+        "~/.config/github-copilot/",
     ],
 }

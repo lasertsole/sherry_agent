@@ -107,11 +107,15 @@ _COMMAND_ARG_KEYS = frozenset({"commands", "command", "query"})
 
 #: System credential files that are never a legitimate project read; a HITL
 #: prompt for them is at best noise. Mirrors the terminal sensitive-file set.
-_SYSTEM_DENY_PATHS: tuple[str, ...] = ("/etc/passwd", "/etc/shadow", "/etc/sudoers")
-
-
-def _system_deny_paths() -> tuple[Path, ...]:
-    return tuple(Path(path).resolve() for path in _SYSTEM_DENY_PATHS)
+_SYSTEM_DENY_PATHS: tuple[str, ...] = (
+    "/etc/passwd",
+    "/etc/shadow",
+    "/etc/sudoers",
+    "/etc/ssh/",
+    "/proc/self/environ",
+    "/proc/self/cmdline",
+    "/proc/self/fd/",
+)
 
 
 def _external_target(value: str, root: Path | None = None) -> Path | None:
@@ -131,9 +135,23 @@ def _external_target(value: str, root: Path | None = None) -> Path | None:
 
 
 def _is_hard_denied(target: Path) -> bool:
-    """Hard-deny floor: the YOLO deny list plus the system credential files."""
-    if any(target == denied for denied in _system_deny_paths()):
-        return True
+    """Hard-deny floor: the YOLO deny list plus the system credential files.
+
+    A trailing separator on a system deny entry matches that directory and every
+    descendant; entries without one are exact matches. ``/proc/self`` entries are
+    checked both literally and after ``resolve()`` (which rewrites ``self`` to the
+    current PID), so callers pass a path before or after resolution are covered.
+    """
+    for raw in _SYSTEM_DENY_PATHS:
+        candidates = [Path(raw).resolve()]
+        if raw.startswith("/proc/self/"):
+            candidates.append(Path(raw))
+        for candidate in candidates:
+            if raw.endswith("/"):
+                if target.is_relative_to(candidate):
+                    return True
+            elif target == candidate:
+                return True
     from agent.tools.pub_base.path_utils import _is_yolo_denied
 
     return _is_yolo_denied(target)
