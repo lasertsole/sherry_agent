@@ -6,6 +6,7 @@ import asyncio
 import json
 import socket
 import threading
+from typing import Any
 
 import pytest
 
@@ -231,7 +232,8 @@ def test_close_failures_are_logged_without_crashing(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(rpc_server_module, "logger", _DebugRecorder())
     monkeypatch.setattr(server, "_serve_client", lambda conn: None)
-    server._sock = _FailingListener()
+    listener: Any = _FailingListener()
+    server._sock = listener
 
     server.serve_forever()
     server.stop()

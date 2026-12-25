@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from agent.tools.ptc import runner
@@ -29,7 +31,8 @@ def test_kill_process_tree_logs_final_direct_kill_failure(
     monkeypatch.setattr(runner, "logger", _DebugRecorder())
     monkeypatch.setattr(runner, "kill_process_tree", lambda proc, grace: "killed")
 
-    runner._kill_process_tree(_Proc())
+    proc: Any = _Proc()
+    runner._kill_process_tree(proc)
 
     assert len(messages) == 1
     assert "PTC final direct kill failed" in messages[0]
