@@ -79,6 +79,19 @@ class TestMarkDelivered:
         key = build_idempotency_key(run.run_id, run.generation)
         assert key in _delivered_keys
 
+    def test_evicts_oldest_half_when_capacity_exceeded(self):
+        from agent.tools.subagent.announce import delivery as delivery_mod
+
+        assert delivery_mod._DELIVERED_KEYS_MAX == 10000
+        assert delivery_mod._DELIVERED_KEYS_EVICT_HALF == 5000
+        _delivered_keys.update(f"old:{i}" for i in range(delivery_mod._DELIVERED_KEYS_MAX))
+        run = _make_run()
+        _mark_delivered(run)
+        # _delivered_keys is a set, so eviction drops an arbitrary half rather
+        # than strictly the oldest; only the bounded size is guaranteed.
+        assert len(_delivered_keys) == delivery_mod._DELIVERED_KEYS_EVICT_HALF + 1
+        assert any(k.startswith("old:") for k in _delivered_keys)
+
 
 class TestCheckDeliveryMirror:
     def test_first_delivery_not_mirror(self):

@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from agent.tools.ldw.scripts import find_ldw_script, load_ldw_script, write_ldw_script
+from agent.tools.ldw import scripts
+from agent.tools.ldw.scripts import (
+    _owning_skill,
+    find_ldw_script,
+    load_ldw_script,
+    write_ldw_script,
+)
 
 pytestmark = [pytest.mark.unit]
 
@@ -72,3 +78,24 @@ def test_only_literal_constant_assignments_load(tmp_path: Path) -> None:
 
     target.write_text("WORKFLOW_META = {'plan_key': 'k1'}\n", encoding="utf-8")
     assert load_ldw_script("k1", root=tmp_path) == {"plan_key": "k1"}
+
+
+def test_owning_skill_degrades_quietly_on_scan_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scan IO failure returns None and leaves a debug breadcrumb, never a crash."""
+    messages: list[str] = []
+
+    class _DebugRecorder:
+        def debug(self, message: str, *args: object, **kwargs: object) -> None:
+            messages.append(message)
+
+    def _boom(self: Path, pattern: str):
+        raise OSError("scan denied")
+
+    monkeypatch.setattr(scripts, "logger", _DebugRecorder())
+    monkeypatch.setattr(Path, "glob", _boom)
+
+    assert _owning_skill("k1", root=tmp_path) is None
+    assert len(messages) == 1
+    assert "could not scan skill scripts" in messages[0]

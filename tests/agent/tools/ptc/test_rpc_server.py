@@ -203,3 +203,39 @@ def test_stop_unblocks_accept_loop() -> None:
     server.stop()
     thread.join(timeout=2)
     assert not thread.is_alive()
+
+
+def test_close_failures_are_logged_without_crashing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Socket close errors on both client and listener degrade to debug logs."""
+    from agent.tools.ptc import rpc_server as rpc_server_module
+
+    messages: list[str] = []
+
+    class _DebugRecorder:
+        def debug(self, message: str, *args: object, **kwargs: object) -> None:
+            messages.append(message)
+
+    class _FailingConn:
+        def close(self) -> None:
+            raise OSError("client close failed")
+
+    server = PtcRpcServer({}, None, 50, "child:sess")
+
+    class _FailingListener:
+        def accept(self) -> tuple[_FailingConn, tuple[str, int]]:
+            server._stop.set()
+            return _FailingConn(), ("127.0.0.1", 1234)
+
+        def close(self) -> None:
+            raise OSError("listener close failed")
+
+    monkeypatch.setattr(rpc_server_module, "logger", _DebugRecorder())
+    monkeypatch.setattr(server, "_serve_client", lambda conn: None)
+    server._sock = _FailingListener()
+
+    server.serve_forever()
+    server.stop()
+
+    assert server._sock is None
+    assert any("client socket close failed" in m for m in messages)
+    assert any("listener close failed" in m for m in messages)

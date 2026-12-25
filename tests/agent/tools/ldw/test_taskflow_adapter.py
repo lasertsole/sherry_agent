@@ -205,3 +205,32 @@ def test_seeded_schema_result_carries_structured_result() -> None:
     record = state["results"][0]
     assert record["structured_result"] == {"answer": "A"}
     assert record["schema_validated"] is True
+
+
+def test_seeded_malformed_schema_result_falls_back_with_debug_log(monkeypatch) -> None:
+    """Malformed structured results are ignored with a debug breadcrumb, not raised."""
+    messages: list[str] = []
+
+    class _DebugRecorder:
+        def debug(self, message: str, *args: object, **kwargs: object) -> None:
+            messages.append(message)
+
+    meta = compile_plan_to_workflow(
+        {
+            "plan_key": "k1",
+            "steps": [
+                {
+                    "step_id": "a",
+                    "task": "do a",
+                    "response_schema": {"type": "object"},
+                }
+            ],
+        }
+    )
+    monkeypatch.setattr(adapter, "logger", _DebugRecorder())
+    state, _flow_id = adapter._initial_state(meta, {"a": "not-json"}, "v")
+    record = state["results"][0]
+    assert "structured_result" not in record
+    assert record["schema_validated"] is False
+    assert len(messages) == 1
+    assert "malformed structured result" in messages[0]

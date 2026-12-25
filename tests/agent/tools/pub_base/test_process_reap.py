@@ -16,6 +16,7 @@ import time
 
 import pytest
 
+from agent.tools.pub_base import process_reap
 from agent.tools.pub_base.process_reap import (
     ProcessWatchdog,
     areap_process,
@@ -178,3 +179,55 @@ def test_kill_process_tree_reaps_the_shell_and_its_child():
     while time.monotonic() < deadline and _alive(child_pid):
         time.sleep(0.05)
     assert not _alive(child_pid), "the shell's child survived the group kill"
+
+
+class _ReapClock:
+    """Deterministic clock so poll loops can be exercised without real waiting."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+    async def async_sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def test_wait_group_gone_uses_named_poll_interval(monkeypatch) -> None:
+    clock = _ReapClock()
+    alive = iter([True, True, False])
+    monkeypatch.setattr(process_reap.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(process_reap.time, "sleep", clock.sleep)
+    monkeypatch.setattr(process_reap, "_group_alive", lambda pgid: next(alive))
+
+    assert process_reap._wait_group_gone(4242, budget=1.0) is True
+    assert process_reap._POLL_INTERVAL_S == 0.05
+    assert clock.sleeps == [process_reap._POLL_INTERVAL_S] * 2
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group semantics")
+def test_akill_process_tree_uses_named_poll_interval_on_both_signals(monkeypatch) -> None:
+    clock = _ReapClock()
+    # SIGTERM loop polls twice, post-SIGTERM check stays alive, SIGKILL loop polls once.
+    alive = iter([True] * 4 + [False])
+    monkeypatch.setattr(process_reap.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(process_reap.time, "sleep", clock.sleep)
+    monkeypatch.setattr(process_reap.asyncio, "sleep", clock.async_sleep)
+    monkeypatch.setattr(process_reap.os, "killpg", lambda pgid, sig: None)
+    monkeypatch.setattr(process_reap, "_close_streams", lambda proc: None)
+    monkeypatch.setattr(process_reap, "_areap_direct", lambda proc, grace: clock.async_sleep(0))
+    monkeypatch.setattr(process_reap, "_group_alive", lambda pgid: next(alive))
+
+    outcome = asyncio.run(
+        process_reap.akill_process_tree(None, pgid=4242, grace=0.1, kill_grace=0.1)
+    )
+
+    assert outcome == "killed"
+    assert clock.sleeps.count(process_reap._POLL_INTERVAL_S) == 3
