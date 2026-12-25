@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.unit]
 
 class _RecordingDriver(StreamDriver):
     def __init__(self, turn_info: dict[str, Any] | None = None, turn_id: str = "") -> None:
-        super().__init__("sess-turn-id", object(), turn_info, turn_id)
+        super().__init__("sess-turn-id", cast(Any, object()), turn_info, turn_id)
         self.frames: list[dict[str, Any]] = []
 
     async def send_frame(self, payload: dict[str, Any]) -> None:
