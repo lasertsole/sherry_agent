@@ -4,9 +4,9 @@
     data-test="history-item"
     :class="[
       'flex h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs text-theme-main',
-      'md:hover:bg-[#e4efff] md:dark:hover:bg-[#c1d6e5] dark:text-[#ccc]',
-      { 'bg-[#c1d6e5]!': props.isActive, 'dark:bg-[#c1d6e5]/20!': props.isActive }
+      { 'is-current': props.isActive }
     ]"
+    :aria-current="props.isActive ? 'page' : undefined"
     role="button"
     tabindex="0"
     @click="emits('chooseSession', props.historyRecord.id)"

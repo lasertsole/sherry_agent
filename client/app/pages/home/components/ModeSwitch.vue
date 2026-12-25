@@ -1,42 +1,62 @@
 <template>
-  <ToggleSwitch
-    class="hidden sm:block"
-    trueValue="dark"
-    falseValue="light"
-    v-model="currentMode"
-    @value-change="handleSwitch">
-    <template #handle="{ checked }">
-      <i :class="['!text-xs pi', { 'pi-moon': checked, 'pi-sun': !checked }]"></i>
-    </template>
-  </ToggleSwitch>
   <button
+    class="wb-theme"
     type="button"
-    class="block sm:hidden cursor-pointer"
-    :aria-label="t('a11y.toggleTheme')"
-    @click="handleSwitch(currentMode === 'dark' ? 'light' : 'dark')">
-    <i :class="['pi', { 'pi-moon': currentMode === 'dark', 'pi-sun': currentMode === 'light' }]"></i>
+    role="switch"
+    :aria-checked="current === 'dark'"
+    :aria-label="label"
+    :title="label"
+    @click="ui.setTheme(next)">
+    <i class="pi pi-sun" aria-hidden="true"></i>
+    <span class="track" aria-hidden="true"><span /></span>
+    <i class="pi pi-moon" aria-hidden="true"></i>
   </button>
 </template>
-
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-
+import { computed } from 'vue';
 const { t } = useI18n();
-/** Color mode */
-const colorMode = useColorMode();
-/** Global UI store (unified write entry for theme switching) */
-const uiStore = useUiStore();
-/** Current mode */
-const currentMode = ref<string>(colorMode.preference);
-
-/**
- * Switch the theme
- * @param value
- */
-const handleSwitch = (value: string | boolean) => {
-  // ToggleSwitch's value-change emits a boolean; normalize both shapes to the mode string.
-  const mode = typeof value === 'string' ? value : value ? 'dark' : 'light';
-  currentMode.value = mode;
-  uiStore.setTheme(mode);
-};
+const mode = useColorMode();
+const ui = useUiStore();
+const current = computed(() => (mode.value === 'dark' ? 'dark' : 'light'));
+const next = computed(() => (current.value === 'light' ? 'dark' : 'light'));
+const label = computed(
+  () => t('a11y.toggleTheme') + ' · ' + t(`workbench.${current.value}`) + ' → ' + t(`workbench.${next.value}`)
+);
 </script>
+<style scoped>
+.wb-theme {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  min-height: 28px;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.track {
+  display: inline-flex;
+  align-items: center;
+  width: 22px;
+  height: 13px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--outline);
+}
+.track > span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+[aria-checked='true'] .track {
+  background: var(--accent);
+}
+[aria-checked='true'] .track > span {
+  transform: translateX(9px);
+}
+button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+</style>

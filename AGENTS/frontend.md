@@ -168,11 +168,10 @@ The shell is one flex row — left session column, conversation, right sidebar �
   new session's empty history resolves immediately and must not flash a
   skeleton, so `isHistoryLoading` is armed by a 200ms timer that a fast
   `syncHistory` clears; a slower switch still shows it.
-- **Dark theme is neutral**: Aura 4.5's dark `surface` scale carries a warm/red
-  tint, so `NoirPreset` overrides `colorScheme.dark.surface` with the Tailwind
-  zinc scale and `surface.0 = #0a0a0a`, and `html.dark` sets
-  `background-color: #0a0a0a`. The shell and every teleported overlay (Dialog /
-  Menu / Popover) therefore share a neutral near-black background.
+- **Theme** — `WorkbenchPreset` and `app/assets/css/workbench.css` share root
+  tokens, including teleported overlays. The dark canvas is #141414, the
+  surface is #1D1E20, and raised controls use #27282A. The menu sets light,
+  dark or system through the UI store. Preview the custom icons at `/icons`.
 
 The toolbar keeps ONE app-wide switch — the theme toggle, immediately left of the Menu button. The interface language lives in the Menu's FIRST entry, System Config, as its LAST tab (Internationalization): the panel is the app-wide settings surface, and a user who cannot read the current UI finds the language before anything else there. The tab is appended last on purpose — the panel's footer / embedder-refresh / dirty-state logic is keyed by tab INDEX, so inserting it anywhere else would silently re-target those rules. Every switch funnels through `useLocaleSwitch` (`setLocale` **plus** the `i18n_redirected` cookie `app.vue` reads at boot — `setLocale` alone switches the session and forgets the choice on reload).
 

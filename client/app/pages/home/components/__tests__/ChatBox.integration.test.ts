@@ -471,7 +471,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
     expect(wrapper.text()).not.toContain('后台检索已完成，结果已送达主会话。');
 
     // User-bubble markup absent: no blue bubble, no right-reversed row flow
-    expect(wrapper.html()).not.toContain('bg-[#2563EB]');
+    expect(wrapper.find('.question').exists()).toBe(false);
     expect(wrapper.html()).not.toContain('flex-row-reverse');
   });
 
@@ -494,7 +494,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
     await card.find('button').trigger('click');
     expect(wrapper.text()).toContain('working directory moved');
     // No user bubble: no blue bubble and no right-reversed row flow
-    expect(wrapper.html()).not.toContain('bg-[#2563EB]');
+    expect(wrapper.find('.question').exists()).toBe(false);
     expect(wrapper.html()).not.toContain('flex-row-reverse');
   });
 
@@ -508,7 +508,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
     expect(wrapper.find('.background-task-card').exists()).toBe(true);
     expect(wrapper.text()).toContain('Git 分支切换');
     expect(wrapper.text()).not.toContain('项目目录切换');
-    expect(wrapper.html()).not.toContain('bg-[#2563EB]');
+    expect(wrapper.find('.question').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('dev@5e6f7a8b');
     await wrapper.find('.background-task-card button').trigger('click');
     expect(wrapper.text()).toContain('dev@5e6f7a8b');
@@ -547,7 +547,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
     // No system card rendered for legacy rows
     expect(wrapper.find('.background-task-card').exists()).toBe(false);
     // The existing user bubble branch is untouched: blue right-side bubble still renders
-    expect(wrapper.html()).toContain('bg-[#2563EB]');
+    expect(wrapper.find('.question').exists()).toBe(true);
     expect(wrapper.text()).toContain('真实的用户消息');
     // The system-card label never leaks into the legacy branch
     expect(wrapper.text()).not.toContain('后台任务');
@@ -570,7 +570,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
     expect(wrapper.text()).toContain(label);
     expect(wrapper.find('.background-task-card button').attributes('aria-expanded')).toBe('false');
     expect(wrapper.text()).not.toContain('门控正文');
-    expect(wrapper.html()).not.toContain('bg-[#2563EB]');
+    expect(wrapper.find('.question').exists()).toBe(false);
   });
 
   it('does not treat a null/empty origin as a background task', () => {
@@ -580,7 +580,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
       }
     });
     expect(wrapper.find('.background-task-card').exists()).toBe(false);
-    expect(wrapper.html()).toContain('bg-[#2563EB]');
+    expect(wrapper.find('.question').exists()).toBe(true);
   });
 });
 
@@ -924,8 +924,13 @@ describe('ChatBox.vue: branch from an answer', () => {
       }
     });
 
-    const button = wrapper.find('[data-test="chat-fork-turn"]');
-    expect(button.exists()).toBe(true);
+    for (const selector of ['.question', '.reply']) {
+      const bubble = wrapper.get(selector).element;
+      const actions = bubble.nextElementSibling;
+      expect(actions?.querySelector('button[aria-label]')).toBeTruthy();
+      expect(bubble.querySelector('.wb-message-action')).toBeNull();
+    }
+    const button = wrapper.get('.reply + .wb-message-actions [data-test="chat-fork-turn"]');
     await button.trigger('click');
 
     expect(wrapper.emitted('fork-turn')).toEqual([[2]]);

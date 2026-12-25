@@ -46,6 +46,44 @@ cd client && pnpm test:e2e:packaged -- --app <deb-extracted>/usr/bin/ema-ai-agen
 uv run --no-sync python scripts/check_verify_parity.py  # verify_feature --full vs ci.yml command parity gate
 ```
 
+## VerifyTodo
+
+When `verify_todo_enabled` is on, the todolist service maintains a final system
+verification item for a main agent's plan. Use the existing row, identified by
+`metadata.kind == "verify"`. Its display text varies by language.
+
+1. Finish or cancel the work items before closing VerifyTodo. The main agent
+   owns acceptance. Check the delivered behavior against the user's goal and,
+   when present, the approved Intent Anchor's requirements and exclusions.
+2. Record the checks you ran and their observed results. Include `intent_match`
+   and `intent_deviations` when checking an anchor. For example, for a session
+   reload fix, reopen a saved session and check that the expected messages appear.
+3. At completion, the service compares executor handoffs with the evidence
+   ledger. A verified contradiction blocks completion. Reopen the affected work,
+   fix it and repeat its acceptance check. If the approved plan has changed,
+   re-enter plan mode with `replan=True` and obtain approval for the revision.
+
+See the [todo transitions](agent/tools/todolist/service.py) and
+[verification gates](agent/tools/todolist/verify_gate.py) for the exact checks,
+including the read-only follow-up when shadow git reports changed files.
+
+## Parallel Execution
+
+Batch independent reads and checks when each can run on the same project
+state. For example, inspect a component and its test together, then use both
+results to decide the edit. Run a test that verifies the edit after saving it.
+
+For TaskFlow, use sibling branches when each has its own inputs, outputs and
+acceptance check. Express dependencies in the DAG when one branch consumes
+another's output. Order writes to the same file or session state. Run checks
+that share a database, port or generated output sequentially unless those
+resources are isolated.
+
+Inspect the result of each branch before accepting the combined change. If a
+prerequisite fails, fix it and rerun the checks that depend on it. Independent
+acceptance checks may run in parallel during VerifyTodo. The main agent reviews
+their evidence together. See [tool scheduling and file ordering](AGENTS/middleware.md#tool-parallel-safety-agentsafe_tool_nodepy).
+
 ## Directory Structure
 
 | Directory                            | Purpose                                                                                                                                                                              | Key entry point                                      |

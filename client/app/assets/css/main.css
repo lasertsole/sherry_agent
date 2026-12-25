@@ -15,8 +15,8 @@
   --breakpoint-xl: 1440px;
 
   /* Custom colors */
-  --color-gray-dark: #273444;
-  --color-gray-light: #eef0f3;
+  --color-gray-dark: var(--line);
+  --color-gray-light: var(--line);
   --color-theme-main: var(--theme-text);
 
   /* Custom fonts */
@@ -74,7 +74,7 @@
     --theme-text: #ffffff; /* Similar to text-white */
     /* Explicit neutral background: the shell must not inherit a themed
        (warm-tinted) surface from the PrimeVue preset. */
-    background-color: #0a0a0a;
+    background-color: #141414;
   }
 
   a {
@@ -88,7 +88,7 @@
 
   /* Keyboard focus visibility: unified focus outline for light/dark modes (clearly visible on Tab navigation) */
   :focus-visible {
-    outline: 2px solid #3b82f6;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
     border-radius: 2px;
   }

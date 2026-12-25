@@ -190,6 +190,22 @@ describe('CommandPalette', () => {
     expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false]);
   });
 
+  it('ignores IME confirmation and runs only the visible recent row', async () => {
+    const hidden = command({ id: 'hidden', label: 'First' });
+    const current = command({ id: 'visible', label: 'Recent' });
+    registerStaticBatch([hidden, current]);
+    history.recentCommandHistory.mockResolvedValue([{ id: 1, commandId: 'visible', label: 'Recent', executedAt: 1 }]);
+    const wrapper = mountPalette();
+    wrapper.findComponent({ name: 'Dialog' }).vm.$emit('show');
+    await flushPromises();
+    const input = wrapper.get('.palette-input');
+    await input.trigger('keydown', { key: 'Enter', isComposing: true });
+    expect(current.handler).not.toHaveBeenCalled();
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(current.handler).toHaveBeenCalledOnce();
+    expect(hidden.handler).not.toHaveBeenCalled();
+  });
+
   it('closes on Escape', async () => {
     registerStaticBatch([command({ id: 'a', label: 'Alpha' })]);
     const wrapper = mountPalette();

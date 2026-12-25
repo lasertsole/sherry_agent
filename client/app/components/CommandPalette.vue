@@ -27,10 +27,14 @@
     <div
       v-if="!query.trim() && recentHistory.length"
       class="px-2 py-2"
-      data-test="command-palette-recent">
+      data-test="command-palette-recent"
+      ref="listRef">
       <div class="px-2 pb-1 text-xs text-gray-400 dark:text-gray-500">{{ t('commandPalette.recent') }}</div>
       <button
-        v-for="item in recentHistory"
+        v-for="(item, index) in recentHistory"
+        :disabled="!registered.has(item.commandId)"
+        :class="{ 'bg-theme-main/10': activeIndex === index }"
+        @mouseenter="activeIndex = index"
         :key="item.id"
         type="button"
         class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
@@ -55,6 +59,7 @@
           :key="row.item.entry.id"
           type="button"
           :data-command-id="row.item.entry.id"
+          :aria-current="row.index === activeIndex"
           :class="[
             'flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm',
             row.index === activeIndex ? 'bg-theme-main/15 text-theme-main' : 'hover:bg-gray-100 dark:hover:bg-gray-800'
@@ -68,7 +73,10 @@
                is the app-wide second net (DOMPurify) and keeps <mark>. -->
           <span
             class="min-w-0 flex-1 truncate"
-            v-safe-html="highlightLabel(row.item.entry.label, query)" />
+            v-safe-html="highlightLabel(row.item.entry.label, query)" /><kbd
+            v-if="row.item.entry.id === 'session.new' && newKeys"
+            >{{ newKeys }}</kbd
+          >
         </button>
       </template>
       <div
@@ -78,6 +86,10 @@
         {{ t('commandPalette.noMatch') }}
       </div>
     </div>
+    <footer>
+      <kbd>↑ ↓</kbd>{{ t('workbench.select') }}<kbd>Enter</kbd>{{ t('workbench.run') }}<kbd>Esc</kbd
+      >{{ t('workbench.close') }}
+    </footer>
   </Dialog>
 </template>
 
@@ -106,7 +118,20 @@ const recentHistory = ref<CommandHistoryEntry[]>([]);
 const inputRef = useTemplateRef<{ $el?: HTMLElement }>('inputRef');
 const listRef = useTemplateRef<HTMLElement>('listRef');
 
-const all = useAllCommands();
+const props = defineProps<{ contextActions?: CommandEntry[] }>();
+const commands = useAllCommands();
+const all = computed(() => [...commands.value, ...(props.contextActions ?? [])]);
+const newKeys = computed(() => {
+  const keys = effectiveKeys('new-session');
+  return keys ? formatCombo(keys) : '';
+});
+const registered = computed(() => new Map(all.value.map(item => [item.id, item])));
+const showingRecent = computed(() => !query.value.trim() && recentHistory.value.length > 0);
+const visibleEntries = computed(() =>
+  showingRecent.value
+    ? recentHistory.value.map(row => registered.value.get(row.commandId))
+    : flatResults.value.map(row => row.entry)
+);
 
 /** Typing a new query puts the cursor back on the best match (index 0). */
 watch(query, () => {
@@ -158,9 +183,13 @@ function executeById(commandId: string): void {
  * @param event
  */
 function onKeydown(event: KeyboardEvent): void {
+  if (event.isComposing || event.keyCode === 229) {
+    event.stopPropagation();
+    return;
+  }
   if (event.key === 'ArrowDown') {
     event.preventDefault();
-    activeIndex.value = Math.min(activeIndex.value + 1, Math.max(flatResults.value.length - 1, 0));
+    activeIndex.value = Math.min(activeIndex.value + 1, Math.max(visibleEntries.value.length - 1, 0));
     scrollActiveIntoView();
     return;
   }
@@ -172,8 +201,8 @@ function onKeydown(event: KeyboardEvent): void {
   }
   if (event.key === 'Enter') {
     event.preventDefault();
-    const item = flatResults.value[activeIndex.value];
-    if (item) execute(item.entry);
+    const item = visibleEntries.value[activeIndex.value];
+    if (item) execute(item);
     return;
   }
   if (event.key === 'Escape') {
@@ -186,7 +215,7 @@ function onKeydown(event: KeyboardEvent): void {
 function scrollActiveIntoView(): void {
   void nextTick(() => {
     const container = listRef.value;
-    const active = container?.querySelectorAll<HTMLElement>('[data-command-id]')[activeIndex.value];
+    const active = container?.querySelectorAll<HTMLElement>('button')[activeIndex.value];
     active?.scrollIntoView({ block: 'nearest' });
   });
 }
@@ -195,7 +224,7 @@ function scrollActiveIntoView(): void {
 async function refreshDynamic(): Promise<void> {
   const [skills, sessions] = await Promise.all([
     listSkills()
-      .then(result => result.skills)
+      .then(result => result.skills ?? [])
       .catch((e: unknown) => {
         logUtil.e('[CommandPalette] listSkills failed:', e);
         return [];
@@ -243,6 +272,7 @@ async function onOpen(): Promise<void> {
   });
   const [, history] = await Promise.all([refreshDynamic(), recentCommandHistory(5)]);
   recentHistory.value = history;
+  if (showingRecent.value) activeIndex.value = Math.max(0, visibleEntries.value.findIndex(Boolean));
 }
 
 /** Dialog closed: the next open starts clean. */

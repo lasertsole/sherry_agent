@@ -10,6 +10,7 @@
         {{ t('assetLibrary.description') }}
         <textarea
           v-model="description"
+          autofocus
           rows="3"
           class="rounded border border-solid border-gray-light px-2 py-1 text-sm dark:border-[#555]"
           data-test="scaffold-description" />

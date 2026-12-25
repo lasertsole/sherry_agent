@@ -37,6 +37,11 @@ describe('vSafeHtml KaTeX readiness', () => {
     const el = document.createElement('div');
     document.body.appendChild(el);
     vSafeHtml.mounted!(el, binding('plain text'), vnode, null);
+    const plain = el.firstChild;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(katex.resolve).toBeNull();
+    expect(el.firstChild).toBe(plain);
+    vSafeHtml.updated!(el, binding('plain text $x$'), vnode, vnode);
     const first = el.firstChild;
 
     await vi.waitFor(() => expect(katex.resolve).not.toBeNull());

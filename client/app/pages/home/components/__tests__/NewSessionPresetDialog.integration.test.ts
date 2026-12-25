@@ -1,10 +1,4 @@
-/**
- * The new-session dialog: only SAVED presets are offered (the two built-ins are
- * gone), and with none saved it auto-creates a default session. This suite pins
- * the catalogue it offers and the creation sequence (apply → bind → character
- * snapshot → placeholder → navigate) for both the picked and implicit-default
- * paths.
- */
+/** Saved presets and the default persona both require explicit confirmation. */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import NewSessionPresetDialog from '@/pages/home/components/NewSessionPresetDialog.vue';
@@ -150,7 +144,6 @@ describe('NewSessionPresetDialog', () => {
 
     await wrapper.get('[data-test="new-session-preset-option-user:7"]').trigger('click');
     await buttonByText(wrapper, '创建会话').trigger('click');
-    // The confirm button is debounced (v-debounce:click.500).
     await vi.waitFor(() => expect(db.cacheSessionPreset).toHaveBeenCalled());
 
     // 1. The saved preset's files were applied (written + verified) …
@@ -177,8 +170,11 @@ describe('NewSessionPresetDialog', () => {
     expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false]);
   });
 
-  it('auto-creates a default session when no saved preset exists', async () => {
-    const { written } = await mountDialog();
+  it('waits for confirmation before creating the default session', async () => {
+    const { wrapper, written } = await mountDialog();
+    expect(db.cacheSessionPreset).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    await buttonByText(wrapper, '创建会话').trigger('click');
 
     await vi.waitFor(() => expect(db.cacheSessionPreset).toHaveBeenCalled());
 
@@ -248,8 +244,6 @@ describe('NewSessionPresetDialog', () => {
     bridge.readSystemPrompt.mockResolvedValue({ 'AGENTS.md': 'something else' });
 
     await buttonByText(wrapper, '创建会话').trigger('click');
-    // Let the debounce fire and the failed apply settle before asserting the no-op.
-    await new Promise(resolve => setTimeout(resolve, 650));
     await flushPromises();
 
     expect(wrapper.emitted('update:visible')).toBeUndefined();

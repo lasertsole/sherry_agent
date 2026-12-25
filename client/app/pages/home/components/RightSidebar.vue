@@ -1,6 +1,12 @@
 <template>
   <aside
-    class="h-full overflow-hidden"
+    class="wb-panel h-full overflow-hidden"
+    ref="panelElement"
+    :inert="collapsed && !store.maximized"
+    @keydown.esc="escapePanel"
+    :data-kind="activeKind"
+    :data-wide="wide"
+    :data-open="!collapsed"
     :class="[
       store.maximized
         ? // `fixed` must REPLACE `relative`: both are the same-specificity
@@ -17,11 +23,13 @@
       dragging ? '' : 'transition-all duration-300'
     ]"
     :style="
-      store.maximized
-        ? { top: `${titlebarInset}px`, width: '100%', height: 'auto' }
-        : collapsed
-          ? undefined
-          : { width: `${displayWidth}px` }
+      wide && !collapsed && !store.maximized
+        ? { top: titlebarInset + 'px' }
+        : store.maximized
+          ? { top: `${titlebarInset}px`, width: '100%', height: 'auto' }
+          : collapsed
+            ? undefined
+            : { width: `${displayWidth}px` }
     ">
     <!-- Resize handle on the left edge: dragging left widens the panel (it is
          right-anchored); the store clamps every step to the allowed band. The
@@ -32,7 +40,7 @@
          chat column is floated: the extra width is a presentation override, so
          a drag would move a width the user cannot see. -->
     <div
-      v-if="!collapsed && !store.maximized && props.extraWidth <= 0"
+      v-if="!collapsed && !wide && !store.maximized && props.extraWidth <= 0"
       class="group absolute left-0 top-0 h-full w-2 z-10 flex items-center justify-center cursor-col-resize"
       :class="{ 'bg-gray-400/20': dragging }"
       role="separator"
@@ -50,14 +58,23 @@
     <div
       v-if="contentMounted"
       class="flex flex-col h-full"
-      :style="store.maximized ? { width: '100%' } : { width: `${displayWidth}px` }">
+      :style="store.maximized || wide ? { width: '100%' } : { width: `${displayWidth}px` }">
       <!-- Strip: the group pills (This session / Global — the tabs' scope) are FIXED at the
            left of the single tab row, and the active group's tab list scrolls to
            their right. The row keeps the shared h-15, so all three columns still
            share one header line. Tabs are added from the top toolbar and the
            settings menu. -->
       <div
-        class="shrink-0 flex items-center gap-2 px-3 h-15 box-border border-b border-solid border-gray-light dark:border-gray-dark">
+        class="wb-strip shrink-0 flex items-center gap-2 px-3 h-15 box-border border-b border-solid border-gray-light dark:border-gray-dark">
+        <button
+          type="button"
+          class="wb-panel-back"
+          data-test="panel-back"
+          :aria-label="t('workbench.back')"
+          :title="t('workbench.back')"
+          @click="backToChat">
+          <WorkbenchIcon name="back" />
+        </button>
         <!-- Recently closed tabs: the down arrow is the LEFTMOST control in the
              strip; its menu offers the same two groups (Current session / Global). A closed
              side chat restores in place with its retained history. -->
@@ -269,6 +286,7 @@
               "
               :title="tabLabel(tab)"
               :draggable="isDraggableTab(tab)"
+              @keydown.delete.prevent="emit('close-tab', tab)"
               :data-test="`tab-${tab.kind}`"
               @click="store.activateTab(tab.id)"
               @dragstart="onTabDragStart($event, tab)">
@@ -315,7 +333,9 @@
            current width/height scrolls instead of being squeezed or clipped.
            The panel is lazily imported and mounted while its tab is active
            (unmounting tears its streams down); an empty hint shows otherwise. -->
-      <div class="flex-1 min-h-0 overflow-auto">
+      <div
+        data-panel-body
+        class="flex-1 min-h-0 overflow-auto">
         <!-- No KeepAlive on purpose: unmounting the panel closes its live
              streams, and re-adding a tab starts them again. -->
         <component
@@ -338,7 +358,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import WorkbenchIcon from '~/components/WorkbenchIcon.vue';
+import { loadPanel } from '~/common/panel-loader';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import type { Component } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
@@ -502,37 +524,37 @@ const visibleTabCount = computed(() => stripTabs.value.length);
 const { isOverflowing, showLeftMask, showRightMask } = useTabsOverflow(tabsViewport, visibleTabCount);
 
 /** Lazy panel components: the chunk loads when a tab of that kind first mounts. */
-const PANELS: Record<RightSidebarPanelKind, Component> = {
-  fileViewer: defineAsyncComponent(() => import('./FileViewerPanel.vue')),
-  logs: defineAsyncComponent(() => import('./LogsPanel.vue')),
-  stats: defineAsyncComponent(() => import('./StatsPanel.vue')),
-  knowledgeGraph: defineAsyncComponent(() => import('./KnowledgeGraphPanel.vue')),
-  skills: defineAsyncComponent(() => import('./SkillsPanel.vue')),
-  systemConfig: defineAsyncComponent(() => import('./ConfigPanel.vue')),
-  persona: defineAsyncComponent(() => import('./PersonaPanel.vue')),
-  memory: defineAsyncComponent(() => import('./MemoryPanel.vue')),
-  heartbeat: defineAsyncComponent(() => import('./HeartbeatPanel.vue')),
-  cron: defineAsyncComponent(() => import('./CronPanel.vue')),
-  extend: defineAsyncComponent(() => import('./ExtendPanel.vue')),
-  webSearch: defineAsyncComponent(() => import('./WebSearchPanel.vue')),
-  account: defineAsyncComponent(() => import('./AccountSettingsPanel.vue')),
-  notification: defineAsyncComponent(() => import('./NotificationPanel.vue')),
-  sessionPreset: defineAsyncComponent(() => import('./SessionPresetPanel.vue')),
-  gitDiff: defineAsyncComponent(() => import('./GitDiffPanel.vue')),
-  contextViewer: defineAsyncComponent(() => import('./ContextViewerPanel.vue')),
-  trajectory: defineAsyncComponent(() => import('./TrajectoryPanel.vue')),
-  subagentActivity: defineAsyncComponent(() => import('./SubagentActivityPanel.vue')),
-  taskFlowBoard: defineAsyncComponent(() => import('./TaskFlowBoardPanel.vue')),
-  sessionActivity: defineAsyncComponent(() => import('./SessionActivityPanel.vue')),
-  tokenBudget: defineAsyncComponent(() => import('./TokenBudgetPanel.vue')),
-  browser: defineAsyncComponent(() => import('./BrowserPanel.vue')),
-  terminal: defineAsyncComponent(() => import('./TerminalPanel.vue')),
-  whiteboard: defineAsyncComponent(() => import('./WhiteboardPanel.vue')),
-  sideChat: defineAsyncComponent(() => import('./SideChatPanel.vue')),
-  expertEdit: defineAsyncComponent(() => import('./ExpertEditPanel.vue')),
-  teamEdit: defineAsyncComponent(() => import('./TeamEditPanel.vue')),
-  expertSession: defineAsyncComponent(() => import('./ExpertSessionPanel.vue')),
-  highRiskGuard: defineAsyncComponent(() => import('./HighRiskGuardPanel.vue'))
+const loaders = {
+  fileViewer: () => import('./FileViewerPanel.vue'),
+  logs: () => import('./LogsPanel.vue'),
+  stats: () => import('./StatsPanel.vue'),
+  knowledgeGraph: () => import('./KnowledgeGraphPanel.vue'),
+  skills: () => import('./SkillsPanel.vue'),
+  systemConfig: () => import('./ConfigPanel.vue'),
+  persona: () => import('./PersonaPanel.vue'),
+  memory: () => import('./MemoryPanel.vue'),
+  heartbeat: () => import('./HeartbeatPanel.vue'),
+  cron: () => import('./CronPanel.vue'),
+  extend: () => import('./ExtendPanel.vue'),
+  webSearch: () => import('./WebSearchPanel.vue'),
+  account: () => import('./AccountSettingsPanel.vue'),
+  notification: () => import('./NotificationPanel.vue'),
+  sessionPreset: () => import('./SessionPresetPanel.vue'),
+  gitDiff: () => import('./GitDiffPanel.vue'),
+  contextViewer: () => import('./ContextViewerPanel.vue'),
+  trajectory: () => import('./TrajectoryPanel.vue'),
+  subagentActivity: () => import('./SubagentActivityPanel.vue'),
+  taskFlowBoard: () => import('./TaskFlowBoardPanel.vue'),
+  sessionActivity: () => import('./SessionActivityPanel.vue'),
+  tokenBudget: () => import('./TokenBudgetPanel.vue'),
+  browser: () => import('./BrowserPanel.vue'),
+  terminal: () => import('./TerminalPanel.vue'),
+  whiteboard: () => import('./WhiteboardPanel.vue'),
+  sideChat: () => import('./SideChatPanel.vue'),
+  expertEdit: () => import('./ExpertEditPanel.vue'),
+  teamEdit: () => import('./TeamEditPanel.vue'),
+  expertSession: () => import('./ExpertSessionPanel.vue'),
+  highRiskGuard: () => import('./HighRiskGuardPanel.vue')
 };
 
 /**
@@ -569,7 +591,39 @@ const activeKind = computed<RightSidebarPanelKind | null>(() =>
 );
 
 /** The panel component to render (null → the empty state). */
-const activePanel = computed<Component | null>(() => (activeKind.value ? PANELS[activeKind.value] : null));
+// Cache component definitions only. A closed tab still releases its instance and subscriptions.
+const panelTypes = new Map<RightSidebarPanelKind, Component>();
+const attempt = ref(0);
+const activePanel = computed<Component | null>(() => {
+  const kind = activeKind.value;
+  if (!kind) return null;
+  const generation = attempt.value;
+  const ready = panelTypes.get(kind);
+  if (ready) return ready;
+  const panel = loadPanel(loaders[kind], () => {
+    panelTypes.delete(kind);
+    attempt.value = generation + 1;
+  });
+  panelTypes.set(kind, panel);
+  return panel;
+});
+const wide = computed(
+  () =>
+    props.extraWidth <= 0 &&
+    ['systemConfig', 'persona', 'sessionPreset', 'expertEdit', 'teamEdit', 'knowledgeGraph'].includes(
+      activeKind.value ?? ''
+    )
+);
+const panelElement = useTemplateRef<HTMLElement>('panelElement');
+function escapePanel(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || panelPickerRef.value?.open) return;
+  if ((event.target as HTMLElement).closest('input,textarea,[contenteditable=true],[role=combobox],.p-dialog')) return;
+  if (wide.value || store.maximized || window.innerWidth <= 1120) backToChat();
+}
+function backToChat() {
+  if (store.maximized) store.toggleMaximized();
+  else store.collapsed = true;
+}
 /** The active tab's own data (the file viewer's path, a toolbox panel's
  *  instance key…); undefined for the kinds that carry none. */
 const activeTabPayload = computed<
@@ -633,6 +687,11 @@ const contentMounted = ref(!collapsed.value);
 const COLLAPSE_ANIMATION_MS = 320;
 let unmountTimer: ReturnType<typeof setTimeout> | undefined;
 
+watch([wide, collapsed], async ([isWide, closed]) => {
+  if (closed || (!isWide && window.innerWidth > 1120)) return;
+  await nextTick();
+  panelElement.value?.querySelector<HTMLElement>('[data-test=panel-back]')?.focus({ preventScroll: true });
+});
 watch(collapsed, isCollapsed => {
   if (unmountTimer) clearTimeout(unmountTimer);
   if (!isCollapsed) {

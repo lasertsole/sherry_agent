@@ -13,6 +13,12 @@ describe('formatCompactTimeString', () => {
     expect(formatCompactTimeString('20260907000650')).toBe('2026-09-07 00:06');
   });
 
+  it('shows the local clock for live and cached message timestamps', () => {
+    const live = new Date(2026, 11, 25, 14, 28, 51).toISOString();
+    expect(formatCompactTimeString(live, 'HH:mm')).toBe('14:28');
+    expect(formatCompactTimeString('2026-12-25 14:28:51', 'HH:mm')).toBe('14:28');
+  });
+
   it('honors a custom format', () => {
     expect(formatCompactTimeString('20260901201404', 'YYYY/MM/DD HH:mm:ss')).toBe('2026/09/01 20:14:04');
   });

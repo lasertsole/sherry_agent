@@ -16,10 +16,12 @@
         variant="text"
         size="small"
         :aria-label="t('thinkingToggle.a11y')"
+        :title="t('thinkingToggle.label')"
+        aria-haspopup="menu"
         @click="toggleMenu"
         class="thinking-toggle-btn">
         <i
-          class="hidden md:inline brain-icon text-sm mr-1"
+          class="hidden md:inline-block brain-icon text-[20px] mr-1"
           :class="active ? 'text-theme-main' : 'text-gray-500 dark:text-gray-400'"
           aria-hidden="true"></i>
         <span class="text-sm">{{ triggerLabel }}</span>
@@ -33,8 +35,13 @@
       :aria-label="t('thinkingToggle.pending')"></i>
     <Menu
       ref="thinkMenu"
+      :aria-label="t('thinkingToggle.label')"
       :model="menuItems"
-      popup />
+      popup>
+      <template #start>
+        <div class="thinking-menu-title">{{ t('thinkingToggle.label') }}</div>
+      </template>
+    </Menu>
 
     <!-- Mobile fallback: single button cycling the next state -->
     <button
@@ -43,7 +50,7 @@
       :aria-label="t('thinkingToggle.a11y')"
       :title="t('thinkingToggle.a11y')"
       @click="cycleMobile">
-      <i :class="['brain-icon text-sm', active ? 'text-theme-main' : 'text-gray-400 dark:text-gray-500']"></i>
+      <i :class="['brain-icon text-[20px]', active ? 'text-theme-main' : 'text-gray-400 dark:text-gray-500']"></i>
     </button>
   </div>
 </template>
@@ -166,10 +173,21 @@ const cycleMobile = () => {
 };
 </script>
 
+<style scoped>
+.thinking-menu-title {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+</style>
+
 <i18n lang="json">
 {
   "zh": {
     "thinkingToggle": {
+      "label": "模型思考",
       "a11y": "控制模型思考能力",
       "pending": "下一轮生效",
       "minimal": "最低",
@@ -184,6 +202,7 @@ const cycleMobile = () => {
   },
   "en": {
     "thinkingToggle": {
+      "label": "Model thinking",
       "a11y": "Toggle model thinking",
       "pending": "Applies next turn",
       "minimal": "Minimal",
@@ -198,6 +217,7 @@ const cycleMobile = () => {
   },
   "ja": {
     "thinkingToggle": {
+      "label": "モデルの思考モード",
       "a11y": "モデルの思考モードを切り替え",
       "pending": "次のターンで反映",
       "minimal": "最小",
@@ -212,6 +232,7 @@ const cycleMobile = () => {
   },
   "ko": {
     "thinkingToggle": {
+      "label": "모델 생각 모드",
       "a11y": "모델 생각 모드 전환",
       "pending": "다음 턴에 적용",
       "minimal": "최소",

@@ -21,7 +21,7 @@
          scrollbar states (e.g. empty state "start a new conversation" → messages accumulate) -->
     <div
       ref="scrollContainerRef"
-      class="flex-1 min-h-0 border-b border-solid border-gray-light dark:border-gray-dark overflow-auto px-6 py-4 [scrollbar-gutter:stable]"
+      class="wb-thread flex-1 min-h-0 overflow-auto px-4 py-4 [scrollbar-gutter:stable]"
       @scroll="onScroll"
       @contextmenu="onMessageContextMenu">
       <!-- Virtualized window: positioned rows inside a spacer of the measured
@@ -114,7 +114,7 @@
               <div
                 :class="[
                   'flex flex-col max-w-[calc(100%_-_52px)] min-w-0',
-                  message.role === CHAT_ROLE.USER ? 'items-end' : 'items-start'
+                  message.role === CHAT_ROLE.USER ? 'items-end wb-user-body' : 'items-start'
                 ]">
                 <!-- User/AI timestamp -->
                 <div
@@ -127,7 +127,7 @@
                   <span class="text-sm font-semibold text-[#111827] dark:text-[#E5E7EB]">{{
                     message.role === CHAT_ROLE.AI ? resolvedAiName : resolvedUserName
                   }}</span>
-                  <span class="text-xs font-normal text-[#6B7280] dark:text-[#9CA3AF]">{{
+                  <span v-if="message.role === CHAT_ROLE.AI" class="text-xs font-normal text-[#6B7280] dark:text-[#9CA3AF]">{{
                     formatCompactTimeString(message.timestamp)
                   }}</span>
                 </div>
@@ -178,10 +178,10 @@
                 <div
                   v-else-if="hasBubbleBody(message)"
                   :class="[
-                    'relative group w-fit p-3 text-sm font-normal leading-relaxed shadow-sm break-words transition-colors duration-200',
+                    'relative group w-fit p-3 text-sm font-normal leading-relaxed break-words transition-colors duration-200',
                     message.role === CHAT_ROLE.USER
-                      ? 'bg-[#2563EB] text-[#FFFFFF] rounded-s-xl rounded-ee-xl dark:bg-[#3B82F6]' /* Right-side bubble: blue, with custom bottom-left/bottom-right corner radii */
-                      : 'bg-white text-gray-900 rounded-e-xl rounded-es-xl border border-gray-100' /* Left-side bubble: white */,
+                      ? 'question rounded-s-xl rounded-ee-xl'
+                      : 'reply rounded-e-xl rounded-es-xl',
                     {
                       'rounded-xl': isConsecutive(message.id) && !isFoldedFinal(message, rowGroup(vRow.index)),
                       // Jump target ring: the find bar (and the toolbar's
@@ -189,44 +189,6 @@
                       'ring-2 ring-theme-main/50 transition-shadow': focusedMessageId === message.id
                     }
                   ]">
-                  <ChatCopyButton
-                    v-if="canCopyMessage(message)"
-                    :copied="copiedMessageId === message.id"
-                    :is-user="message.role === CHAT_ROLE.USER"
-                    :copy-label="t('chatBox.copy')"
-                    :copied-label="t('chatBox.copied')"
-                    @copy="copyMessage(message)" />
-                  <!-- Branch from this answer: fork the session at the turn the
-                       answer belongs to and continue there. Sits beside the copy
-                       button (an AI row has no edit action), fades in with the
-                       bubble hover, and is hidden while a turn streams (the
-                       parent checkpoint must be settled) or when this session is
-                       itself a fork (the server refuses nested side chats). -->
-                  <button
-                    v-if="canForkMessage(message)"
-                    type="button"
-                    class="absolute top-2 right-11 flex h-7 w-7 items-center justify-center rounded-full border border-solid border-gray-200 bg-white/70 text-gray-400 opacity-0 shadow-sm transition-opacity duration-200 hover:bg-white hover:text-gray-600 focus-visible:opacity-100 group-hover:opacity-100 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-                    :title="t('chatBox.forkFromHere')"
-                    :aria-label="t('chatBox.forkFromHere')"
-                    data-test="chat-fork-turn"
-                    @click="emit('fork-turn', message.turn_num)">
-                    <i class="pi pi-code-branch text-xs"></i>
-                  </button>
-                  <!-- Rewrite a SENT user message (pencil floats beside the copy
-                       button, fades in with the bubble hover). The backend
-                       truncates that turn onward and re-runs the edited text.
-                       Persisted user rows only: a streaming row has a temp id, and
-                       an approval card owns the composer. -->
-                  <button
-                    v-if="canEditMessage(message)"
-                    type="button"
-                    class="absolute top-2 right-11 flex h-7 w-7 items-center justify-center rounded-full border border-solid border-white/20 bg-blue-700/40 text-blue-100 opacity-0 transition-opacity duration-200 hover:bg-blue-600/50 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
-                    :title="t('chatBox.editMessage')"
-                    :aria-label="t('chatBox.editMessage')"
-                    data-test="chat-edit-message"
-                    @click="emit('edit-message', message)">
-                    <i class="pi pi-pencil text-xs"></i>
-                  </button>
                   <!-- A streaming row renders only its TAIL while it grows: one
                        multi-thousand-line row being re-laid-out on every flush starved
                        the page (menus, timers and fetches froze for tens of seconds on
@@ -263,12 +225,40 @@
                     :load-failed-label="t('chatBox.imageLoadFailed')"
                     :image-error-handler="onImageError" />
                 </div>
-                <!-- Content token estimate under the user bubble (local heuristic, ≈ marks it apart
-                 from the AI bubble's exact provider accounting) -->
                 <div
-                  v-if="message.role === CHAT_ROLE.USER && userTokenEstimate(message) > 0"
-                  class="mt-1 text-xs text-[#9CA3AF] dark:text-[#6B7280]">
-                  {{ t('chatBox.userInputMeta', { n: userTokenEstimate(message) }) }}
+                  v-if="hasBubbleBody(message) && (message.role === CHAT_ROLE.USER || canCopyMessage(message) || canForkMessage(message))"
+                  class="wb-message-actions"
+                  :class="{ 'wb-user-footer': message.role === CHAT_ROLE.USER }">
+                  <template v-if="message.role === CHAT_ROLE.USER">
+                    <span v-if="userTokenEstimate(message) > 0">{{ t('chatBox.userInputMeta', { n: userTokenEstimate(message) }) }}</span>
+                    <span :title="formatCompactTimeString(message.timestamp)">{{ formatCompactTimeString(message.timestamp, 'HH:mm') }}</span>
+                  </template>
+                  <ChatCopyButton
+                    v-if="canCopyMessage(message)"
+                    :copied="copiedMessageId === message.id"
+                    :copy-label="t('chatBox.copy')"
+                    :copied-label="t('chatBox.copied')"
+                    @copy="copyMessage(message)" />
+                  <button
+                    v-if="canForkMessage(message)"
+                    type="button"
+                    class="wb-message-action"
+                    :title="t('chatBox.forkFromHere')"
+                    :aria-label="t('chatBox.forkFromHere')"
+                    data-test="chat-fork-turn"
+                    @click="emit('fork-turn', message.turn_num)">
+                    <i class="pi pi-code-branch text-xs"></i>
+                  </button>
+                  <button
+                    v-if="canEditMessage(message)"
+                    type="button"
+                    class="wb-message-action"
+                    :title="t('chatBox.editMessage')"
+                    :aria-label="t('chatBox.editMessage')"
+                    data-test="chat-edit-message"
+                    @click="emit('edit-message', message)">
+                    <i class="pi pi-pencil text-xs"></i>
+                  </button>
                 </div>
                 <!-- Model metadata (model name + token usage; shown only for AI messages when the fields exist) -->
                 <ChatModelMeta
@@ -339,11 +329,12 @@
       <button
         v-if="showScrollBottom"
         type="button"
-        class="absolute bottom-4 left-0 right-0 mx-auto z-10 flex justify-center items-center w-9 h-9 rounded-full border border-solid border-white/20 bg-black/30 text-white hover:bg-black/45 dark:bg-white/20 dark:border-white/10 dark:hover:bg-white/30 backdrop-blur-sm"
+        class="wb-return"
         :aria-label="t('chatBox.scrollBottom')"
         :title="t('chatBox.scrollBottom')"
         @click="scrollToBottom">
-        <i class="pi pi-arrow-down text-sm"></i>
+        <i class="pi pi-arrow-down text-sm"></i
+        ><span aria-live="polite">{{ t(unread ? 'workbench.unread' : 'chatBox.scrollBottom') }}</span>
       </button>
     </Transition>
     <!-- One menu for the whole list: a right-click on a valid text selection
@@ -617,6 +608,17 @@ const {
     onReleaseHead: messageIds => emit('release-head', messageIds)
   }
 );
+// Follow the tail identity only. Paging older rows leaves it unchanged.
+const unread = ref(false);
+watch(
+  () => props.messages?.at(-1)?.id,
+  (id, previous) => {
+    if (showScrollBottom.value && previous !== undefined && id !== undefined) unread.value = true;
+  }
+);
+watch(showScrollBottom, away => {
+  if (!away) unread.value = false;
+});
 const { failedImageSources, onImageError } = useChatMedia();
 const { copiedMessageId, canCopyMessage, copyMessage } = useMessageCopy();
 const {

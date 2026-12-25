@@ -60,7 +60,7 @@
   <div class="flex flex-col gap-3 h-full min-h-0 pt-4 pb-4">
     <div class="flex flex-col gap-3">
       <!-- Range switch + refresh -->
-      <div class="shrink-0 flex items-center justify-center gap-2">
+      <div class="shrink-0 flex flex-wrap items-center justify-center gap-2">
         <SelectButton
           v-model="selectedRange"
           :options="rangeOptions"
@@ -86,7 +86,8 @@
       <div
         class="relative w-full overflow-hidden"
         style="height: 56vh">
-        <GChart
+        <component
+          :is="GChart"
           v-if="!loading && !empty && !error"
           class="w-full h-full"
           :options="chartOption" />
@@ -133,7 +134,17 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { G2Spec } from '@antv/g2';
-import GChart from './GChart.vue';
+import { loadPanel } from '~/common/panel-loader';
+const attempt = ref(0);
+const GChart = computed(() => {
+  const generation = attempt.value;
+  return loadPanel(
+    () => import('./GChart.vue'),
+    () => {
+      attempt.value = generation + 1;
+    }
+  );
+});
 import { logUtil } from '~/utils/log';
 
 const { t } = useI18n({ useScope: 'local' });
@@ -194,7 +205,7 @@ const isDark = () => colorMode.value === 'dark';
 
 /** Model → color (light theme) */
 const LIGHT_PALETTE: string[] = [
-  '#3b82f6',
+  '#336b21',
   '#f59e0b',
   '#10b981',
   '#ef4444',
@@ -208,7 +219,7 @@ const LIGHT_PALETTE: string[] = [
 
 /** Model → color (dark theme) */
 const DARK_PALETTE: string[] = [
-  '#60a5fa',
+  '#a1e65d',
   '#fbbf24',
   '#34d399',
   '#f87171',
@@ -245,9 +256,9 @@ const mapStatsData = (payload: StatsResponse): DayUsage[] => {
 const chartOption = computed<G2Spec>(() => {
   const dark = isDark();
   // Axis (tick labels/axis line/grid line) colors: white in dark theme, black in light theme, to guarantee contrast
-  const axisColor = dark ? '#ffffff' : '#000000';
+  const axisColor = dark ? '#edeeeb' : '#20241f';
   // Bar stroke: keep the original low-contrast theme color, not following the axis color (avoids overly heavy white/black strokes)
-  const barStrokeColor = dark ? '#3f4650' : '#d1d5db';
+  const barStrokeColor = dark ? '#37393b' : '#dfe4dc';
   const legendTextColor = dark ? '#e5e7eb' : '#1f2937';
   // Share mode: stackY + normalizeY → 100% stacked bars with percentage y-axis ticks
   const percent = chartMode.value === 'percent';

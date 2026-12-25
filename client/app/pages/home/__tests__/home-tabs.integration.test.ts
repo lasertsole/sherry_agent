@@ -167,8 +167,8 @@ describe('home/index.vue toolbar registry (integration, backend mocked)', () => 
     const menu = right.get('button[title="菜单"]').element;
     expect(toggle.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // The narrow-column guard drops it out of the row below 620px.
-    expect(wrapper.find('.\\@max-\\[620px\\]\\:hidden').findComponent(ModeSwitch).exists()).toBe(true);
+    await wrapper.get('button[title="菜单"]').trigger('click');
+    expect(wrapper.findAll('.wb-themes button')).toHaveLength(3);
   });
 
   it('keeps the log viewer out of the top bar (it is a nine-grid entry)', async () => {
@@ -192,7 +192,8 @@ describe('home/index.vue toolbar registry (integration, backend mocked)', () => 
       ['pi pi-heart', 'heartbeat'],
       ['pi pi-clock', 'cron'],
       ['pi pi-id-card', 'account'],
-      ['puzzle-icon', 'extend']
+      ['puzzle-icon', 'extend'],
+      ['pi pi-globe', 'webSearch']
     ];
     const wrapper = mountHome();
     await flushPromises();
@@ -200,8 +201,9 @@ describe('home/index.vue toolbar registry (integration, backend mocked)', () => 
     for (const [icon, kind] of entries) {
       rightSidebarState.openTab.mockClear();
 
-      await clickIconButton(wrapper, 'pi pi-bars');
-      const entry = wrapper.findAll('.dlg button').find(b => b.find(`i.${icon.split(' ').join('.')}`).exists());
+      await clickIconButton(wrapper, 'pi pi-th-large');
+      const entry = wrapper.findAll('.dlg button').find(b => b.attributes('data-test') === 'settings-menu-' + kind);
+      expect(entry?.find('svg').exists()).toBe(true);
       expect(entry, `nine-grid entry ${icon}`).toBeTruthy();
       await entry!.trigger('click');
       await flushPromises();

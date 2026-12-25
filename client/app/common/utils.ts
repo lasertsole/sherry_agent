@@ -69,7 +69,10 @@ export const formatCompactTimeString = (timeStr: string | number, format: string
 
   // Local placeholder contract: `YYYY-MM-DD HH:mm`. Parse in STRICT mode so a
   // malformed/partial string is rejected instead of silently rolling over.
-  const local = dayjs(str, 'YYYY-MM-DD HH:mm', true);
+  // Live chat rows use Date.toISOString(); older cached rows can include seconds.
+  const local = /^\d{4}-\d{2}-\d{2}T/.test(str)
+    ? dayjs(str)
+    : dayjs(str, ['YYYY-MM-DD HH:mm', 'YYYY-MM-DD HH:mm:ss'], true);
   return local.isValid() ? local.format(format) : '';
 };
 

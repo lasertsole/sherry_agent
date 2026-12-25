@@ -95,6 +95,7 @@ async def system_dirs_handler(request):
             "success": True,
             "path": level.path,
             "parent": level.parent,
+            "roots": level.roots,
             "entries": level.entries,
             "truncated": level.truncated,
             "total": level.total,

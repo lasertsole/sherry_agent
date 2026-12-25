@@ -10,6 +10,7 @@
  *
  * @module composables/use-katex
  */
+import 'katex/dist/katex.min.css';
 import { logUtil } from '~/utils/log';
 
 let registration: Promise<void> | null = null;

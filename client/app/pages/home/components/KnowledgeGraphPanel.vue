@@ -570,12 +570,13 @@ const renderGraph = async (data: MappedGraphData) => {
   graphRef.value?.destroy();
   graphRef.value = null;
 
-  const dark = isDark();
-  const background = dark ? '#131619' : '#f8f9fa';
-  const nodeFill = dark ? '#1a1d21' : '#ffffff';
-  const labelFill = dark ? '#e5e7eb' : '#1f2937';
-  const edgeStroke = dark ? '#4b5563' : '#9ca3af';
-  const edgeLabelFill = dark ? '#9ca3af' : '#6b7280';
+  const tokens = getComputedStyle(document.documentElement);
+  const color = (name: string) => tokens.getPropertyValue(name).trim();
+  const background = color('--canvas');
+  const nodeFill = color('--surface');
+  const labelFill = color('--ink');
+  const edgeStroke = color('--outline');
+  const edgeLabelFill = color('--muted');
 
   const graphData: GraphData = {
     nodes: data.nodes.map(node => ({
@@ -626,8 +627,8 @@ const renderGraph = async (data: MappedGraphData) => {
       },
       state: {
         selected: {
-          fill: dark ? '#1e3a5f' : '#dbeafe',
-          stroke: dark ? '#60a5fa' : '#2563eb',
+          fill: color('--selected'),
+          stroke: color('--accent'),
           lineWidth: 4,
           size: 40
         }

@@ -80,7 +80,7 @@
   <ProjectDirectoryPicker
     v-model:visible="pickerOpen"
     :session-id="sessionId"
-    :initial-path="state.directory ?? ''" />
+    :initial-path="state.pendingDirectory ?? state.directory ?? state.effective" />
 </template>
 
 <script setup lang="ts">

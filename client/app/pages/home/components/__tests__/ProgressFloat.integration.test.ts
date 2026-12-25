@@ -136,7 +136,7 @@ describe('ProgressFloat', () => {
     expect(openTab).toHaveBeenCalledWith('taskFlowBoard');
   });
 
-  it('is translucent while collapsed, opaque when expanded, over a 0.3s transition', async () => {
+  it('is translucent while collapsed, opaque when expanded, over a 150ms transition', async () => {
     // Class contract (happy-dom computes no stylesheet): the pill carries the
     // alpha variant + the transition, and swaps to the solid background on expand;
     // the panel itself is solid (it only exists while expanded).
@@ -145,11 +145,13 @@ describe('ProgressFloat', () => {
 
     expect(pill.classes()).toContain('bg-white/30');
     expect(pill.classes()).toContain('transition-colors');
-    expect(pill.classes()).toContain('duration-300');
+    expect(pill.classes()).toContain('duration-150');
+    expect(pill.attributes('aria-expanded')).toBe('false');
 
     await pill.trigger('click');
     await flushPromises();
 
+    expect(pill.attributes('aria-expanded')).toBe('true');
     expect(pill.classes()).toContain('bg-white');
     expect(pill.classes()).not.toContain('bg-white/30');
     const panel = wrapper.get('[data-test="progress-float-panel"]');

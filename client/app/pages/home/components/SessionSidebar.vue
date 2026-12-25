@@ -10,6 +10,8 @@
         : 'shrink-0 border-r border-solid border-gray-light bg-transparent dark:border-gray-dark dark:bg-transparent'
     ]"
     :style="{ width: collapsed ? '0px' : displayWidth + 'px' }"
+    :inert="collapsed"
+    @keydown.esc="closeDrawer"
     data-test="session-sidebar">
     <div
       v-if="!collapsed && extraWidth <= 0"
@@ -32,7 +34,14 @@
       <div
         class="flex items-center h-15 text-xl"
         data-test="sidebar-title-row">
-        <span class="truncate">🍊{{ t('chatBox.defaultAiName') }}</span>
+        <span class="truncate"><span aria-hidden="true">🍊</span>{{ t('chatBox.defaultAiName') }}</span>
+        <button
+          type="button"
+          class="wb-nav-back"
+          :aria-label="t('workbench.back')"
+          @click="collapsed = true">
+          <WorkbenchIcon name="back" />
+        </button>
       </div>
       <!-- Navigation icon row: data-driven from the nav registry. -->
       <div
@@ -53,7 +62,11 @@
           :aria-label="t(item.labelKey)"
           :data-test="`nav-${item.id}`"
           @click="onNavActivate(item)">
-          <NavIcon :icon="item.icon" />
+          <WorkbenchIcon
+            v-if="workbenchIcons[item.id]"
+            :name="item.id" /><NavIcon
+            v-else
+            :icon="item.icon" /><span class="truncate max-w-full">{{ t(item.labelKey) }}</span>
           <!-- Experimental functions wear a small flask so the marker explains
                the confirmation dialog before the first click. -->
           <span
@@ -93,7 +106,7 @@
       :header="t('experimental.title')"
       :style="{ width: '26rem' }"
       data-test="experimental-dialog">
-      <p class="m-0 text-sm leading-relaxed">
+      <p class="wb-dialog-start m-0 text-sm leading-relaxed" tabindex="-1" autofocus>
         {{ t('experimental.message', { feature: pendingExperimentalLabel }) }}
       </p>
       <template #footer>
@@ -127,6 +140,8 @@ import { useI18n } from 'vue-i18n';
 import { RIGHT_SIDEBAR_MIN_WIDTH, useRightSidebarStore } from '@/stores/right-sidebar';
 import { useSidebarWidthStore } from '@/stores/sidebar-width';
 import { useNavStore, type NavItem } from '@/stores/nav';
+import WorkbenchIcon from '~/components/WorkbenchIcon.vue';
+import { workbenchIcons } from '~/common/workbench-icons';
 import NavIcon from './nav/NavIcon.vue';
 import NotImplementedPanel from '@/components/NotImplementedPanel.vue';
 
@@ -190,6 +205,9 @@ function cancelExperimental(): void {
 }
 
 const collapsed = defineModel<boolean>('collapsed', { default: false });
+function closeDrawer(event: KeyboardEvent) {
+  if (!event.isComposing && !event.defaultPrevented && window.innerWidth < 760) collapsed.value = true;
+}
 const currentSessionId = defineModel<string | undefined>('currentSessionId');
 const props = withDefaults(defineProps<{ extraWidth?: number }>(), { extraWidth: 0 });
 
