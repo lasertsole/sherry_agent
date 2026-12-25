@@ -132,6 +132,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/SubagentActivityPanel.json';
 import dayjs from 'dayjs';
 import SubagentTrajectory from './SubagentTrajectory.vue';
 import { formatElapsed } from '~/common/utils';
@@ -142,7 +143,7 @@ const props = defineProps<{
   payload?: { runId?: string };
 }>();
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const TABS = ['live', 'summary', 'steer'] as const;
 type ActivityTab = (typeof TABS)[number];
@@ -259,116 +260,3 @@ const sendSteer = async (): Promise<void> => {
   }
 };
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "subagentActivity": {
-      "noRun": "未选择智能体（该运行可能已被清理）。",
-      "live": "实况",
-      "summary": "摘要",
-      "steer": "指令",
-      "elapsed": "运行时间",
-      "status": "状态",
-      "role": "角色",
-      "depth": "深度",
-      "agentId": "代理 ID",
-      "parent": "调用会话",
-      "started": "开始时间",
-      "ended": "结束时间",
-      "outcome": "结果",
-      "endedReason": "结束原因",
-      "pauseReason": "暂停原因",
-      "delivery": "投递状态",
-      "task": "任务描述",
-      "result": "返回结果",
-      "steerPlaceholder": "输入新指令…",
-      "steerSend": "发送并继续",
-      "steerDisabled": "此代理已结束，无法发送指令",
-      "steerSent": "指令已发送",
-      "steerFailed": "指令发送失败"
-    }
-  },
-  "en": {
-    "subagentActivity": {
-      "noRun": "No agent selected (this run may have been cleaned up).",
-      "live": "Live",
-      "summary": "Summary",
-      "steer": "Steer",
-      "elapsed": "Elapsed",
-      "status": "Status",
-      "role": "Role",
-      "depth": "Depth",
-      "agentId": "Agent ID",
-      "parent": "Parent session",
-      "started": "Started",
-      "ended": "Ended",
-      "outcome": "Outcome",
-      "endedReason": "Ended reason",
-      "pauseReason": "Pause reason",
-      "delivery": "Delivery",
-      "task": "Task",
-      "result": "Result",
-      "steerPlaceholder": "Enter new instructions…",
-      "steerSend": "Send & Continue",
-      "steerDisabled": "This agent has ended, steering is disabled",
-      "steerSent": "Instructions sent",
-      "steerFailed": "Could not send the instructions"
-    }
-  },
-  "ja": {
-    "subagentActivity": {
-      "noRun": "エージェントが選択されていません（実行が削除された可能性があります）。",
-      "live": "実況",
-      "summary": "概要",
-      "steer": "指示",
-      "elapsed": "実行時間",
-      "status": "状態",
-      "role": "ロール",
-      "depth": "深度",
-      "agentId": "エージェント ID",
-      "parent": "呼び出し元セッション",
-      "started": "開始時刻",
-      "ended": "終了時刻",
-      "outcome": "結果",
-      "endedReason": "終了理由",
-      "pauseReason": "一時停止理由",
-      "delivery": "配信状態",
-      "task": "タスク",
-      "result": "返却結果",
-      "steerPlaceholder": "新しい指示を入力…",
-      "steerSend": "送信して続行",
-      "steerDisabled": "このエージェントは終了しているため、指示を送信できません",
-      "steerSent": "指示を送信しました",
-      "steerFailed": "指示を送信できませんでした"
-    }
-  },
-  "ko": {
-    "subagentActivity": {
-      "noRun": "선택된 에이전트가 없습니다(실행이 정리되었을 수 있습니다).",
-      "live": "실시간",
-      "summary": "요약",
-      "steer": "지시",
-      "elapsed": "실행 시간",
-      "status": "상태",
-      "role": "역할",
-      "depth": "깊이",
-      "agentId": "에이전트 ID",
-      "parent": "호출 세션",
-      "started": "시작 시간",
-      "ended": "종료 시간",
-      "outcome": "결과",
-      "endedReason": "종료 사유",
-      "pauseReason": "일시정지 사유",
-      "delivery": "전달 상태",
-      "task": "작업 설명",
-      "result": "반환 결과",
-      "steerPlaceholder": "새 지시를 입력하세요…",
-      "steerSend": "보내고 계속",
-      "steerDisabled": "이 에이전트는 종료되어 지시를 보낼 수 없습니다",
-      "steerSent": "지시를 보냈습니다",
-      "steerFailed": "지시를 보내지 못했습니다"
-    }
-  }
-}
-</i18n>

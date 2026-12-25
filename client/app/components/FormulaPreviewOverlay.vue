@@ -37,38 +37,14 @@
   </Teleport>
 </template>
 
-<i18n lang="json">
-{
-  "en": {
-    "hint": "Scroll to zoom · Drag to move · ESC or click blank to close",
-    "title": "Formula preview",
-    "close": "Close"
-  },
-  "ja": {
-    "hint": "スクロールでズーム ・ ドラッグで移動 ・ ESC または空白クリックで閉じる",
-    "title": "数式プレビュー",
-    "close": "閉じる"
-  },
-  "ko": {
-    "hint": "스크롤로 확대 · 드래그로 이동 · ESC 또는 빈 곳 클릭으로 닫기",
-    "title": "수식 미리보기",
-    "close": "닫기"
-  },
-  "zh": {
-    "hint": "滚动缩放 · 拖拽移动 · ESC 或点击空白关闭",
-    "title": "公式预览",
-    "close": "关闭"
-  }
-}
-</i18n>
-
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/FormulaPreviewOverlay.json';
 /* eslint-disable-next-line @typescript-eslint/no-restricted-imports */
 import { useFormulaPreview } from '~/composables/use-formula-preview';
 
 const { previewHtml, isFormulaPreviewVisible, closeFormulaPreview } = useFormulaPreview();
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const overlayRef = ref<HTMLElement | null>(null);
 const closeBtnRef = ref<HTMLButtonElement | null>(null);

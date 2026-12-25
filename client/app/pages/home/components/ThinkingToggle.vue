@@ -57,11 +57,12 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/ThinkingToggle.json';
 import type { ThinkingLevel } from '~/composables/bridge/session';
 
 const props = defineProps<{ sessionId: string }>();
 
-const { t } = useI18n();
+const { t } = useI18n({ useScope: 'local', messages });
 /** Per-session thinking control store (hydrated from the backend). */
 const store = useThinkingStore();
 
@@ -182,68 +183,3 @@ const cycleMobile = () => {
   font-weight: 600;
 }
 </style>
-
-<i18n lang="json">
-{
-  "zh": {
-    "thinkingToggle": {
-      "label": "模型思考",
-      "a11y": "控制模型思考能力",
-      "pending": "下一轮生效",
-      "minimal": "最低",
-      "low": "低",
-      "medium": "中",
-      "high": "高",
-      "xhigh": "超高",
-      "max": "最高",
-      "on": "开启",
-      "off": "关闭"
-    }
-  },
-  "en": {
-    "thinkingToggle": {
-      "label": "Model thinking",
-      "a11y": "Toggle model thinking",
-      "pending": "Applies next turn",
-      "minimal": "Minimal",
-      "low": "Low",
-      "medium": "Medium",
-      "high": "High",
-      "xhigh": "Extra High",
-      "max": "Max",
-      "on": "On",
-      "off": "Off"
-    }
-  },
-  "ja": {
-    "thinkingToggle": {
-      "label": "モデルの思考モード",
-      "a11y": "モデルの思考モードを切り替え",
-      "pending": "次のターンで反映",
-      "minimal": "最小",
-      "low": "低",
-      "medium": "中",
-      "high": "高",
-      "xhigh": "超高",
-      "max": "最大",
-      "on": "オン",
-      "off": "オフ"
-    }
-  },
-  "ko": {
-    "thinkingToggle": {
-      "label": "모델 생각 모드",
-      "a11y": "모델 생각 모드 전환",
-      "pending": "다음 턴에 적용",
-      "minimal": "최소",
-      "low": "낮음",
-      "medium": "중간",
-      "high": "높음",
-      "xhigh": "특상",
-      "max": "최대",
-      "on": "켜기",
-      "off": "끄기"
-    }
-  }
-}
-</i18n>

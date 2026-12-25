@@ -140,12 +140,13 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/SessionActivityPanel.json';
 import type { FlowProgress } from '~/stores/taskflow';
 import type { SubagentRun } from '~/composables/bridge';
 import { formatElapsed } from '~/common/utils';
 import { isActiveRun } from '~/utils/subagent';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const taskflow = useTaskflowStore();
 const subagentStore = useSubagentStore();
@@ -227,52 +228,3 @@ const openActivity = (runId: string): void => {
   background-color: rgba(107, 114, 128, 0.12);
 }
 </style>
-
-<i18n lang="json">
-{
-  "zh": {
-    "sessionActivity": {
-      "taskflow": "任务流",
-      "subagents": "子代理",
-      "tools": "前台工具",
-      "noTaskflow": "暂无进行中的任务流。",
-      "noSubagents": "暂无运行中的子代理。",
-      "noTools": "暂无执行中的工具调用。",
-      "openBoard": "打开任务看板"
-    }
-  },
-  "en": {
-    "sessionActivity": {
-      "taskflow": "Task flows",
-      "subagents": "Sub-agents",
-      "tools": "Foreground tools",
-      "noTaskflow": "No active task flows.",
-      "noSubagents": "No sub-agents running.",
-      "noTools": "No foreground tool calls running.",
-      "openBoard": "Open the task board"
-    }
-  },
-  "ja": {
-    "sessionActivity": {
-      "taskflow": "タスクフロー",
-      "subagents": "サブエージェント",
-      "tools": "フォアグラウンドツール",
-      "noTaskflow": "進行中のタスクフローはありません。",
-      "noSubagents": "実行中のサブエージェントはありません。",
-      "noTools": "実行中のツール呼び出しはありません。",
-      "openBoard": "タスクボードを開く"
-    }
-  },
-  "ko": {
-    "sessionActivity": {
-      "taskflow": "작업 흐름",
-      "subagents": "서브에이전트",
-      "tools": "포그라운드 도구",
-      "noTaskflow": "진행 중인 작업 흐름이 없습니다.",
-      "noSubagents": "실행 중인 서브에이전트가 없습니다.",
-      "noTools": "실행 중인 도구 호출이 없습니다.",
-      "openBoard": "작업 보드 열기"
-    }
-  }
-}
-</i18n>

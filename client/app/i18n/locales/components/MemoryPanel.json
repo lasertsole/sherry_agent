@@ -1,0 +1,294 @@
+{
+  "zh": {
+    "memoryPanel": {
+      "tabs": {
+        "memory": "记忆",
+        "user": "用户画像",
+        "facts": "系统事实"
+      },
+      "searchPlaceholder": "搜索条目…",
+      "sorts": {
+        "created": "按创建时间",
+        "usage": "按使用次数",
+        "lastUsed": "按最后使用"
+      },
+      "includeArchived": "含已归档",
+      "archiveReason": "归档原因",
+      "reasons": {
+        "manual": "手动",
+        "evicted": "老化淘汰",
+        "contradicted": "被推翻",
+        "consolidated": "已合并",
+        "superseded": "被替代"
+      },
+      "types": {
+        "project": "项目",
+        "user": "用户",
+        "feedback": "反馈",
+        "reference": "参考",
+        "system": "系统"
+      },
+      "stats": {
+        "entries": "{n} 条",
+        "archived": "归档 {n}",
+        "avgUsage": "平均使用 {n} 次"
+      },
+      "entry": {
+        "usage": "使用 {n} 次",
+        "created": "创建 {date}",
+        "lastUsed": "最近使用 {date}",
+        "origin": "来源会话：{sid}"
+      },
+      "empty": "暂无条目",
+      "noMatches": "没有匹配的条目",
+      "loadMore": "加载更多",
+      "addEntry": "新增条目",
+      "addPlaceholder": "输入要保存的记忆内容…",
+      "entryType": "条目类型",
+      "edit": "编辑",
+      "archive": "归档",
+      "restore": "恢复",
+      "save": "保存",
+      "cancel": "取消",
+      "settings": "记忆设置"
+    },
+    "memorySettings": {
+      "hint": "记忆条目保存在 SQLite 中；这里的容量上限与老化窗口立即生效。",
+      "memoryLimit": "记忆容量上限（字符）",
+      "userLimit": "用户画像容量上限（字符）",
+      "factsLimit": "系统事实容量上限（字符）",
+      "maxUnusedDays": "未使用老化天数",
+      "maxUnusedDaysHint": "超过该天数未使用的条目会在整理时归档（不会删除）。",
+      "save": "保存记忆设置",
+      "consolidate": "立即整理",
+      "consolidationDone": "已整理：归档 {n} 条，剩余 {m} 条",
+      "consolidationSkipped": "条目不足，仅执行老化（归档 {n} 条）",
+      "consolidationFailed": "整理失败",
+      "consolidationTimeout": "整理超时，请稍后重试",
+      "sessionRequired": "请先打开一个会话再整理记忆",
+      "semanticRecall": "语义召回",
+      "semanticRecallHint": "开启后系统提示词只放记忆索引，每轮按需检索相关条目；需要 embedding 与 reranker 模型。",
+      "semanticTopK": "召回条数",
+      "semanticBudget": "召回字符预算"
+    }
+  },
+  "en": {
+    "memoryPanel": {
+      "tabs": {
+        "memory": "Memory",
+        "user": "User profile",
+        "facts": "System facts"
+      },
+      "searchPlaceholder": "Search entries…",
+      "sorts": {
+        "created": "By created",
+        "usage": "By usage",
+        "lastUsed": "By last used"
+      },
+      "includeArchived": "Include archived",
+      "archiveReason": "Archive reason",
+      "reasons": {
+        "manual": "Manual",
+        "evicted": "Evicted",
+        "contradicted": "Contradicted",
+        "consolidated": "Consolidated",
+        "superseded": "Superseded"
+      },
+      "types": {
+        "project": "Project",
+        "user": "User",
+        "feedback": "Feedback",
+        "reference": "Reference",
+        "system": "System"
+      },
+      "stats": {
+        "entries": "{n} entries",
+        "archived": "{n} archived",
+        "avgUsage": "{n} uses avg."
+      },
+      "entry": {
+        "usage": "used {n}×",
+        "created": "created {date}",
+        "lastUsed": "last used {date}",
+        "origin": "Origin session: {sid}"
+      },
+      "empty": "No entries yet",
+      "noMatches": "No matching entries",
+      "loadMore": "Load more",
+      "addEntry": "Add entry",
+      "addPlaceholder": "What should be remembered?",
+      "entryType": "Entry type",
+      "edit": "Edit",
+      "archive": "Archive",
+      "restore": "Restore",
+      "save": "Save",
+      "cancel": "Cancel",
+      "settings": "Memory settings"
+    },
+    "memorySettings": {
+      "hint": "Memory entries live in SQLite; these caps and the aging window apply immediately.",
+      "memoryLimit": "Memory cap (characters)",
+      "userLimit": "User-profile cap (characters)",
+      "factsLimit": "System-facts cap (characters)",
+      "maxUnusedDays": "Unused aging window (days)",
+      "maxUnusedDaysHint": "Entries unused for longer than this are archived during consolidation (never deleted).",
+      "save": "Save memory settings",
+      "consolidate": "Consolidate now",
+      "consolidationDone": "Consolidated: {n} archived, {m} remaining",
+      "consolidationSkipped": "Too few entries; aging only ({n} archived)",
+      "consolidationFailed": "Consolidation failed",
+      "consolidationTimeout": "Consolidation timed out; try again later",
+      "sessionRequired": "Open a session before consolidating memory",
+      "semanticRecall": "Semantic recall",
+      "semanticRecallHint": "When on, the system prompt carries only a memory index and relevant entries are recalled per turn; requires the embedding and reranker models.",
+      "semanticTopK": "Recall count",
+      "semanticBudget": "Recall character budget"
+    }
+  },
+  "ja": {
+    "memoryPanel": {
+      "tabs": {
+        "memory": "記憶",
+        "user": "ユーザープロファイル",
+        "facts": "システム事実"
+      },
+      "searchPlaceholder": "エントリを検索…",
+      "sorts": {
+        "created": "作成日順",
+        "usage": "使用回数順",
+        "lastUsed": "最終使用順"
+      },
+      "includeArchived": "アーカイブを含む",
+      "archiveReason": "アーカイブ理由",
+      "reasons": {
+        "manual": "手動",
+        "evicted": "寿命による削除",
+        "contradicted": "矛盾",
+        "consolidated": "統合済み",
+        "superseded": "置き換え"
+      },
+      "types": {
+        "project": "プロジェクト",
+        "user": "ユーザー",
+        "feedback": "フィードバック",
+        "reference": "参考",
+        "system": "システム"
+      },
+      "stats": {
+        "entries": "{n} 件",
+        "archived": "アーカイブ {n} 件",
+        "avgUsage": "平均使用 {n} 回"
+      },
+      "entry": {
+        "usage": "使用 {n} 回",
+        "created": "作成 {date}",
+        "lastUsed": "最終使用 {date}",
+        "origin": "作成セッション：{sid}"
+      },
+      "empty": "エントリはありません",
+      "noMatches": "一致するエントリはありません",
+      "loadMore": "さらに読み込む",
+      "addEntry": "エントリを追加",
+      "addPlaceholder": "記憶する内容を入力…",
+      "entryType": "エントリ種別",
+      "edit": "編集",
+      "archive": "アーカイブ",
+      "restore": "復元",
+      "save": "保存",
+      "cancel": "キャンセル",
+      "settings": "記憶設定"
+    },
+    "memorySettings": {
+      "hint": "記憶エントリは SQLite に保存されます。この上限と老化期間はすぐに反映されます。",
+      "memoryLimit": "記憶の上限（文字数）",
+      "userLimit": "ユーザープロファイルの上限（文字数）",
+      "factsLimit": "システム事実の上限（文字数）",
+      "maxUnusedDays": "未使用の老化日数",
+      "maxUnusedDaysHint": "この日数を超えて未使用のエントリは整理時にアーカイブされます（削除されません）。",
+      "save": "記憶設定を保存",
+      "consolidate": "今すぐ整理",
+      "consolidationDone": "整理完了：{n} 件をアーカイブ、残り {m} 件",
+      "consolidationSkipped": "件数が少ないため老化のみ実行（{n} 件をアーカイブ）",
+      "consolidationFailed": "整理に失敗しました",
+      "consolidationTimeout": "整理がタイムアウトしました。後でもう一度お試しください",
+      "sessionRequired": "記憶を整理する前にセッションを開いてください",
+      "semanticRecall": "意味検索",
+      "semanticRecallHint": "オンにするとシステムプロンプトは記憶インデックスのみになり、ターンごとに関連エントリを検索します。embedding と reranker モデルが必要です。",
+      "semanticTopK": "検索件数",
+      "semanticBudget": "検索の文字予算"
+    }
+  },
+  "ko": {
+    "memoryPanel": {
+      "tabs": {
+        "memory": "기억",
+        "user": "사용자 프로필",
+        "facts": "시스템 사실"
+      },
+      "searchPlaceholder": "항목 검색…",
+      "sorts": {
+        "created": "생성순",
+        "usage": "사용 횟수순",
+        "lastUsed": "최근 사용순"
+      },
+      "includeArchived": "보관 포함",
+      "archiveReason": "보관 사유",
+      "reasons": {
+        "manual": "수동",
+        "evicted": "노화 제거",
+        "contradicted": "모순",
+        "consolidated": "통합됨",
+        "superseded": "대체됨"
+      },
+      "types": {
+        "project": "프로젝트",
+        "user": "사용자",
+        "feedback": "피드백",
+        "reference": "참고",
+        "system": "시스템"
+      },
+      "stats": {
+        "entries": "{n}개",
+        "archived": "보관 {n}개",
+        "avgUsage": "평균 사용 {n}회"
+      },
+      "entry": {
+        "usage": "사용 {n}회",
+        "created": "생성 {date}",
+        "lastUsed": "최근 사용 {date}",
+        "origin": "생성 세션: {sid}"
+      },
+      "empty": "항목이 없습니다",
+      "noMatches": "일치하는 항목이 없습니다",
+      "loadMore": "더 불러오기",
+      "addEntry": "항목 추가",
+      "addPlaceholder": "기억할 내용을 입력하세요…",
+      "entryType": "항목 유형",
+      "edit": "편집",
+      "archive": "보관",
+      "restore": "복원",
+      "save": "저장",
+      "cancel": "취소",
+      "settings": "기억 설정"
+    },
+    "memorySettings": {
+      "hint": "기억 항목은 SQLite에 저장됩니다. 여기의 상한과 노화 기간은 즉시 적용됩니다.",
+      "memoryLimit": "기억 용량 상한(문자)",
+      "userLimit": "사용자 프로필 상한(문자)",
+      "factsLimit": "시스템 사실 상한(문자)",
+      "maxUnusedDays": "미사용 노화 일수",
+      "maxUnusedDaysHint": "이 일수보다 오래 사용되지 않은 항목은 정리 시 보관됩니다(삭제되지 않음).",
+      "save": "기억 설정 저장",
+      "consolidate": "지금 정리",
+      "consolidationDone": "정리 완료: {n}개 보관, {m}개 남음",
+      "consolidationSkipped": "항목이 적어 노화만 실행({n}개 보관)",
+      "consolidationFailed": "정리에 실패했습니다",
+      "consolidationTimeout": "정리 시간이 초과되었습니다. 나중에 다시 시도하세요",
+      "sessionRequired": "기억을 정리하기 전에 세션을 여세요",
+      "semanticRecall": "의미 검색",
+      "semanticRecallHint": "켜면 시스템 프롬프트에는 기억 색인만 들어가고 매 턴 관련 항목을 검색합니다. embedding과 reranker 모델이 필요합니다.",
+      "semanticTopK": "검색 개수",
+      "semanticBudget": "검색 문자 예산"
+    }
+  }
+}

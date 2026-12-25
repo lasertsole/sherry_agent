@@ -1,0 +1,62 @@
+{
+  "zh": {
+    "sessionReport": {
+      "title": "本次运行报告",
+      "loading": "读取中…",
+      "empty": "暂无运行数据",
+      "tokens": "Token 用量",
+      "grandTotal": "总计 {n} tokens",
+      "main": "主 Agent：输入 {i} / 输出 {o}",
+      "context": "上下文命中率",
+      "hitRate": "{pct}% 命中（有效 {e} / 浪费 {w}）",
+      "codeIntel": "代码检索",
+      "ratio": "精确/粗暴检索比 {r}",
+      "refresh": "重新生成"
+    }
+  },
+  "en": {
+    "sessionReport": {
+      "title": "Session run report",
+      "loading": "Loading…",
+      "empty": "No run data yet",
+      "tokens": "Tokens",
+      "grandTotal": "Total {n} tokens",
+      "main": "Main agent: in {i} / out {o}",
+      "context": "Context hit rate",
+      "hitRate": "{pct}% hit (effective {e} / wasted {w})",
+      "codeIntel": "Code intel",
+      "ratio": "Precise/greedy ratio {r}",
+      "refresh": "Regenerate"
+    }
+  },
+  "ja": {
+    "sessionReport": {
+      "title": "セッション実行レポート",
+      "loading": "読み込み中…",
+      "empty": "実行データがありません",
+      "tokens": "トークン使用量",
+      "grandTotal": "合計 {n} トークン",
+      "main": "メインエージェント: 入力 {i} / 出力 {o}",
+      "context": "コンテキスト命中率",
+      "hitRate": "{pct}% 命中（有効 {e} / 無駄 {w}）",
+      "codeIntel": "コード検索",
+      "ratio": "精密/粗い検索比 {r}",
+      "refresh": "再生成"
+    }
+  },
+  "ko": {
+    "sessionReport": {
+      "title": "세션 실행 보고서",
+      "loading": "불러오는 중…",
+      "empty": "실행 데이터가 없습니다",
+      "tokens": "토큰 사용량",
+      "grandTotal": "총 {n} 토큰",
+      "main": "메인 에이전트: 입력 {i} / 출력 {o}",
+      "context": "컨텍스트 적중률",
+      "hitRate": "{pct}% 적중 (유효 {e} / 낭비 {w})",
+      "codeIntel": "코드 검색",
+      "ratio": "정밀/단순 검색 비율 {r}",
+      "refresh": "다시 생성"
+    }
+  }
+}

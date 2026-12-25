@@ -43,12 +43,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/AccessModePicker.json';
 import ToolbarPopover from './ToolbarPopover.vue';
 import type { AccessMode } from '~/composables/bridge/session';
 
 const props = defineProps<{ sessionId: string }>();
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const store = useAccessModeStore();
 
@@ -105,44 +106,3 @@ const handleSelect = async (option: AccessMode) => {
   background-color: rgba(107, 114, 128, 0.12);
 }
 </style>
-
-<i18n lang="json">
-{
-  "zh": {
-    "accessMode": {
-      "label": "访问模式",
-      "plan": "计划模式",
-      "confirm_all": "变更前确认",
-      "auto_edit": "自动编辑",
-      "full_access": "完全访问"
-    }
-  },
-  "en": {
-    "accessMode": {
-      "label": "Access mode",
-      "plan": "Plan mode",
-      "confirm_all": "Confirm changes",
-      "auto_edit": "Auto edit",
-      "full_access": "Full access"
-    }
-  },
-  "ja": {
-    "accessMode": {
-      "label": "アクセスモード",
-      "plan": "プランモード",
-      "confirm_all": "変更前に確認",
-      "auto_edit": "自動編集",
-      "full_access": "フルアクセス"
-    }
-  },
-  "ko": {
-    "accessMode": {
-      "label": "접근 모드",
-      "plan": "플랜 모드",
-      "confirm_all": "변경 전 확인",
-      "auto_edit": "자동 편집",
-      "full_access": "전체 접근"
-    }
-  }
-}
-</i18n>

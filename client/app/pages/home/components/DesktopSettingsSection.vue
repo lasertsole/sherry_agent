@@ -40,13 +40,14 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/DesktopSettingsSection.json';
 // `getAppFlag` / `setAppFlag` are Nuxt auto-imports. `isTauri` is NOT: nested
 // `app/composables/bridge/*` modules are outside Nuxt's composables scan, so it
 // keeps an explicit value import (the only allowed exception to the rule).
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { isTauri } from '~/composables/bridge/transport';
 
-const { t } = useI18n();
+const { t } = useI18n({ useScope: 'local', messages });
 
 const CLOSE_ACTION_FLAG = 'closeAction';
 const isDesktop = isTauri();
@@ -68,56 +69,3 @@ async function save(): Promise<void> {
   await setAppFlag(CLOSE_ACTION_FLAG, choice.value);
 }
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "config": {
-      "desktop": {
-        "closeBehavior": "关闭窗口时",
-        "closeBehaviorHint": "点击窗口关闭按钮（×）时的行为；选“最小化到托盘”后可从托盘图标或 Alt+Space 恢复。",
-        "closeAsk": "每次询问",
-        "closeTray": "最小化到托盘",
-        "closeExit": "直接退出",
-        "desktopOnly": "此项仅在桌面版中生效。"
-      }
-    }
-  },
-  "en": {
-    "config": {
-      "desktop": {
-        "closeBehavior": "When closing the window",
-        "closeBehaviorHint": "What the window's close button (×) does. Minimize-to-tray can be restored from the tray icon or Alt+Space.",
-        "closeAsk": "Ask every time",
-        "closeTray": "Minimize to tray",
-        "closeExit": "Quit",
-        "desktopOnly": "This setting only applies to the desktop app."
-      }
-    }
-  },
-  "ja": {
-    "config": {
-      "desktop": {
-        "closeBehavior": "ウィンドウを閉じるとき",
-        "closeBehaviorHint": "ウィンドウの閉じるボタン（×）の動作です。「トレイに最小化」はトレイアイコンまたは Alt+Space で復元できます。",
-        "closeAsk": "毎回確認する",
-        "closeTray": "トレイに最小化",
-        "closeExit": "終了する",
-        "desktopOnly": "この設定はデスクトップ版でのみ有効です。"
-      }
-    }
-  },
-  "ko": {
-    "config": {
-      "desktop": {
-        "closeBehavior": "창을 닫을 때",
-        "closeBehaviorHint": "창 닫기 버튼(×)의 동작입니다. '트레이로 최소화'는 트레이 아이콘이나 Alt+Space로 복원할 수 있습니다.",
-        "closeAsk": "매번 묻기",
-        "closeTray": "트레이로 최소화",
-        "closeExit": "종료",
-        "desktopOnly": "이 설정은 데스크톱 앱에서만 적용됩니다."
-      }
-    }
-  }
-}
-</i18n>

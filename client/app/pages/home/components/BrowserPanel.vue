@@ -296,6 +296,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/BrowserPanel.json';
 import BrowserHistoryDropdown from './BrowserHistoryDropdown.vue';
 import { useRoute } from 'vue-router';
 // Stable module specifiers so tests can vi.mock the channel / the bridge (the
@@ -314,7 +315,7 @@ import {
   useToolboxStore
 } from '~/stores/toolbox';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const props = defineProps<{ payload?: { instance?: string; url?: string } }>();
 
@@ -995,100 +996,3 @@ const quickLink = (url: string): void => {
   go();
 };
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "browser": {
-      "placeholder": "输入网址，回车访问",
-      "go": "前往",
-      "back": "后退",
-      "forward": "前进",
-      "reload": "刷新",
-      "empty": "在上方输入网址开始浏览",
-      "framingHint": "有些站点禁止被内嵌（X-Frame-Options / CSP），这类页面会保持空白。",
-      "freeSizeOn": "自由尺寸：在模拟设备框里预览页面",
-      "width": "宽",
-      "height": "高",
-      "zoom": "缩放",
-      "zoomFit": "适应（{percent}%）",
-      "freeSizeOff": "退出自由尺寸",
-      "resizeHandle": "调整浏览器尺寸",
-      "devtools": "打开调试工具",
-      "devtoolsHint": "在新窗口打开该页面——跨域 iframe 无法内嵌开发者工具，新窗口里可用浏览器自带的调试工具",
-      "devtoolsReturn": "返回页面",
-      "connecting": "正在连接浏览器…",
-      "reconnecting": "连接已断开，正在重连…"
-    }
-  },
-  "en": {
-    "browser": {
-      "placeholder": "Type an address and press Enter",
-      "go": "Go",
-      "back": "Back",
-      "forward": "Forward",
-      "reload": "Reload",
-      "empty": "Type an address above to start browsing",
-      "framingHint": "Some sites refuse to be embedded (X-Frame-Options / CSP); those pages stay blank.",
-      "freeSizeOn": "Free size: preview the page in an emulated device frame",
-      "width": "W",
-      "height": "H",
-      "zoom": "Zoom",
-      "zoomFit": "Fit ({percent}%)",
-      "freeSizeOff": "Leave free size",
-      "resizeHandle": "Resize the browser",
-      "devtools": "Open DevTools",
-      "devtoolsHint": "Open this page in a real window — a cross-origin iframe cannot host devtools, a window can",
-      "devtoolsReturn": "Back to the page",
-      "connecting": "Connecting to the browser…",
-      "reconnecting": "Connection lost — reconnecting…"
-    }
-  },
-  "ja": {
-    "browser": {
-      "placeholder": "URL を入力して Enter",
-      "go": "移動",
-      "back": "戻る",
-      "forward": "進む",
-      "reload": "再読み込み",
-      "empty": "上のアドレスバーに URL を入力してください",
-      "framingHint": "一部のサイトは埋め込みを拒否します（X-Frame-Options / CSP）。その場合は空白のままです。",
-      "freeSizeOn": "フリーサイズ：仮想デバイス枠でページをプレビュー",
-      "width": "幅",
-      "height": "高さ",
-      "zoom": "ズーム",
-      "zoomFit": "フィット（{percent}%）",
-      "freeSizeOff": "フリーサイズを終了",
-      "resizeHandle": "ブラウザのサイズを変更",
-      "devtools": "開発者ツールを開く",
-      "devtoolsHint": "このページを新しいウィンドウで開きます — クロスオリジン iframe は開発者ツールを内蔵できないためです",
-      "devtoolsReturn": "ページに戻る",
-      "connecting": "ブラウザに接続中…",
-      "reconnecting": "接続が切れました。再接続中…"
-    }
-  },
-  "ko": {
-    "browser": {
-      "placeholder": "주소를 입력하고 Enter",
-      "go": "이동",
-      "back": "뒤로",
-      "forward": "앞으로",
-      "reload": "새로 고침",
-      "empty": "위 주소창에 주소를 입력하세요",
-      "framingHint": "일부 사이트는 임베드를 거부합니다(X-Frame-Options / CSP). 그런 페이지는 빈 화면으로 남습니다.",
-      "freeSizeOn": "자유 크기: 가상 기기 프레임에서 페이지 미리보기",
-      "width": "너비",
-      "height": "높이",
-      "zoom": "줌",
-      "zoomFit": "맞춤({percent}%)",
-      "freeSizeOff": "자유 크기 종료",
-      "resizeHandle": "브라우저 크기 조절",
-      "devtools": "개발자 도구 열기",
-      "devtoolsHint": "이 페이지를 새 창에서 엽니다 — 교차 출처 iframe은 개발자 도구를 내장할 수 없습니다",
-      "devtoolsReturn": "페이지로 돌아가기",
-      "connecting": "브라우저에 연결하는 중…",
-      "reconnecting": "연결이 끊겼습니다. 다시 연결하는 중…"
-    }
-  }
-}
-</i18n>

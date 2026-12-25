@@ -25,9 +25,10 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/TenantSwitcher.json';
 
 const auth = useAuthStore();
-const { t } = useI18n();
+const { t } = useI18n({ useScope: 'local', messages });
 const switching = ref(false);
 
 onMounted(() => {
@@ -50,28 +51,3 @@ async function onSelect(value: unknown): Promise<void> {
   }
 }
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "tenant": {
-      "switch": "切换 Cell"
-    }
-  },
-  "en": {
-    "tenant": {
-      "switch": "Switch cell"
-    }
-  },
-  "ja": {
-    "tenant": {
-      "switch": "セルを切り替え"
-    }
-  },
-  "ko": {
-    "tenant": {
-      "switch": "셀 전환"
-    }
-  }
-}
-</i18n>

@@ -103,6 +103,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/TerminalPanel.json';
 import { useRoute } from 'vue-router';
 // Stores are never auto-imported (unimport only walks app/composables).
 import { useToolboxStore } from '~/stores/toolbox';
@@ -114,7 +115,7 @@ import { fetchTerminalInfo, runTerminalCommand } from '~/composables/bridge/tool
 /* eslint-enable @typescript-eslint/no-restricted-imports */
 import { logUtil } from '~/utils/log';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const props = defineProps<{ payload?: { instance?: string } }>();
 
@@ -193,60 +194,3 @@ onMounted(() => {
   void scrollToEnd();
 });
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "terminal": {
-      "placeholder": "输入命令，回车执行",
-      "run": "执行",
-      "clear": "清空",
-      "refreshCwd": "重新读取工作目录",
-      "noCwd": "读取工作目录…",
-      "empty": "输入命令后回车执行（仅你本人输入，agent 不会用到这个终端）",
-      "exitCode": "退出码 {code}",
-      "truncated": "输出已截断",
-      "running": "执行中…"
-    }
-  },
-  "en": {
-    "terminal": {
-      "placeholder": "Type a command and press Enter",
-      "run": "Run",
-      "clear": "Clear",
-      "refreshCwd": "Re-read the working directory",
-      "noCwd": "reading the working directory…",
-      "empty": "Type a command and press Enter (only you type here — the agent never uses this terminal)",
-      "exitCode": "exit {code}",
-      "truncated": "output truncated",
-      "running": "running…"
-    }
-  },
-  "ja": {
-    "terminal": {
-      "placeholder": "コマンドを入力して Enter",
-      "run": "実行",
-      "clear": "クリア",
-      "refreshCwd": "作業ディレクトリを再取得",
-      "noCwd": "作業ディレクトリを取得中…",
-      "empty": "コマンドを入力して Enter（入力するのはあなただけ。エージェントはこのターミナルを使いません）",
-      "exitCode": "終了コード {code}",
-      "truncated": "出力は切り詰められました",
-      "running": "実行中…"
-    }
-  },
-  "ko": {
-    "terminal": {
-      "placeholder": "명령을 입력하고 Enter",
-      "run": "실행",
-      "clear": "지우기",
-      "refreshCwd": "작업 디렉터리 다시 읽기",
-      "noCwd": "작업 디렉터리 읽는 중…",
-      "empty": "명령을 입력하고 Enter(입력은 사용자만 합니다. 에이전트는 이 터미널을 쓰지 않습니다)",
-      "exitCode": "종료 코드 {code}",
-      "truncated": "출력이 잘렸습니다",
-      "running": "실행 중…"
-    }
-  }
-}
-</i18n>

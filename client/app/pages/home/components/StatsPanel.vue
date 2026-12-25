@@ -1,60 +1,3 @@
-<i18n lang="json">
-{
-  "en": {
-    "stats": {
-      "loading": "Loading…",
-      "empty": "No token usage data",
-      "loadError": "Failed to load",
-      "refresh": "Refresh",
-      "rangeDay": "Today",
-      "rangeWeek": "Last 7 Days",
-      "rangeMonth": "Last 30 Days",
-      "modeValue": "Absolute",
-      "modePercent": "Share"
-    }
-  },
-  "ja": {
-    "stats": {
-      "loading": "読み込み中…",
-      "empty": "トークン使用量データがありません",
-      "loadError": "読み込みに失敗しました",
-      "refresh": "更新",
-      "rangeDay": "今日",
-      "rangeWeek": "近7日",
-      "rangeMonth": "近30日",
-      "modeValue": "絶対値",
-      "modePercent": "比率"
-    }
-  },
-  "ko": {
-    "stats": {
-      "loading": "불러오는 중…",
-      "empty": "토큰 사용량 데이터가 없습니다",
-      "loadError": "불러오기 실패",
-      "refresh": "새로고침",
-      "rangeDay": "오늘",
-      "rangeWeek": "최근 7일",
-      "rangeMonth": "최근 30일",
-      "modeValue": "절대값",
-      "modePercent": "비율"
-    }
-  },
-  "zh": {
-    "stats": {
-      "loading": "加载中…",
-      "empty": "暂无 Token 用量数据",
-      "loadError": "加载失败",
-      "refresh": "刷新",
-      "rangeDay": "今日",
-      "rangeWeek": "近七天",
-      "rangeMonth": "近三十天",
-      "modeValue": "绝对值",
-      "modePercent": "占比"
-    }
-  }
-}
-</i18n>
-
 <template>
   <!-- Right-sidebar tab body: mounted with the tab, which drives the load. -->
   <div class="flex flex-col gap-3 h-full min-h-0 pt-4 pb-4">
@@ -133,6 +76,7 @@
 <script lang="ts" setup>
 import { ref, computed, watch, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/StatsPanel.json';
 import type { G2Spec } from '@antv/g2';
 import { loadPanel } from '~/common/panel-loader';
 const attempt = ref(0);
@@ -147,7 +91,7 @@ const GChart = computed(() => {
 });
 import { logUtil } from '~/utils/log';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 /** Per-day per-model token usage from the backend (snake_case kept as-is) */
 interface BackendModelUsage {

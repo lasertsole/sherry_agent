@@ -61,14 +61,18 @@
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/CloseToTrayDialog.json';
+// `getAppFlag` / `setAppFlag` are Nuxt auto-imports. `isTauri` is NOT: nested
+// `app/composables/bridge/*` modules are outside Nuxt's composables scan, so it
+// keeps an explicit value import (the only allowed exception to the rule).
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { isTauri } from '~/composables/bridge/transport';
-import { getAppFlag, setAppFlag } from '~/composables/use-app-flags';
 import { logUtil } from '~/utils/log';
 
 /** Remembered close behaviour ('ask' or unset = prompt every time). */
 const CLOSE_ACTION_FLAG = 'closeAction';
 
-const { t } = useI18n();
+const { t } = useI18n({ useScope: 'local', messages });
 const visible = ref(false);
 const remember = ref(false);
 let unlisten: (() => void) | null = null;
@@ -85,7 +89,10 @@ async function quitApp(): Promise<void> {
   await invoke('quit_app');
 }
 
-/** Apply one choice, persisting it when "don't ask again" is ticked. */
+/**
+ * Apply one choice, persisting it when "don't ask again" is ticked.
+ * @param choice
+ */
 async function choose(choice: 'tray' | 'exit'): Promise<void> {
   visible.value = false;
   try {
@@ -137,44 +144,3 @@ onBeforeUnmount(() => {
   unlisten = null;
 });
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "closeTray": {
-      "title": "关闭应用",
-      "message": "关闭窗口后应用会继续在后台运行，可以从托盘图标或快捷键恢复。要最小化到托盘，还是直接退出？",
-      "remember": "不再询问",
-      "minimize": "最小化到托盘",
-      "quit": "直接退出"
-    }
-  },
-  "en": {
-    "closeTray": {
-      "title": "Close the app",
-      "message": "Closing the window keeps the app running in the background; the tray icon or the shortcut brings it back. Minimize to the tray, or quit for real?",
-      "remember": "Don't ask again",
-      "minimize": "Minimize to tray",
-      "quit": "Quit"
-    }
-  },
-  "ja": {
-    "closeTray": {
-      "title": "アプリを閉じる",
-      "message": "ウィンドウを閉じてもアプリはバックグラウンドで動作し続け、トレイアイコンかショートカットで復元できます。トレイに最小化しますか、それとも終了しますか？",
-      "remember": "次回から確認しない",
-      "minimize": "トレイに最小化",
-      "quit": "終了する"
-    }
-  },
-  "ko": {
-    "closeTray": {
-      "title": "앱 닫기",
-      "message": "창을 닫아도 앱은 백그라운드에서 계속 실행되며, 트레이 아이콘이나 단축키로 복원할 수 있습니다. 트레이로 최소화할까요, 아니면 종료할까요?",
-      "remember": "다시 묻지 않기",
-      "minimize": "트레이로 최소화",
-      "quit": "종료"
-    }
-  }
-}
-</i18n>

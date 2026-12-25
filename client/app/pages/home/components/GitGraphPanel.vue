@@ -229,6 +229,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/GitGraphPanel.json';
 import type { GitCommitEntry, GitCommitFile, GitGraphPage, GitRefEntry } from '~/composables/bridge/git';
 // Stable module specifiers so tests can vi.mock the bridge (the unimport
 // injection is compile-time and leaves bare symbols unmockable).
@@ -237,7 +238,7 @@ import { fetchCommitFiles, fetchGitGraph } from '~/composables/bridge/git';
 /* eslint-enable @typescript-eslint/no-restricted-imports */
 import { logUtil } from '~/utils/log';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const props = defineProps<{ sessionId: string }>();
 
@@ -715,100 +716,3 @@ watch(
   }
 );
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "gitGraph": {
-      "title": "Shadow Git Graph",
-      "refresh": "刷新",
-      "dirty": "未提交 {count}",
-      "scrollForMore": "向下滚动加载更多",
-      "loadRetry": "加载失败，点击重试",
-      "empty": "暂无提交",
-      "noCommits": "无提交",
-      "notARepository": "当前工作目录不是 Git 仓库",
-      "gitMissing": "服务器上没有找到 git 可执行文件",
-      "unavailableShort": "不可用",
-      "parents": "父提交",
-      "loadingFiles": "读取文件列表…",
-      "filesFailed": "读取文件列表失败",
-      "noFiles": "该提交没有文件变更",
-      "copied": "已复制{what}",
-      "copyFailed": "复制失败",
-      "copyHash": "复制提交哈希",
-      "copySubject": "复制提交信息",
-      "copyRef": "复制引用名"
-    }
-  },
-  "en": {
-    "gitGraph": {
-      "title": "Shadow Git Graph",
-      "refresh": "Refresh",
-      "dirty": "{count} uncommitted",
-      "scrollForMore": "Scroll for more",
-      "loadRetry": "Loading failed — click to retry",
-      "empty": "No commits yet",
-      "noCommits": "no commits",
-      "notARepository": "The working directory is not a Git repository",
-      "gitMissing": "No git executable on the server",
-      "unavailableShort": "unavailable",
-      "parents": "Parents",
-      "loadingFiles": "Loading the file list…",
-      "filesFailed": "Failed to load the file list",
-      "noFiles": "This commit changes no files",
-      "copied": "Copied {what}",
-      "copyFailed": "Copy failed",
-      "copyHash": "Copy commit hash",
-      "copySubject": "Copy commit message",
-      "copyRef": "Copy ref name"
-    }
-  },
-  "ja": {
-    "gitGraph": {
-      "title": "Shadow Git Graph",
-      "refresh": "更新",
-      "dirty": "未コミット {count}",
-      "scrollForMore": "下にスクロールで追加読み込み",
-      "loadRetry": "読み込みに失敗 — クリックで再試行",
-      "empty": "コミットがまだありません",
-      "noCommits": "コミットなし",
-      "notARepository": "作業ディレクトリは Git リポジトリではありません",
-      "gitMissing": "サーバーに git 実行ファイルが見つかりません",
-      "unavailableShort": "利用不可",
-      "parents": "親コミット",
-      "loadingFiles": "ファイル一覧を読み込み中…",
-      "filesFailed": "ファイル一覧の読み込みに失敗しました",
-      "noFiles": "このコミットにファイル変更はありません",
-      "copied": "{what}をコピーしました",
-      "copyFailed": "コピーに失敗しました",
-      "copyHash": "コミット ハッシュをコピー",
-      "copySubject": "コミット メッセージをコピー",
-      "copyRef": "参照名をコピー"
-    }
-  },
-  "ko": {
-    "gitGraph": {
-      "title": "Shadow Git Graph",
-      "refresh": "새로고침",
-      "dirty": "미커밋 {count}",
-      "scrollForMore": "아래로 스크롤하면 더 불러옵니다",
-      "loadRetry": "불러오기 실패 — 클릭하여 재시도",
-      "empty": "아직 커밋이 없습니다",
-      "noCommits": "커밋 없음",
-      "notARepository": "작업 디렉터리가 Git 저장소가 아닙니다",
-      "gitMissing": "서버에 git 실행 파일이 없습니다",
-      "unavailableShort": "사용 불가",
-      "parents": "부모 커밋",
-      "loadingFiles": "파일 목록 불러오는 중…",
-      "filesFailed": "파일 목록을 불러오지 못했습니다",
-      "noFiles": "이 커밋에는 파일 변경이 없습니다",
-      "copied": "{what} 복사됨",
-      "copyFailed": "복사 실패",
-      "copyHash": "커밋 해시 복사",
-      "copySubject": "커밋 메시지 복사",
-      "copyRef": "참조 이름 복사"
-    }
-  }
-}
-</i18n>

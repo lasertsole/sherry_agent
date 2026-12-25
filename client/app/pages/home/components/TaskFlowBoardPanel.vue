@@ -102,9 +102,10 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/TaskFlowBoardPanel.json';
 import type { FlowProgress, FlowStep } from '~/stores/taskflow';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const store = useTaskflowStore();
 const flows = computed<FlowProgress[]>(() => store.flows ?? []);
@@ -190,44 +191,3 @@ const clip = (text: string): string => {
   return value.length > 200 ? `${value.slice(0, 200)}…` : value;
 };
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "taskBoard": {
-      "title": "任务看板",
-      "flows": "{n} 个任务流",
-      "steps": "{done}/{total} 步",
-      "percent": "总进度 {percent}%",
-      "empty": "暂无进行中的任务流。"
-    }
-  },
-  "en": {
-    "taskBoard": {
-      "title": "Task Board",
-      "flows": "{n} flows",
-      "steps": "{done}/{total} steps",
-      "percent": "{percent}% complete",
-      "empty": "No active task flows."
-    }
-  },
-  "ja": {
-    "taskBoard": {
-      "title": "タスクボード",
-      "flows": "{n} フロー",
-      "steps": "{done}/{total} ステップ",
-      "percent": "全体 {percent}%",
-      "empty": "進行中のタスクフローはありません。"
-    }
-  },
-  "ko": {
-    "taskBoard": {
-      "title": "작업 보드",
-      "flows": "{n}개 흐름",
-      "steps": "{done}/{total} 단계",
-      "percent": "전체 {percent}%",
-      "empty": "진행 중인 작업 흐름이 없습니다."
-    }
-  }
-}
-</i18n>

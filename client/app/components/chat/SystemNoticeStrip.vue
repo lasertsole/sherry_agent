@@ -61,6 +61,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/SystemNoticeStrip.json';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { off, on } from '@/composables/mitt';
 // `useSystemNotices` is a Nuxt auto-import (bare-Vitest mounts get the stub in
@@ -71,7 +72,7 @@ const FOLD_THRESHOLD = 240;
 
 const props = defineProps<{ sessionId: string }>();
 
-const { t } = useI18n();
+const { t } = useI18n({ useScope: 'local', messages });
 const { notices, dismiss } = useSystemNotices();
 
 /** Cards of THIS session only (the mitt bus is process-global). */
@@ -118,36 +119,3 @@ onBeforeUnmount(() => {
   clearSession(props.sessionId);
 });
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "systemNotice": {
-      "dismiss": "关闭这条提示",
-      "expand": "展开全部",
-      "collapse": "收起"
-    }
-  },
-  "en": {
-    "systemNotice": {
-      "dismiss": "Dismiss this notice",
-      "expand": "Show all",
-      "collapse": "Collapse"
-    }
-  },
-  "ja": {
-    "systemNotice": {
-      "dismiss": "この通知を閉じる",
-      "expand": "すべて表示",
-      "collapse": "折りたたむ"
-    }
-  },
-  "ko": {
-    "systemNotice": {
-      "dismiss": "이 알림 닫기",
-      "expand": "모두 보기",
-      "collapse": "접기"
-    }
-  }
-}
-</i18n>

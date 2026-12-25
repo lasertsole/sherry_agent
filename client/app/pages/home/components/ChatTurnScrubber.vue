@@ -55,10 +55,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/ChatTurnScrubber.json';
 // The page size is auto-imported from the composable; only the type is imported.
 import type { ChatTurnMark } from '~/composables/use-chat-virtual-list';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const props = defineProps<{
   /** Marks in render order (oldest → newest), one per loaded user message. */
@@ -122,40 +123,3 @@ watch(
   height: 0;
 }
 </style>
-
-<i18n lang="json">
-{
-  "zh": {
-    "chatScrubber": {
-      "label": "历史消息穿梭器",
-      "jump": "跳到第 {turn} 轮",
-      "pageUp": "更早的消息",
-      "pageDown": "更新的消息"
-    }
-  },
-  "en": {
-    "chatScrubber": {
-      "label": "Turn navigator",
-      "jump": "Jump to turn {turn}",
-      "pageUp": "Older messages",
-      "pageDown": "Newer messages"
-    }
-  },
-  "ja": {
-    "chatScrubber": {
-      "label": "ターンナビゲーター",
-      "jump": "第 {turn} ターンへ移動",
-      "pageUp": "古いメッセージ",
-      "pageDown": "新しいメッセージ"
-    }
-  },
-  "ko": {
-    "chatScrubber": {
-      "label": "턴 내비게이터",
-      "jump": "{turn}번째 턴으로 이동",
-      "pageUp": "이전 메시지",
-      "pageDown": "최근 메시지"
-    }
-  }
-}
-</i18n>

@@ -170,6 +170,7 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/GitDiffPanel.json';
 import type { GitCommitDiff, GitDiffLine } from '~/composables/bridge/git';
 // Stable module specifier so tests can vi.mock the bridge (the unimport
 // injection is compile-time and leaves bare symbols unmockable).
@@ -178,7 +179,7 @@ import { fetchCommitDiff } from '~/composables/bridge/git';
 /* eslint-enable @typescript-eslint/no-restricted-imports */
 import { logUtil } from '~/utils/log';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const store = useGitDiffStore();
 const targets = computed(() => store.targets);
@@ -254,48 +255,3 @@ watch(
   { immediate: true }
 );
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "gitDiff": {
-      "empty": "从 Git Graph 点开某个提交的文件后，修改内容会显示在这里",
-      "refresh": "重新读取",
-      "binary": "二进制文件，无法按行对比",
-      "tooLarge": "文件太大，无法在面板内对比",
-      "truncated": "差异过长，仅显示前 {count} 行",
-      "noChanges": "该文件在此提交中没有内容变化"
-    }
-  },
-  "en": {
-    "gitDiff": {
-      "empty": "Click a file inside a commit's file list in the Git Graph to see its diff here",
-      "refresh": "Reload",
-      "binary": "Binary file — no line-by-line comparison",
-      "tooLarge": "The file is too large to diff in this panel",
-      "truncated": "The diff is long: only the first {count} rows are shown",
-      "noChanges": "This commit does not change the file's contents"
-    }
-  },
-  "ja": {
-    "gitDiff": {
-      "empty": "Git Graph でコミットのファイルをクリックすると、差分がここに表示されます",
-      "refresh": "再読み込み",
-      "binary": "バイナリ ファイルのため行単位の比較はできません",
-      "tooLarge": "ファイルが大きすぎるためパネル内で比較できません",
-      "truncated": "差分が長いため、先頭 {count} 行のみ表示します",
-      "noChanges": "このコミットでファイル内容の変更はありません"
-    }
-  },
-  "ko": {
-    "gitDiff": {
-      "empty": "Git Graph에서 커밋의 파일을 클릭하면 변경 내용이 여기에 표시됩니다",
-      "refresh": "다시 읽기",
-      "binary": "바이너리 파일이라 줄 단위 비교를 할 수 없습니다",
-      "tooLarge": "파일이 너무 커서 패널에서 비교할 수 없습니다",
-      "truncated": "변경이 길어 처음 {count}줄만 표시합니다",
-      "noChanges": "이 커밋은 파일 내용을 변경하지 않습니다"
-    }
-  }
-}
-</i18n>

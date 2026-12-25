@@ -56,6 +56,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/BrowserHistoryDropdown.json';
 import type { BrowserVisit } from '~/composables/db';
 
 const props = defineProps<{
@@ -71,7 +72,7 @@ const emit = defineEmits<{
   (e: 'select', url: string): void;
 }>();
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const results = ref<BrowserVisit[]>([]);
 /** Favicons that failed to load are hidden for the rest of the session. */
@@ -143,60 +144,3 @@ watch(
   { immediate: true }
 );
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "browser": {
-      "history": {
-        "justNow": "刚刚",
-        "minutesAgo": "{n} 分钟前",
-        "hoursAgo": "{n} 小时前",
-        "daysAgo": "{n} 天前",
-        "currentSession": "当前会话",
-        "empty": "暂无历史记录",
-        "clear": "清空历史记录"
-      }
-    }
-  },
-  "en": {
-    "browser": {
-      "history": {
-        "justNow": "Just now",
-        "minutesAgo": "{n} min ago",
-        "hoursAgo": "{n} h ago",
-        "daysAgo": "{n} d ago",
-        "currentSession": "This session",
-        "empty": "No history yet",
-        "clear": "Clear history"
-      }
-    }
-  },
-  "ja": {
-    "browser": {
-      "history": {
-        "justNow": "たった今",
-        "minutesAgo": "{n} 分前",
-        "hoursAgo": "{n} 時間前",
-        "daysAgo": "{n} 日前",
-        "currentSession": "このセッション",
-        "empty": "履歴はまだありません",
-        "clear": "履歴を消去"
-      }
-    }
-  },
-  "ko": {
-    "browser": {
-      "history": {
-        "justNow": "방금",
-        "minutesAgo": "{n}분 전",
-        "hoursAgo": "{n}시간 전",
-        "daysAgo": "{n}일 전",
-        "currentSession": "현재 세션",
-        "empty": "아직 기록이 없습니다",
-        "clear": "기록 지우기"
-      }
-    }
-  }
-}
-</i18n>

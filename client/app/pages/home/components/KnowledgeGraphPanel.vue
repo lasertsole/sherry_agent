@@ -1,96 +1,3 @@
-<i18n lang="json">
-{
-  "en": {
-    "knowledgeGraph": {
-      "placeholder": "Knowledge Graph feature under development…",
-      "loading": "Loading…",
-      "empty": "No knowledge graph data",
-      "loadError": "Failed to load",
-      "refresh": "Refresh",
-      "upload": "Upload",
-      "uploading": "Uploading…",
-      "uploadAccept": "PDF, Word or text",
-      "uploadSuccess": "Uploaded and graph updated",
-      "uploadError": "Upload failed",
-      "nodeDetailPlaceholder": "Click a node to view its details",
-      "nodeType": "Type",
-      "nodeContent": "Content",
-      "nodeSource": "Source document",
-      "nodeSourceFile": "File",
-      "nodeSourceId": "Source ID",
-      "nodeProperties": "Properties",
-      "nodeNeighbors": "Connected nodes"
-    }
-  },
-  "ja": {
-    "knowledgeGraph": {
-      "placeholder": "ナレッジグラフ機能は開発中です…",
-      "loading": "読み込み中…",
-      "empty": "ナレッジグラフのデータがありません",
-      "loadError": "読み込みに失敗しました",
-      "refresh": "更新",
-      "upload": "アップロード",
-      "uploading": "アップロード中…",
-      "uploadAccept": "PDF・Word・テキスト",
-      "uploadSuccess": "アップロードしてグラフを更新しました",
-      "uploadError": "アップロードに失敗しました",
-      "nodeDetailPlaceholder": "ノードをクリックすると詳細を表示します",
-      "nodeType": "タイプ",
-      "nodeContent": "内容",
-      "nodeSource": "出典ドキュメント",
-      "nodeSourceFile": "ファイル",
-      "nodeSourceId": "ソースID",
-      "nodeProperties": "プロパティ",
-      "nodeNeighbors": "接続ノード"
-    }
-  },
-  "ko": {
-    "knowledgeGraph": {
-      "placeholder": "지식 그래프 기능 개발 중…",
-      "loading": "불러오는 중…",
-      "empty": "지식 그래프 데이터가 없습니다",
-      "loadError": "불러오기 실패",
-      "refresh": "새로고침",
-      "upload": "업로드",
-      "uploading": "업로드 중…",
-      "uploadAccept": "PDF·Word·텍스트",
-      "uploadSuccess": "업로드 후 그래프가 갱신되었습니다",
-      "uploadError": "업로드에 실패했습니다",
-      "nodeDetailPlaceholder": "노드를 클릭하면 세부 정보를 표시합니다",
-      "nodeType": "유형",
-      "nodeContent": "내용",
-      "nodeSource": "출처 문서",
-      "nodeSourceFile": "파일",
-      "nodeSourceId": "소스 ID",
-      "nodeProperties": "속성",
-      "nodeNeighbors": "연결된 노드"
-    }
-  },
-  "zh": {
-    "knowledgeGraph": {
-      "placeholder": "知识图谱功能开发中…",
-      "loading": "加载中…",
-      "empty": "暂无知识图谱数据",
-      "loadError": "加载失败",
-      "refresh": "刷新",
-      "upload": "上传",
-      "uploading": "上传中…",
-      "uploadAccept": "PDF、Word 或文本文件",
-      "uploadSuccess": "上传完成，图谱已更新",
-      "uploadError": "上传失败",
-      "nodeDetailPlaceholder": "点击节点查看详情",
-      "nodeType": "类型",
-      "nodeContent": "节点内容",
-      "nodeSource": "来源文档",
-      "nodeSourceFile": "文件",
-      "nodeSourceId": "来源ID",
-      "nodeProperties": "属性",
-      "nodeNeighbors": "关联节点"
-    }
-  }
-}
-</i18n>
-
 <template>
   <!-- Right-sidebar tab body: the sidebar owns the tab label and the close button,
        so only the graph's own actions live in this bar. -->
@@ -296,11 +203,12 @@ useErrorCaptured();
 
 import { ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/KnowledgeGraphPanel.json';
 import { Graph, NodeEvent } from '@antv/g6';
 import type { GraphData, IElementEvent, NodeData, EdgeData } from '@antv/g6';
 import { logUtil } from '~/utils/log';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 /** Backend knowledge graph node */
 interface BackendNode {

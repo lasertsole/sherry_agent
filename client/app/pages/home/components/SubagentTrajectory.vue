@@ -90,6 +90,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/SubagentTrajectory.json';
 import type { TrajectoryEvent } from '~/composables/bridge/session';
 import { formatToolDuration } from '~/common/utils';
 
@@ -98,7 +99,7 @@ const props = defineProps<{
   sessionId: string | null;
 }>();
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 /** The live stream: ready snapshot + one frame per persisted event. */
 const sessionRef = computed(() => props.sessionId ?? null);
@@ -162,48 +163,3 @@ const rowPreview = (event: TrajectoryEvent): string => {
   return previewOf(event);
 };
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "subagentActivity": {
-      "noSession": "该子代理尚未建立子会话。",
-      "liveEmpty": "暂无实况事件，等待第一个事件…",
-      "offline": "实况连接已断开，正在自动重连…",
-      "turn": "回合 {id}",
-      "turnTotal": "耗时 {duration}",
-      "running": "运行中"
-    }
-  },
-  "en": {
-    "subagentActivity": {
-      "noSession": "This sub-agent has no child session yet.",
-      "liveEmpty": "No activity yet — waiting for the first event…",
-      "offline": "Live connection lost — reconnecting automatically…",
-      "turn": "Turn {id}",
-      "turnTotal": "took {duration}",
-      "running": "running"
-    }
-  },
-  "ja": {
-    "subagentActivity": {
-      "noSession": "このサブエージェントにはまだ子セッションがありません。",
-      "liveEmpty": "まだ実況イベントはありません（最初のイベントを待っています）…",
-      "offline": "実況の接続が切れました。自動で再接続しています…",
-      "turn": "ターン {id}",
-      "turnTotal": "所要 {duration}",
-      "running": "実行中"
-    }
-  },
-  "ko": {
-    "subagentActivity": {
-      "noSession": "이 서브에이전트에는 아직 자식 세션이 없습니다.",
-      "liveEmpty": "아직 실시간 이벤트가 없습니다 — 첫 이벤트를 기다리는 중…",
-      "offline": "실시간 연결이 끊겼습니다 — 자동으로 다시 연결하는 중…",
-      "turn": "턴 {id}",
-      "turnTotal": "소요 {duration}",
-      "running": "실행 중"
-    }
-  }
-}
-</i18n>

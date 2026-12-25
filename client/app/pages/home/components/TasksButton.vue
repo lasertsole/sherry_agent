@@ -155,6 +155,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/TasksButton.json';
 import ToolbarPopover from './ToolbarPopover.vue';
 import BackgroundCommandsSection from './BackgroundCommandsSection.vue';
 import type { BackgroundTaskItem, KillRefusal } from '~/composables/use-background-tasks';
@@ -199,7 +200,7 @@ const emit = defineEmits<{
   focus: [payload: { kind: 'run' | 'command'; id: string | number }];
 }>();
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const store = useSubagentStore();
 const commandsStore = useRunningCommandsStore();
@@ -383,68 +384,3 @@ const openCommand = (messageId: number) => {
   background-color: rgba(107, 114, 128, 0.12);
 }
 </style>
-
-<i18n lang="json">
-{
-  "zh": {
-    "tasksButton": {
-      "label": "运行中的后台任务",
-      "idle": "当前没有运行中的任务",
-      "subagents": "正在运行的 Subagent（{count}）",
-      "commands": "正在运行的命令（{count}）",
-      "none": "暂无",
-      "ended": "已结束（{count}）",
-      "agoSeconds": "{n} 秒前",
-      "agoMinutes": "{n} 分钟前",
-      "agoHours": "{n} 小时前",
-      "agoDays": "{n} 天前",
-      "activity": "活动总览"
-    }
-  },
-  "en": {
-    "tasksButton": {
-      "label": "Running background tasks",
-      "idle": "Nothing running right now",
-      "subagents": "Running sub-agents ({count})",
-      "commands": "Running commands ({count})",
-      "none": "None",
-      "ended": "Ended ({count})",
-      "agoSeconds": "{n}s ago",
-      "agoMinutes": "{n}m ago",
-      "agoHours": "{n}h ago",
-      "agoDays": "{n}d ago",
-      "activity": "Session activity"
-    }
-  },
-  "ja": {
-    "tasksButton": {
-      "label": "実行中のバックグラウンドタスク",
-      "idle": "現在実行中のタスクはありません",
-      "subagents": "実行中のサブエージェント（{count}）",
-      "commands": "実行中のコマンド（{count}）",
-      "none": "なし",
-      "ended": "終了済み（{count}）",
-      "agoSeconds": "{n} 秒前",
-      "agoMinutes": "{n} 分前",
-      "agoHours": "{n} 時間前",
-      "agoDays": "{n} 日前",
-      "activity": "セッション実況"
-    }
-  },
-  "ko": {
-    "tasksButton": {
-      "label": "실행 중인 백그라운드 작업",
-      "idle": "현재 실행 중인 작업이 없습니다",
-      "subagents": "실행 중인 서브에이전트({count})",
-      "commands": "실행 중인 명령({count})",
-      "none": "없음",
-      "ended": "종료됨({count})",
-      "agoSeconds": "{n}초 전",
-      "agoMinutes": "{n}분 전",
-      "agoHours": "{n}시간 전",
-      "agoDays": "{n}일 전",
-      "activity": "세션 활동"
-    }
-  }
-}
-</i18n>

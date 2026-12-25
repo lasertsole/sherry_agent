@@ -1,0 +1,22 @@
+{
+  "zh": {
+    "tenant": {
+      "switch": "切换 Cell"
+    }
+  },
+  "en": {
+    "tenant": {
+      "switch": "Switch cell"
+    }
+  },
+  "ja": {
+    "tenant": {
+      "switch": "セルを切り替え"
+    }
+  },
+  "ko": {
+    "tenant": {
+      "switch": "셀 전환"
+    }
+  }
+}

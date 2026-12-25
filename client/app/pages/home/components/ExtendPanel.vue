@@ -1,104 +1,3 @@
-<i18n lang="json">
-{
-  "en": {
-    "extend": {
-      "empty": "Nothing here yet",
-      "channelHint": "Channel data source API is under planning",
-      "enabled": "Enabled",
-      "disabled": "Disabled",
-      "mcpHint": "No MCP servers configured",
-      "tabs": {
-        "channel": "Channels",
-        "mcp": "MCP"
-      },
-      "mcp": {
-        "openFolder": "Open folder",
-        "refresh": "Refresh",
-        "restart": "Restart backend",
-        "restarted": "Backend restarted; new servers are live.",
-        "sourceUser": "user",
-        "sourceBundled": "bundled",
-        "parseError": "Parse error",
-        "dropHint": "Drop MCP configs into {dir} — they load on the next backend start.",
-        "shapeHint": "Two shapes: mcp_servers/name.json (flat), or mcp_servers/name/config.json ($here/ points at the folder)."
-      }
-    }
-  },
-  "ja": {
-    "extend": {
-      "empty": "まだコンテンツがありません",
-      "channelHint": "チャンネルのデータソース API は計画中です",
-      "enabled": "有効",
-      "disabled": "無効",
-      "mcpHint": "MCP サーバーはまだ設定されていません",
-      "tabs": {
-        "channel": "チャンネル",
-        "mcp": "MCP"
-      },
-      "mcp": {
-        "openFolder": "フォルダを開く",
-        "refresh": "更新",
-        "restart": "バックエンドを再起動",
-        "restarted": "バックエンドを再起動しました。新しいサーバーが有効です。",
-        "sourceUser": "ユーザー",
-        "sourceBundled": "内蔵",
-        "parseError": "解析エラー",
-        "dropHint": "{dir} に MCP 設定を置くと、次回のバックエンド起動時に読み込まれます。",
-        "shapeHint": "2 つの形：mcp_servers/名前.json（フラット）、または mcp_servers/名前/config.json（$here/ はそのフォルダを指します）。"
-      }
-    }
-  },
-  "ko": {
-    "extend": {
-      "empty": "아직 내용이 없습니다",
-      "channelHint": "채널 데이터 소스 API는 계획 중입니다",
-      "enabled": "활성화",
-      "disabled": "비활성화",
-      "mcpHint": "MCP 서버가 아직 설정되지 않았습니다",
-      "tabs": {
-        "channel": "채널",
-        "mcp": "MCP"
-      },
-      "mcp": {
-        "openFolder": "폴더 열기",
-        "refresh": "새로 고침",
-        "restart": "백엔드 재시작",
-        "restarted": "백엔드가 재시작되어 새 서버가 활성화되었습니다.",
-        "sourceUser": "사용자",
-        "sourceBundled": "내장",
-        "parseError": "구문 오류",
-        "dropHint": "{dir} 에 MCP 설정을 넣으면 다음 백엔드 시작 시 로드됩니다.",
-        "shapeHint": "두 형태: mcp_servers/이름.json(플랫) 또는 mcp_servers/이름/config.json($here/는 해당 폴더를 가리킵니다)."
-      }
-    }
-  },
-  "zh": {
-    "extend": {
-      "empty": "暂无内容",
-      "channelHint": "频道数据源接口待规划",
-      "enabled": "启用",
-      "disabled": "禁用",
-      "mcpHint": "MCP 服务器尚无配置",
-      "tabs": {
-        "channel": "频道",
-        "mcp": "MCP"
-      },
-      "mcp": {
-        "openFolder": "打开文件夹",
-        "refresh": "刷新",
-        "restart": "重启后端",
-        "restarted": "后端已重启，新配置已生效。",
-        "sourceUser": "用户",
-        "sourceBundled": "内置",
-        "parseError": "解析失败",
-        "dropHint": "把 MCP 配置放进 {dir}，重启后端后自动加载。",
-        "shapeHint": "两种形态：mcp_servers/名字.json（扁平），或 mcp_servers/名字/config.json（$here/ 指向该文件夹）。"
-      }
-    }
-  }
-}
-</i18n>
-
 <template>
   <!-- Right-sidebar tab body: mounted with the tab, which drives the load
        (the sidebar owns the tab label and the close button). -->
@@ -312,11 +211,12 @@
 <script lang="ts" setup>
 import { ref, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/ExtendPanel.json';
 import type { ChannelInfo } from '@/composables/bridge';
 import ChannelSettingsDialog from './ChannelSettingsDialog.vue';
 import { logUtil } from '~/utils/log';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 // MCP discovery: the loader's merged view + the drop-folder actions.
 // Explicit import (not the auto-import): the panel's tests mount this file

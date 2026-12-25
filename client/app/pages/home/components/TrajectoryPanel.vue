@@ -270,6 +270,7 @@
 import { logUtil } from '~/utils/log';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/TrajectoryPanel.json';
 import { useRoute } from 'vue-router';
 import type { TrajectoryEvent } from '~/composables/bridge/session';
 // The nested bridge module is not in the Nuxt auto-import set.
@@ -277,7 +278,7 @@ import type { TrajectoryEvent } from '~/composables/bridge/session';
 import { fetchTrajectory } from '~/composables/bridge/session';
 import type { TrajectoryTurn } from '~/composables/use-trajectory';
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 const route = useRoute();
 
 const sid = computed(() => String(route.params.sid ?? ''));
@@ -490,116 +491,3 @@ onBeforeUnmount(() => {
   if (copiedTimer) clearTimeout(copiedTimer);
 });
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "trajectoryPanel": {
-      "refresh": "刷新",
-      "search": "搜索",
-      "searchPlaceholder": "搜索工具、参数或事件",
-      "searchNext": "下一个匹配",
-      "searchPrevious": "上一个匹配",
-      "matchCount": "{current}/{total}",
-      "close": "关闭搜索",
-      "expandAll": "全部展开",
-      "collapseAll": "全部折叠",
-      "toolsSection": "工具行默认折叠",
-      "lifecycleSection": "生命周期行默认折叠",
-      "turnFilter": "按回合筛选",
-      "turnFilterAll": "全部回合",
-      "turnEnd": "总时长 {total} · TTFT {ttfb}",
-      "summary": "{events} 个事件 · {tools} 次工具调用 · 工具总时长 {duration}",
-      "empty": "该会话还没有轨迹记录",
-      "noSession": "请先打开一个会话",
-      "error": "读取轨迹失败",
-      "truncated": "仅显示最近 1000 条事件",
-      "args": "参数",
-      "result": "结果",
-      "payload": "事件数据",
-      "copy": "复制"
-    }
-  },
-  "en": {
-    "trajectoryPanel": {
-      "refresh": "Refresh",
-      "search": "Search",
-      "searchPlaceholder": "Search tools, arguments or events",
-      "searchNext": "Next match",
-      "searchPrevious": "Previous match",
-      "matchCount": "{current}/{total}",
-      "close": "Close search",
-      "expandAll": "Expand all",
-      "collapseAll": "Collapse all",
-      "toolsSection": "Collapse tool rows by default",
-      "lifecycleSection": "Collapse lifecycle rows by default",
-      "turnFilter": "Filter by turn",
-      "turnFilterAll": "All turns",
-      "turnEnd": "total {total} · TTFT {ttfb}",
-      "summary": "{events} events · {tools} tool calls · {duration} tool time",
-      "empty": "This session has no trajectory records yet",
-      "noSession": "Open a session first",
-      "error": "Failed to read the trajectory",
-      "truncated": "Showing the most recent 1000 events",
-      "args": "Arguments",
-      "result": "Result",
-      "payload": "Event data",
-      "copy": "Copy"
-    }
-  },
-  "ja": {
-    "trajectoryPanel": {
-      "refresh": "更新",
-      "search": "検索",
-      "searchPlaceholder": "ツール・引数・イベントを検索",
-      "searchNext": "次の一致",
-      "searchPrevious": "前の一致",
-      "matchCount": "{current}/{total}",
-      "close": "検索を閉じる",
-      "expandAll": "すべて展開",
-      "collapseAll": "すべて折りたたむ",
-      "toolsSection": "ツール行を既定で折りたたむ",
-      "lifecycleSection": "ライフサイクル行を既定で折りたたむ",
-      "turnFilter": "ターンで絞り込む",
-      "turnFilterAll": "すべてのターン",
-      "turnEnd": "合計 {total} · TTFT {ttfb}",
-      "summary": "{events} イベント · {tools} 回のツール呼び出し · ツール時間 {duration}",
-      "empty": "このセッションにはまだ軌跡記録がありません",
-      "noSession": "先にセッションを開いてください",
-      "error": "軌跡の読み取りに失敗しました",
-      "truncated": "最新 1000 件のイベントのみ表示",
-      "args": "引数",
-      "result": "結果",
-      "payload": "イベントデータ",
-      "copy": "コピー"
-    }
-  },
-  "ko": {
-    "trajectoryPanel": {
-      "refresh": "새로고침",
-      "search": "검색",
-      "searchPlaceholder": "도구, 인수 또는 이벤트 검색",
-      "searchNext": "다음 일치",
-      "searchPrevious": "이전 일치",
-      "matchCount": "{current}/{total}",
-      "close": "검색 닫기",
-      "expandAll": "모두 펼치기",
-      "collapseAll": "모두 접기",
-      "toolsSection": "도구 행 기본 접기",
-      "lifecycleSection": "라이프사이클 행 기본 접기",
-      "turnFilter": "턴으로 필터",
-      "turnFilterAll": "모든 턴",
-      "turnEnd": "총 {total} · TTFT {ttfb}",
-      "summary": "{events}개 이벤트 · {tools}회 도구 호출 · 도구 시간 {duration}",
-      "empty": "이 세션에는 아직 궤적 기록이 없습니다",
-      "noSession": "먼저 세션을 여세요",
-      "error": "궤적을 읽지 못했습니다",
-      "truncated": "최근 1000개 이벤트만 표시",
-      "args": "인수",
-      "result": "결과",
-      "payload": "이벤트 데이터",
-      "copy": "복사"
-    }
-  }
-}
-</i18n>

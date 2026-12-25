@@ -59,46 +59,14 @@
   </Teleport>
 </template>
 
-<i18n lang="json">
-{
-  "en": {
-    "hint": "Scroll to zoom · Drag to move · ESC or click blank to close",
-    "title": "Image preview",
-    "close": "Close",
-    "previous": "Previous image",
-    "next": "Next image"
-  },
-  "ja": {
-    "hint": "スクロールでズーム ・ ドラッグで移動 ・ ESC または空白クリックで閉じる",
-    "title": "画像プレビュー",
-    "close": "閉じる",
-    "previous": "前の画像",
-    "next": "次の画像"
-  },
-  "ko": {
-    "hint": "스크롤로 확대 · 드래그로 이동 · ESC 또는 빈 곳 클릭으로 닫기",
-    "title": "이미지 미리보기",
-    "close": "닫기",
-    "previous": "이전 이미지",
-    "next": "다음 이미지"
-  },
-  "zh": {
-    "hint": "滚动缩放 · 拖拽移动 · ESC 或点击空白关闭",
-    "title": "图片预览",
-    "close": "关闭",
-    "previous": "上一张",
-    "next": "下一张"
-  }
-}
-</i18n>
-
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/ImagePreviewOverlay.json';
 
 const { isPreviewVisible, previewSrc, galleryItems, currentIndex, closePreview, nextImage, prevImage } =
   useImagePreview();
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 /** DOM references for the overlay and its controls (focus management / Tab trap) */
 const overlayRef = ref<HTMLElement | null>(null);

@@ -1,0 +1,62 @@
+{
+  "zh": {
+    "config": {
+      "modelCaps": {
+        "title": "结构化输出降级",
+        "hint": "绑定 schema 的子代理在 provider 拒绝强制 tool_choice 时会自动降级；重探间隔到达后会自动回退一级。清除条目可让下一次 spawn 立即重试默认策略。",
+        "empty": "暂无降级模型。",
+        "loading": "读取中…",
+        "level": "持久级别 {stored} · 下次使用 {effective}",
+        "clearAll": "全部清除",
+        "clearOne": "清除此条",
+        "loadFailed": "降级记录读取失败。",
+        "clearFailed": "清除失败，请重试。"
+      }
+    }
+  },
+  "en": {
+    "config": {
+      "modelCaps": {
+        "title": "Structured-output degradation",
+        "hint": "Schema-bound subagents fall back when a provider rejects the forced tool_choice; the level decays one rung after the re-probe interval. Clear an entry to retry the default strategy on the next spawn.",
+        "empty": "No degraded models.",
+        "loading": "Loading…",
+        "level": "Stored level {stored} · next spawn uses {effective}",
+        "clearAll": "Clear all",
+        "clearOne": "Clear this entry",
+        "loadFailed": "Could not load the degradation list.",
+        "clearFailed": "Clear failed; try again."
+      }
+    }
+  },
+  "ja": {
+    "config": {
+      "modelCaps": {
+        "title": "構造化出力の降格",
+        "hint": "スキーマ束縛のサブエージェントは、provider が強制 tool_choice を拒否すると自動で降格します。再試行間隔を過ぎると 1 段階戻ります。項目を消去すると次回の spawn で既定の戦略を再試行します。",
+        "empty": "降格されたモデルはありません。",
+        "loading": "読み込み中…",
+        "level": "保存レベル {stored} · 次回使用 {effective}",
+        "clearAll": "すべて消去",
+        "clearOne": "この項目を消去",
+        "loadFailed": "降格一覧を読み込めませんでした。",
+        "clearFailed": "消去に失敗しました。再試行してください。"
+      }
+    }
+  },
+  "ko": {
+    "config": {
+      "modelCaps": {
+        "title": "구조화 출력 강등",
+        "hint": "스키마 바인딩 서브에이전트는 provider가 강제 tool_choice를 거부하면 자동으로 강등됩니다. 재시도 간격이 지나면 한 단계 되돌아갑니다. 항목을 지우면 다음 spawn에서 기본 전략을 다시 시도합니다.",
+        "empty": "강등된 모델이 없습니다.",
+        "loading": "불러오는 중…",
+        "level": "저장 레벨 {stored} · 다음 사용 {effective}",
+        "clearAll": "모두 지우기",
+        "clearOne": "이 항목 지우기",
+        "loadFailed": "강등 목록을 불러오지 못했습니다.",
+        "clearFailed": "지우지 못했습니다. 다시 시도하세요."
+      }
+    }
+  }
+}

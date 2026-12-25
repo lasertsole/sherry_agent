@@ -142,6 +142,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import messages from '@/i18n/locales/components/ContextUsageButton.json';
 import ToolbarPopover from './ToolbarPopover.vue';
 
 const props = defineProps<{
@@ -150,7 +151,7 @@ const props = defineProps<{
   usedTokens: number;
 }>();
 
-const { t } = useI18n({ useScope: 'local' });
+const { t } = useI18n({ useScope: 'local', messages });
 
 const store = useContextUsageStore();
 const rightSidebar = useRightSidebarStore();
@@ -307,76 +308,3 @@ watch(
   }
 );
 </script>
-
-<i18n lang="json">
-{
-  "zh": {
-    "contextUsage": {
-      "label": "上下文占用",
-      "capacity": "上下文容量",
-      "tokenUnit": "万",
-      "tokenUnitScale": "10000",
-      "of": "{used} / {window}",
-      "summary": "上下文 {used} / {window}（{percent}）",
-      "messages": "消息",
-      "skills": "技能索引",
-      "system": "系统提示词",
-      "tools": "工具列表",
-      "compressAt": "压缩阈值 {percent}%",
-      "openBudget": "Token 预算设置",
-      "cacheHit": "平均缓存命中率"
-    }
-  },
-  "en": {
-    "contextUsage": {
-      "label": "Context usage",
-      "capacity": "Context capacity",
-      "tokenUnit": "k",
-      "tokenUnitScale": "1000",
-      "of": "{used} / {window}",
-      "summary": "Context {used} / {window} ({percent})",
-      "messages": "Messages",
-      "skills": "Skill index",
-      "system": "System prompt",
-      "tools": "Tool list",
-      "compressAt": "Compaction threshold {percent}%",
-      "openBudget": "Token budget settings",
-      "cacheHit": "Average cache hit rate"
-    }
-  },
-  "ja": {
-    "contextUsage": {
-      "label": "コンテキスト使用量",
-      "capacity": "コンテキスト容量",
-      "tokenUnit": "万",
-      "tokenUnitScale": "10000",
-      "of": "{used} / {window}",
-      "summary": "コンテキスト {used} / {window}（{percent}）",
-      "messages": "メッセージ",
-      "skills": "スキル索引",
-      "system": "システムプロンプト",
-      "tools": "ツール一覧",
-      "compressAt": "圧縮しきい値 {percent}%",
-      "openBudget": "トークン予算の設定",
-      "cacheHit": "平均キャッシュヒット率"
-    }
-  },
-  "ko": {
-    "contextUsage": {
-      "label": "컨텍스트 사용량",
-      "capacity": "컨텍스트 용량",
-      "tokenUnit": "만",
-      "tokenUnitScale": "10000",
-      "of": "{used} / {window}",
-      "summary": "컨텍스트 {used} / {window}({percent})",
-      "messages": "메시지",
-      "skills": "스킬 색인",
-      "system": "시스템 프롬프트",
-      "tools": "도구 목록",
-      "openBudget": "토큰 예산 설정",
-      "cacheHit": "평균 캐시 적중률",
-      "compressAt": "압축 임계값 {percent}%"
-    }
-  }
-}
-</i18n>

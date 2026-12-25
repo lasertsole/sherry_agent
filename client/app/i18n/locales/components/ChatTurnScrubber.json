@@ -1,0 +1,34 @@
+{
+  "zh": {
+    "chatScrubber": {
+      "label": "历史消息穿梭器",
+      "jump": "跳到第 {turn} 轮",
+      "pageUp": "更早的消息",
+      "pageDown": "更新的消息"
+    }
+  },
+  "en": {
+    "chatScrubber": {
+      "label": "Turn navigator",
+      "jump": "Jump to turn {turn}",
+      "pageUp": "Older messages",
+      "pageDown": "Newer messages"
+    }
+  },
+  "ja": {
+    "chatScrubber": {
+      "label": "ターンナビゲーター",
+      "jump": "第 {turn} ターンへ移動",
+      "pageUp": "古いメッセージ",
+      "pageDown": "新しいメッセージ"
+    }
+  },
+  "ko": {
+    "chatScrubber": {
+      "label": "턴 내비게이터",
+      "jump": "{turn}번째 턴으로 이동",
+      "pageUp": "이전 메시지",
+      "pageDown": "최근 메시지"
+    }
+  }
+}

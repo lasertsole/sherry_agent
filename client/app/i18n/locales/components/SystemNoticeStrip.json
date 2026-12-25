@@ -1,0 +1,30 @@
+{
+  "zh": {
+    "systemNotice": {
+      "dismiss": "关闭这条提示",
+      "expand": "展开全部",
+      "collapse": "收起"
+    }
+  },
+  "en": {
+    "systemNotice": {
+      "dismiss": "Dismiss this notice",
+      "expand": "Show all",
+      "collapse": "Collapse"
+    }
+  },
+  "ja": {
+    "systemNotice": {
+      "dismiss": "この通知を閉じる",
+      "expand": "すべて表示",
+      "collapse": "折りたたむ"
+    }
+  },
+  "ko": {
+    "systemNotice": {
+      "dismiss": "이 알림 닫기",
+      "expand": "모두 보기",
+      "collapse": "접기"
+    }
+  }
+}
