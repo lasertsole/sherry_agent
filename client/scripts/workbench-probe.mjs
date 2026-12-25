@@ -271,7 +271,7 @@ try {
       await test('chat-column').waitFor();
       await delay(800);
       await shot('home-dark');
-      await page.goto(new URL('/icons', url).href);
+      await page.goto(new URL('/Icons', url).href);
       await page.locator('.icon-catalog').waitFor();
       await shot('icons');
     }
