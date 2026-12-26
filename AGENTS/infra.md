@@ -923,9 +923,9 @@ Five-dimension ratchets (all baselines under `scripts/checks/`, all nightly work
 |---|---|---|---|---|
 | assertion | `check_assertion_coverage.py` | AST scan | `assertion_coverage_baseline.json` | `ci.yml` |
 | mutation (experimental, not a gate) | `check_mutation_coverage.py` | `temp/mutation/stats.json` | `mutation_coverage_baseline.json` (uninitialized) | `mutation-coverage.yml` |
-| scenario | `check_scenario_coverage.py` | `temp/scenario-coverage/` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
-| boundary | `check_boundary_coverage.py` | `temp/boundary-coverage/` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
-| combination | `check_combination_coverage.py` | `temp/combination-coverage/` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
+| scenario | `check_scenario_coverage.py` | `temp/scenario-coverage/` | `scenario_coverage_baseline.json` | `coverage-ratchets.yml` |
+| boundary | `check_boundary_coverage.py` | `temp/boundary-coverage/` | `boundary_coverage_baseline.json` | `coverage-ratchets.yml` |
+| combination | `check_combination_coverage.py` | `temp/combination-coverage/` | `combination_coverage_baseline.json` | `coverage-ratchets.yml` |
 
 `ratchet_common.py` is the shared shard loader/merger/comparator. A baseline may only be rewritten by `scripts/checks/<gate>.py --update` in a reviewed commit; normal runs fail on coverage drops, metadata drift, or unregistered cells. The mutation gate is experimental and NOT wired into CI (`mutation-coverage.yml` is a best-effort diagnostic); `check_mutation_coverage.py` rejects an all-zero baseline so zero mutants can never be locked in as a floor, and the assertion gate in `ci.yml` enforces dimension 1.
 

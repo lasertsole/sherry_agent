@@ -158,6 +158,9 @@ jobs:
       - name: Dead config key ratchet (blocking)
         run: uv run --no-sync python scripts/checks/check_dead_config_keys.py
 
+      - name: Structure debt ratchet (giant functions + session state, blocking)
+        run: uv run --no-sync python scripts/checks/check_structure_debt.py
+
       - name: Resolve changed file range
         id: changed
         run: |
@@ -188,6 +191,14 @@ jobs:
         env:
           FILE_SIZE_BASE: ${{ steps.changed.outputs.base }}
         run: bash scripts/hooks/check-file-size.sh
+
+      - name: Check changed blob sizes
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_BEFORE_SHA: ${{ github.event.before }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/checks/check_blob_size.py
 
       - name: Check clean worktree
         if: always() && !cancelled()

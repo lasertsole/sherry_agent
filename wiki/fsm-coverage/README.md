@@ -38,4 +38,4 @@ cd client && pnpm run test:fsm
 uv run --no-sync python scripts/checks/check_fsm_coverage.py
 ```
 
-The dedicated GitHub Actions workflow `.github/workflows/fsm-coverage.yml` runs the same flow on pushes and pull requests to `main` and `dev`.
+The `fsm-ratchet` job in `.github/workflows/coverage-ratchets.yml` runs the same flow on pushes and pull requests to `main` and `dev`.

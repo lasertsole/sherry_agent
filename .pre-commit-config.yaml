@@ -45,9 +45,9 @@ repos:
         types_or: [python, pyi, jupyter]
         stages: [pre-commit]
 
-  # ---- file size guard: NEW files must stay under the line threshold ------
-  # Grandfather rule: an existing file over the threshold only warns; the split
-  # plans drive those down. The script reads `git diff --cached` itself.
+  # ---- file size guard: NEW files stay under threshold, existing may only shrink
+  # Ratchet: an existing file over the threshold is grandfathered at its HEAD
+  # line count; any net increase fails. The script reads `git diff --cached` itself.
   - repo: local
     hooks:
       - id: check-file-size

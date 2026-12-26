@@ -13,6 +13,6 @@ against the expected jobs for the current event and path filters:
 - Rust changes or manual dispatch: `rust-checks`
 
 A failed, cancelled, or unexpected skipped dependency turns `CI required` red.
-Separate workflows (`FSM coverage ratchet`, `Recovery coverage ratchet`,
-`Blob size`) are not yet aggregated through a cross-workflow gate; that
-migration is tracked in the remaining TODO plan.
+The eight dimension coverage ratchets live as independent jobs in
+`coverage-ratchets.yml`, and the changed-blob-size check runs inside `ci.yml`'s
+`hygiene` job; none of them is a required branch-protection status check.

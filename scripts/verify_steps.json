@@ -22,6 +22,7 @@
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_wiki_verify.py . --strict --format markdown"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_wiki_staleness.py . --strict --format markdown"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_dead_config_keys.py"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_structure_debt.py"},
     {"cwd": ".", "cmd": "uv run --no-sync basedpyright agent/ server/ runtime/ config/ pub/"},
     {"cwd": ".", "cmd": "uv run --no-sync python tests/run_tests_split.py"},
     {"cwd": ".", "cmd": "uv run --no-sync pytest tests/ -m \"not llm_e2e\" --cov=agent --cov=server --cov=context_engine --cov=pub --cov=runtime --cov=workspace --cov-report=json:coverage.json --cov-report=xml:coverage.xml"},

@@ -1,0 +1,223 @@
+# Coverage ratchets: the eight dimension gates formerly spread across eight
+# near-identical workflow files now live here as one independent job each.
+# Each gate keeps its own command, shard directory and checked-in baseline in
+# scripts/checks/; none of them auto-updates a baseline in CI.
+#
+# All dimensions run on push, PR and their original nightly/weekly schedules so
+# coverage never drops on a PR just because a ratchet used to be push-only.
+
+name: Coverage ratchets
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  schedule:
+    - cron: "23 2 * * 2" # Tuesdays 02:23 UTC — coverage floor
+    - cron: "37 3 * * 2" # Tuesdays 03:37 UTC — scenario
+    - cron: "43 3 * * 2" # Tuesdays 03:43 UTC — boundary
+    - cron: "47 3 * * 2" # Tuesdays 03:47 UTC — combination
+    - cron: "17 16 * * *" # Daily 16:17 UTC — risk
+    - cron: "27 16 * * *" # Daily 16:27 UTC — perf
+  workflow_dispatch:
+
+concurrency:
+  group: coverage-ratchets-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Line-coverage floor: pyproject.toml fail_under applies when --cov is present.
+  coverage-floor:
+    name: Coverage floor (fail_under)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: ./.github/actions/setup-python-uv
+      - name: Run coverage floor
+        run: >
+          uv run --no-sync pytest tests/ -m "not llm_e2e"
+          --cov=agent --cov=server --cov=context_engine --cov=pub
+          --cov=runtime --cov=workspace
+          --cov-report=json:coverage.json --cov-report=term-missing
+
+  # Boundary/exception-flow ratchet: EC boundary markers plus hypothesis
+  # property tests share one shard directory and one baseline.
+  boundary-gate:
+    name: Boundary coverage ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: ./.github/actions/setup-python-uv
+      - name: Boundary and property tests
+        env:
+          BOUNDARY_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/boundary-coverage
+        run: uv run --no-sync pytest -q -m "boundary or property"
+      - name: Enforce boundary ratchet
+        env:
+          BOUNDARY_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/boundary-coverage
+        run: uv run --no-sync python scripts/checks/check_boundary_coverage.py
+
+  # Combination-coverage ratchet: config pairwise + tenant/data/db-state
+  # matrices report into one shard directory and share one baseline.
+  combination-gate:
+    name: Combination coverage ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: ./.github/actions/setup-python-uv
+      - name: Combination matrix tests
+        env:
+          COMBINATION_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/combination-coverage
+        run: uv run --no-sync pytest -q -m combination
+      - name: Enforce combination ratchet
+        env:
+          COMBINATION_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/combination-coverage
+        run: uv run --no-sync python scripts/checks/check_combination_coverage.py
+
+  # Scenario-coverage ratchet: backend UC/EC markers + frontend scenario matrix.
+  # Packaged-E2E and real-LLM runners are enforced by their own jobs.
+  scenario-gate:
+    name: Scenario coverage ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: ./.github/actions/setup-python-uv
+      - name: Backend UC/EC scenarios
+        env:
+          SCENARIO_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/scenario-coverage
+        run: >
+          uv run --no-sync pytest -q -m scenario
+          tests/agent/middlewares/humanInTheLoop/test_user_flows.py
+          tests/skills/builtin/core/test_edge_cases.py
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: client
+        run: pnpm install --frozen-lockfile
+      - name: Frontend scenarios
+        working-directory: client
+        env:
+          SCENARIO_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/scenario-coverage
+        run: pnpm run test:scenario
+      - name: Enforce scenario ratchet
+        env:
+          SCENARIO_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/scenario-coverage
+        run: uv run --no-sync python scripts/checks/check_scenario_coverage.py
+
+  # Risk-weighted line-coverage ratchet from unit/regression coverage.json.
+  risk-ratchet:
+    name: Risk-weighted line coverage may only increase
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: ./.github/actions/setup-python-uv
+      - name: Produce coverage.json
+        run: >
+          uv run --no-sync pytest -q -m "unit or regression"
+          --cov=agent --cov=server --cov=runtime --cov=context_engine --cov=pub
+          --cov-report=json:coverage.json
+      - name: Run risk gate unit tests
+        run: uv run --no-sync pytest -q tests/checks/test_check_risk_coverage.py
+      - name: Ratchet risk coverage
+        run: >
+          uv run --no-sync python scripts/checks/check_risk_coverage.py
+          --coverage-json coverage.json
+
+  # Perf hot-path coverage ratchet: budgets can only tighten over time.
+  perf-ratchet:
+    name: Perf guards may only tighten
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: ./.github/actions/setup-python-uv
+      - name: Prepare perf coverage shards
+        run: rm -rf temp/perf-coverage && mkdir -p temp/perf-coverage
+      - name: Run perf hot-path guards
+        run: >
+          PERF_COVERAGE_OUTPUT_DIR=temp/perf-coverage
+          uv run --no-sync pytest -q -m perf -s tests/perf/test_perf_hot_paths.py
+      - name: Run perf gate unit tests
+        run: uv run --no-sync pytest -q tests/checks/test_check_perf_coverage.py
+      - name: Ratchet perf coverage
+        run: >
+          PERF_COVERAGE_OUTPUT_DIR=temp/perf-coverage
+          uv run --no-sync python scripts/checks/check_perf_coverage.py
+
+  # Failure-recovery coverage ratchet: the recovery matrix may only grow.
+  recovery-ratchet:
+    name: Recovery matrix coverage may only increase
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: ./.github/actions/setup-python-uv
+      - name: Prepare recovery coverage shards
+        run: rm -rf temp/recovery-coverage && mkdir -p temp/recovery-coverage
+      - name: Run backend recovery matrix
+        run: uv run --no-sync pytest -q -m recovery tests/recovery
+      - name: Run recovery gate unit tests
+        run: uv run --no-sync pytest -q tests/checks/test_check_recovery_coverage.py
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: client
+        run: pnpm install --frozen-lockfile
+      - name: Run frontend recovery matrix
+        working-directory: client
+        run: pnpm run test:recovery
+      - name: Ratchet recovery coverage
+        run: uv run --no-sync python scripts/checks/check_recovery_coverage.py
+
+  # FSM coverage ratchet: semantic state/transition/pair coverage may only grow.
+  # Backend groups run in isolated processes to avoid conftest collisions.
+  fsm-ratchet:
+    name: FSM matrix coverage may only increase
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: ./.github/actions/setup-python-uv
+      - name: Prepare FSM coverage shards
+        run: rm -rf temp/fsm-coverage && mkdir -p temp/fsm-coverage
+      - name: Run backend tool FSM matrix suites
+        run: >
+          uv run --no-sync pytest -q -m fsm
+          tests/agent/tools/taskflow/test_step_status_matrix.py
+          tests/agent/tools/taskflow/test_flow_status_matrix.py
+          tests/agent/tools/todolist/test_state_transition_matrix.py
+          tests/agent/tools/subagent/test_delivery_status_matrix.py
+          tests/agent/tools/subagent/test_settle_wake_matrix.py
+          tests/agent/tools/subagent/test_pending_injection_matrix.py
+          tests/agent/tools/subagent/test_execution_status_matrix.py
+          tests/checks/test_check_fsm_coverage.py
+      - name: Run backend secondary FSM matrix suite
+        run: uv run --no-sync pytest -q -m fsm tests/test_fsm_secondary_matrix.py
+      - name: Run backend server FSM matrix suite
+        run: uv run --no-sync pytest -q -m fsm tests/server/queue/test_user_input_queue_matrix.py
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: client
+        run: pnpm install --frozen-lockfile
+      - name: Run frontend FSM matrix suites
+        working-directory: client
+        run: pnpm run test:fsm
+      - name: Ratchet FSM coverage
+        run: uv run --no-sync python scripts/checks/check_fsm_coverage.py

@@ -6,9 +6,9 @@
 |---|---|---|---|
 | 断言 | `scripts/checks/check_assertion_coverage.py` | `assertion_coverage_baseline.json` | `ci.yml` |
 | 变异（实验性，非门禁） | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json`（未初始化） | `mutation-coverage.yml` |
-| 场景 | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
-| 边界 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
-| 组合 | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
+| 场景 | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `coverage-ratchets.yml` |
+| 边界 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `coverage-ratchets.yml` |
+| 组合 | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `coverage-ratchets.yml` |
 
 ## 棘轮规则
 

@@ -49,6 +49,11 @@ EXEMPTIONS: tuple[dict[str, str], ...] = (
     },
     {
         "cwd": ".",
+        "contains": "python3 scripts/checks/check_blob_size.py",
+        "reason": "CI computes the changed-blob range from event metadata",
+    },
+    {
+        "cwd": ".",
         "contains": "uv export --frozen",
         "reason": "pip-audit needs a runner-temp requirements export",
     },

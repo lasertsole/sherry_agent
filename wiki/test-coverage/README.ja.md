@@ -6,9 +6,9 @@
 |---|---|---|---|
 | アサーション | `scripts/checks/check_assertion_coverage.py` | `assertion_coverage_baseline.json` | `ci.yml` |
 | ミューテーション（実験的・ゲートなし） | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json`（未初期化） | `mutation-coverage.yml` |
-| シナリオ | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
-| 境界値 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
-| 組み合わせ | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
+| シナリオ | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `coverage-ratchets.yml` |
+| 境界値 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `coverage-ratchets.yml` |
+| 組み合わせ | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `coverage-ratchets.yml` |
 
 ## ラチェットの規則
 

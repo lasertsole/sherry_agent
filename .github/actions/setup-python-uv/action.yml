@@ -1,0 +1,21 @@
+name: Setup Python and locked dependencies
+description: Checkout, install uv + Python 3.13 and sync locked dependencies without heavy local-inference packages.
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+
+    - name: Install uv + Python 3.13
+      uses: astral-sh/setup-uv@v6
+      with:
+        python-version: "3.13"
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+
+    - name: Install locked dependencies (minus heavy local-inference packages)
+      shell: bash
+      run: >
+        uv sync --frozen
+        --no-install-package llama-cpp-python
+        --no-install-package funasr
+        --no-install-package torch

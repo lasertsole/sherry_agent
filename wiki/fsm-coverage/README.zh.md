@@ -38,4 +38,4 @@ cd client && pnpm run test:fsm
 uv run --no-sync python scripts/checks/check_fsm_coverage.py
 ```
 
-专用 GitHub Actions workflow `.github/workflows/fsm-coverage.yml` 会在 `main` 与 `dev` 的 push / pull request 上运行同一流程。
+`.github/workflows/coverage-ratchets.yml` 中的 `fsm-ratchet` job 会在 `main` 与 `dev` 的 push / pull request 上运行同一流程。

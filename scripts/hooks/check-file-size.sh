@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Pre-commit line-size gate.
+# Pre-commit line-size gate (ratchet).
 #
-# NEW files must stay under their language threshold; an EXISTING file over the
-# threshold only warns (the grandfather rule — the three split plans drive their
-# burn-down, this hook only stops the next 2,000-line file from appearing).
+# NEW files must stay under their language threshold. An EXISTING file over the
+# threshold is grandfathered ONLY while it does not grow: its baseline line count
+# is read from HEAD (pre-commit) or `--base` (CI), and any net increase fails.
+# This turns the old "warn forever" grandfather clause into a one-way ratchet so
+# an already-giant file can be burned down but never inflated further.
 #
 # Thresholds: .py 1000, .vue 500, .ts 500. Tests, vendored code, eval fixtures
 # and locale data are excluded.
@@ -46,9 +48,11 @@ if [ -n "$base" ]; then
   else
     diff_args=("$base" "HEAD")
   fi
+  base_ref="$base"
   status_table=$(git diff --name-status "${diff_args[@]}")
   changed_files=$(git diff --name-only --diff-filter=ACMR "${diff_args[@]}")
 else
+  base_ref="HEAD"
   status_table=$(git diff --cached --name-status)
   changed_files=$(git diff --cached --name-only --diff-filter=ACMR)
 fi
@@ -88,25 +92,38 @@ while IFS= read -r file; do
   # A git mv is recorded as R (rename) in the full index, but a path-limited
   # diff (or --diff-filter=A) cannot pair the two sides and mislabels the target
   # as A. Read the rename-target set once from the unfiltered index instead.
-  status=$(printf '%s\n' "$status_table" | awk -v f="$file" '$2==f || ($1 ~ /^R/ && $3==f) {print $1; exit}')
+  status_line=$(printf '%s\n' "$status_table" | awk -v f="$file" '$2==f || ($1 ~ /^R/ && $3==f) {print; exit}')
+  status=$(printf '%s\n' "$status_line" | cut -f1)
+  old_path=$(printf '%s\n' "$status_line" | cut -f2)
   case "$status" in
-    A*)
+    A*|'')
       echo "ERROR: new file $file has $lines lines (max $max)" >&2
       errors=$((errors + 1))
       ;;
     *)
-      # M / R (modified or moved) — grandfather rule: warn only.
-      echo "WARN: $file has $lines lines (max $max) — existing/moved file, not blocking" >&2
-      warnings=$((warnings + 1))
+      # M / R (modified or moved) — grandfathered at its baseline size only.
+      # The baseline path is the rename source for R, otherwise the same path.
+      if git cat-file -e "${base_ref}:${old_path}" 2>/dev/null; then
+        base_lines=$(git show "${base_ref}:${old_path}" | awk 'END { print NR }')
+      else
+        base_lines=0
+      fi
+      if [ "$lines" -gt "$base_lines" ]; then
+        echo "ERROR: $file grew from $base_lines to $lines lines (max $max) — over-threshold files may only shrink" >&2
+        errors=$((errors + 1))
+      else
+        echo "WARN: $file has $lines lines (max $max, baseline $base_lines) — existing/moved file, not growing" >&2
+        warnings=$((warnings + 1))
+      fi
       ;;
   esac
 done <<< "$changed_files"
 
 if [ "$warnings" -gt 0 ]; then
-  echo "($warnings warning(s) — existing files over the threshold, not blocking)" >&2
+  echo "($warnings warning(s) — existing files over the threshold, not growing)" >&2
 fi
 if [ "$errors" -gt 0 ]; then
-  echo "ERROR: $errors new file(s) exceed the line limit. Split them before committing." >&2
+  echo "ERROR: $errors file(s) exceed the line limit or grew past their baseline. Split them before committing." >&2
   exit 1
 fi
 exit 0

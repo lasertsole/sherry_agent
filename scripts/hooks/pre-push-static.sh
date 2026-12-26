@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Lightweight whole-repo static gates, aggregated into ONE pre-push hook.
 #
-# These six checks are fast (~2s each) and pure local information (no network,
+# These seven checks are fast (~2s each) and pure local information (no network,
 # no full coverage run). Running them here gives the developer feedback BEFORE
 # the push instead of waiting for the CI hygiene/docs jobs. CI keeps running
 # all of them as the authoritative merge gate — this hook is only an early
 # warning, never a replacement.
 #
-# Aggregated in one script so pre-commit spawns one process, not six, and the
+# Aggregated in one script so pre-commit spawns one process, not seven, and the
 # developer sees every failure in one pass (fail-slow, report-all). Keep this
 # list in sync with ci.yml's `version`, `hygiene` and `docs-gate` jobs and with
 # scripts/check_verify_parity.py.
@@ -35,6 +35,7 @@ run_check "repo boundaries" uv run --no-sync python scripts/checks/check_repo_bo
 run_check "docs parity (4 languages)" uv run --no-sync python scripts/check_docs_parity.py
 run_check "markdown links" uv run --no-sync python scripts/check_doc_links.py
 run_check "doc language labels" uv run --no-sync python scripts/check_doc_language.py
+run_check "structure debt ratchet" uv run --no-sync python scripts/checks/check_structure_debt.py
 
 if [ "$failures" -gt 0 ]; then
   printf '\n[pre-push] %d static gate(s) failed — fix before pushing (CI runs the same checks).\n' \

@@ -6,9 +6,9 @@ Line coverage answers only "was this line executed?". The five-dimension ratchet
 |---|---|---|---|
 | Assertion | `scripts/checks/check_assertion_coverage.py` | `assertion_coverage_baseline.json` | `ci.yml` |
 | Mutation (experimental, not a gate) | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json` (uninitialized) | `mutation-coverage.yml` |
-| Scenario | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
-| Boundary | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
-| Combination | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
+| Scenario | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `coverage-ratchets.yml` |
+| Boundary | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `coverage-ratchets.yml` |
+| Combination | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `coverage-ratchets.yml` |
 
 ## Ratchet rules
 

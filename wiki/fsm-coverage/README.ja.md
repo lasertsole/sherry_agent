@@ -38,4 +38,4 @@ cd client && pnpm run test:fsm
 uv run --no-sync python scripts/checks/check_fsm_coverage.py
 ```
 
-専用の GitHub Actions workflow `.github/workflows/fsm-coverage.yml` が `main` と `dev` への push / pull request で同じ処理を実行します。
+`.github/workflows/coverage-ratchets.yml` の `fsm-ratchet` job が `main` と `dev` への push / pull request で同じ処理を実行します。

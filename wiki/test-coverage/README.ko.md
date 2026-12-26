@@ -6,9 +6,9 @@
 |---|---|---|---|
 | 어설션 | `scripts/checks/check_assertion_coverage.py` | `assertion_coverage_baseline.json` | `ci.yml` |
 | 변이 (실험적, 게이트 아님) | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json` (초기화 안 됨) | `mutation-coverage.yml` |
-| 시나리오 | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
-| 경계값 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
-| 조합 | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
+| 시나리오 | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `coverage-ratchets.yml` |
+| 경계값 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `coverage-ratchets.yml` |
+| 조합 | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `coverage-ratchets.yml` |
 
 ## 래치 규칙
 

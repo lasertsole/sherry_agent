@@ -24,11 +24,11 @@ uv run --no-sync python scripts/checks/check_recovery_coverage.py  # failure-rec
 uv run --no-sync python scripts/checks/check_assertion_coverage.py  # tests-must-assert ratchet (CI step)
 uv run --no-sync pytest -q -m scenario tests/agent/middlewares/humanInTheLoop/test_user_flows.py tests/skills/builtin/core/test_edge_cases.py  # backend scenario shards
 cd client && pnpm run test:scenario  # frontend scenario shards
-uv run --no-sync python scripts/checks/check_scenario_coverage.py  # scenario ratchet gate (nightly workflow: scenario-coverage.yml)
+uv run --no-sync python scripts/checks/check_scenario_coverage.py  # scenario ratchet gate (workflow: coverage-ratchets.yml)
 uv run --no-sync pytest -q -m "boundary or property"  # boundary + hypothesis property shards
-uv run --no-sync python scripts/checks/check_boundary_coverage.py  # boundary ratchet gate (nightly workflow: boundary-coverage.yml)
+uv run --no-sync python scripts/checks/check_boundary_coverage.py  # boundary ratchet gate (workflow: coverage-ratchets.yml)
 uv run --no-sync pytest -q -m combination  # config/tenant/data/db-state combination shards
-uv run --no-sync python scripts/checks/check_combination_coverage.py  # combination ratchet gate (nightly workflow: combination-coverage.yml)
+uv run --no-sync python scripts/checks/check_combination_coverage.py  # combination ratchet gate (workflow: coverage-ratchets.yml)
 uv run --no-sync --group mutation mutmut run --max-children 4  # nightly experimental mutation diagnostic (mutation-coverage.yml; non-blocking)
 uv run --no-sync --group mutation python scripts/checks/mutation_stats.py --mutants-dir mutants --output temp/mutation/stats.json  # normalize mutmut meta files (diagnostic)
 uv run --no-sync --group mutation python scripts/checks/check_mutation_coverage.py --input temp/mutation/stats.json  # experimental mutation ratchet (not wired into CI)

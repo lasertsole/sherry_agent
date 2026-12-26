@@ -16,7 +16,7 @@ from pathlib import Path
 # ``skills/builtin/core/multimodal_rag/scripts`` (which carries an ``__init__.py``)
 # at ``sys.path[0]``. Without this, a full pytest collection resolves
 # ``from scripts import trace_bug`` to the skill's package and errors out
-# (seen in risk-coverage.yml when that gate moved onto push).
+# (seen in coverage-ratchets.yml when that gate moved onto push).
 import scripts  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
