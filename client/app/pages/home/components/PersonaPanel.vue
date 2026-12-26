@@ -512,8 +512,9 @@ import { useI18n } from 'vue-i18n';
 import messages from '@/i18n/locales/components/PersonaPanel.json';
 import AvatarCropDialog from './AvatarCropDialog.vue';
 import ExtractionSettingsPanel from './ExtractionSettingsPanel.vue';
-import type { AgentConfig, PersonaPreset, PresetCharacter } from '@/composables/db';
-import type { SessionModelProfile } from '~/composables/bridge/session';
+import { usePersonaAgentDraft } from './use-persona-agent-draft';
+import { usePersonaRoleCharacter } from './use-persona-role-character';
+import type { PersonaPreset } from '@/composables/db';
 import { FOLLOW_TIER_ID } from '~/stores/agent-config';
 import { ENV_MODEL_ID } from '~/stores/session-model';
 // DEFAULT_CACHED_CHARACTER / DEFAULT_PLACEHOLDER_AVATAR are auto-imported from
@@ -522,6 +523,45 @@ import { logUtil } from '~/utils/log';
 
 const { t, locale } = useI18n({ useScope: 'local', messages });
 const { modelLabels, skillLabels } = useScopeLabels();
+
+const {
+  agentMainModel,
+  agentRoleModelOptions,
+  agentMainModelOptions,
+  agentMainModelId,
+  agentMainModelProfile,
+  skillTooltip,
+  modelScope,
+  skillsScope,
+  agentVisibleSkills,
+  agentEnabledSkills,
+  agentSkillSelected,
+  toggleSkill,
+  selectAllSkills,
+  clearAllSkills,
+  agentRoleModelId,
+  agentRoleMaxOutput,
+  setRoleModel,
+  setRoleModelMaxOutput,
+  buildAgentDraft,
+  fillAgentDraft
+} = usePersonaAgentDraft(t);
+
+const {
+  charAssistant,
+  charUser,
+  originalChar,
+  cropVisible,
+  cropSource,
+  buildPresetCharacter,
+  fillCharacter,
+  avatarFileLabel,
+  onUserAvatarSelect,
+  onAssistAvatarSelect,
+  onCropConfirmed,
+  restoreRoleDefault,
+  resetAvatar
+} = usePersonaRoleCharacter(t);
 
 const emits = defineEmits<{ saved: [] }>();
 
@@ -566,236 +606,12 @@ const applying = ref(false);
 const editContent = ref<Record<string, string>>({});
 const originalContent = ref<Record<string, string>>({});
 
-// ── Role config (the first tab): both role names + avatars ─────────────────
-// The names are display info (Dexie global profile, locked per session on first
-// open) AND prompt content: Apply composes ROLE.md from them in the active UI
-// language, so the agent reads who it plays and who the user plays.
-// ── Agent models / Skills drafts (the preset's `agent` block) ──────
-// The catalog (roles + skills) comes from the backend once; the drafts below are
-// what Save Preset stores and Apply writes to the session.
 const agentStore = useAgentConfigStore();
-const llmProfiles = useLlmProfilesStore();
 /** The session's main-model control (its own store: the toolbar picker's key). */
 const sessionModel = useSessionModelStore();
 const route = useRoute();
 /** The session an Apply targets (the open chat's sid; empty on the bare shell). */
 const panelSessionId = computed(() => (typeof route.params.sid === 'string' ? route.params.sid : ''));
-
-/** role → chosen env-config profile id (`''` = follow the role tier). */
-const agentRoleModels = ref<Record<string, string>>({});
-/** role → the role profile's own output cap (decimal string, min 8192). */
-const agentRoleMaxOutputs = ref<Record<string, string>>({});
-/** Skill names whose index entries enter the prompt (`null` = every skill). */
-const agentSkills = ref<string[] | null>(null);
-/** Main-agent model for this preset (`ENV_MODEL_ID` = follow the env config). */
-const agentMainModel = ref<string>(ENV_MODEL_ID);
-/** Select-options: "follow the role tier" + every env-config profile. */
-const agentRoleModelOptions = computed<Array<{ label: string; value: string }>>(() => [
-  { label: t('config.agent.subagents.followTier'), value: FOLLOW_TIER_ID },
-  ...llmProfiles.listFor('MAIN_LLM').map(profile => ({ label: profile.label, value: profile.id }))
-]);
-
-/** Select-options: "follow the environment config" + every env-config profile. */
-const agentMainModelOptions = computed<Array<{ label: string; value: string }>>(() => [
-  { label: t('config.agent.models.followEnv'), value: ENV_MODEL_ID },
-  ...llmProfiles.listFor('MAIN_LLM').map(profile => ({ label: profile.label, value: profile.id }))
-]);
-
-/** The profile id the Main agent picker shows (an unknown id falls back to env). */
-const agentMainModelId = computed<string>(() =>
-  llmProfiles.byId('MAIN_LLM', agentMainModel.value) ? agentMainModel.value : ENV_MODEL_ID
-);
-
-/**
- * The skill's profile descriptor for the main-model payload (null = env).
- * @returns The chosen profile, or null to follow the environment config.
- */
-const agentMainModelProfile = (): SessionModelProfile | null => {
-  const profile = llmProfiles.byId('MAIN_LLM', agentMainModelId.value);
-  return profile ? llmProfiles.toSessionProfile(profile) : null;
-};
-
-/**
- * The hover text of one skill row: the SKILL.md description, the frontmatter's
- * trigger / exclusion conditions when present, plus the locked explanation for a
- * required skill.
- * @param skill Catalogue skill entry.
- * @param skill.name
- * @param skill.description
- * @param skill.when_to_use
- * @param skill.when_not_to_use
- * @param skill.required
- */
-const skillTooltip = (skill: {
-  name: string;
-  description?: string;
-  when_to_use?: string;
-  when_not_to_use?: string;
-  required?: boolean;
-}): string => {
-  const parts = [skill.description || skill.name];
-  if (skill.when_to_use) parts.push(`${t('config.agent.skills.whenToUse')}: ${skill.when_to_use}`);
-  if (skill.when_not_to_use) parts.push(`${t('config.agent.skills.whenNotToUse')}: ${skill.when_not_to_use}`);
-  if (skill.required === true) parts.push(t('config.agent.skills.requiredHint'));
-  return parts.join('\n');
-};
-
-/** Which Agent models sub-tab is on screen. */
-const modelScope = ref<(typeof AGENT_MODEL_SCOPES)[number]>('main');
-
-/** Which Skills sub-tab is on screen. */
-const skillsScope = ref<(typeof AGENT_SKILL_SCOPES)[number]>('builtin');
-
-/** The skills of the active sub-tab. */
-const agentVisibleSkills = computed(() =>
-  skillsScope.value === 'builtin' ? agentStore.skills.builtin : agentStore.skills.thirdParty
-);
-
-/** Skill names the draft keeps (required always in; every skill with no opinion). */
-const agentEnabledSkills = computed<string[]>(() => {
-  const all = agentStore.catalog.skills;
-  if (agentSkills.value === null) return all.map(skill => skill.name);
-  const selected = new Set(agentSkills.value);
-  return all.filter(skill => selected.has(skill.name) || skill.required === true).map(skill => skill.name);
-});
-
-/**
- * Whether one skill is checked.
- * @param name
- */
-const agentSkillSelected = (name: string): boolean => agentEnabledSkills.value.includes(name);
-
-/**
- * Toggle one skill's index entry (the draft starts as "no opinion" = all on).
- * @param name Skill name.
- */
-const toggleSkill = (name: string): void => {
-  if (agentStore.catalog.skills.some(skill => skill.name === name && skill.required === true)) return;
-  const current = agentEnabledSkills.value;
-  agentSkills.value = current.includes(name) ? current.filter(candidate => candidate !== name) : [...current, name];
-};
-
-/** Keep every skill in the index (the draft collapses back to "no opinion"). */
-const selectAllSkills = (): void => {
-  agentSkills.value = null;
-};
-
-/** Drop every skill's index entry (an explicit, legal empty selection). */
-const clearAllSkills = (): void => {
-  agentSkills.value = [];
-};
-
-/** The 8K business floor for a role profile's output cap. */
-const MIN_ROLE_MAX_OUTPUT_TOKENS = 8192;
-
-/**
- * The profile id a role's picker shows (`''` = follow the tier).
- * @param role
- */
-const agentRoleModelId = (role: string): string => agentRoleModels.value[role] || FOLLOW_TIER_ID;
-
-/**
- * A role's output cap, defaulting to the 8K floor when the draft is empty.
- * @param role Functional role.
- */
-const agentRoleMaxOutput = (role: string): number => {
-  const parsed = Number(agentRoleMaxOutputs.value[role]);
-  return Number.isFinite(parsed) && parsed >= MIN_ROLE_MAX_OUTPUT_TOKENS ? parsed : MIN_ROLE_MAX_OUTPUT_TOKENS;
-};
-
-/**
- * Point one role at an env-config profile (or back at its tier). Selecting a
- * profile seeds the output cap from that profile (default 8192).
- * @param role Functional role.
- * @param profileId Chosen profile id (`''` = follow the tier).
- */
-const setRoleModel = (role: string, profileId: string): void => {
-  const chosen = String(profileId ?? '');
-  const profile = chosen && chosen !== FOLLOW_TIER_ID ? llmProfiles.byId('MAIN_LLM', chosen) : undefined;
-  agentRoleModels.value = {
-    ...agentRoleModels.value,
-    [role]: chosen === FOLLOW_TIER_ID ? '' : chosen
-  };
-  agentRoleMaxOutputs.value = {
-    ...agentRoleMaxOutputs.value,
-    [role]: profile
-      ? (llmProfiles.toSubagentProfile(profile).max_output_tokens ?? String(MIN_ROLE_MAX_OUTPUT_TOKENS))
-      : ''
-  };
-};
-
-/**
- * Update a role's output cap in the draft, clamped to the 8K floor.
- * @param role Functional role.
- * @param event Change event from the numeric input.
- */
-const setRoleModelMaxOutput = (role: string, event: Event): void => {
-  const parsed = Number((event.target as HTMLInputElement).value);
-  const next = Number.isFinite(parsed)
-    ? Math.max(MIN_ROLE_MAX_OUTPUT_TOKENS, Math.trunc(parsed))
-    : MIN_ROLE_MAX_OUTPUT_TOKENS;
-  agentRoleMaxOutputs.value = {
-    ...agentRoleMaxOutputs.value,
-    [role]: String(next)
-  };
-};
-
-/**
- * Build the payload from the drafts.
- * @returns The `agent` block ({} when everything is at its default).
- */
-const buildAgentDraft = (): AgentConfig => {
-  const models: Record<string, SessionModelProfile | null> = {};
-  for (const role of agentStore.subagentRoles) {
-    const profileId = agentRoleModels.value[role.role] ?? '';
-    if (!profileId) {
-      models[role.role] = null;
-      continue;
-    }
-    const profile = llmProfiles.byId('MAIN_LLM', profileId);
-    const base = profile ? llmProfiles.toSubagentProfile(profile) : null;
-    models[role.role] = base ? { ...base, max_output_tokens: String(agentRoleMaxOutput(role.role)) } : null;
-  }
-  const anyModel = Object.values(models).some(value => value !== null);
-  const block: AgentConfig = {};
-  if (anyModel) block.subagent_models = models;
-  // `null` = no opinion (every skill stays in the index) and collapses away; an
-  // explicit list — including the empty "only the required chain" choice — is
-  // stored as-is.
-  if (agentSkills.value !== null) block.skills = [...agentSkills.value];
-  return block;
-};
-
-/**
- * Load an `agent` block into the drafts (a preset selection, a session hydrate).
- * @param block Stored / effective config ({} = every default).
- */
-const fillAgentDraft = (block: AgentConfig | undefined): void => {
-  const models: Record<string, string> = {};
-  const outputs: Record<string, string> = {};
-  for (const [role, profile] of Object.entries(block?.subagent_models ?? {})) {
-    models[role] = profile?.id ?? '';
-    outputs[role] = profile?.max_output_tokens ?? String(MIN_ROLE_MAX_OUTPUT_TOKENS);
-  }
-  agentRoleModels.value = models;
-  agentRoleMaxOutputs.value = outputs;
-  agentSkills.value = Array.isArray(block?.skills) ? [...block.skills] : null;
-};
-
-const charAssistant = ref({ name: DEFAULT_CACHED_CHARACTER.aiName, avatar: DEFAULT_CACHED_CHARACTER.aiAvatar });
-const charUser = ref({ name: DEFAULT_CACHED_CHARACTER.userName, avatar: DEFAULT_CACHED_CHARACTER.userAvatar });
-/** Snapshot of the loaded character (Dexie writes only happen when something changed). */
-const originalChar = ref<PresetCharacter>({
-  aiName: DEFAULT_CACHED_CHARACTER.aiName,
-  aiAvatar: DEFAULT_CACHED_CHARACTER.aiAvatar,
-  userName: DEFAULT_CACHED_CHARACTER.userName,
-  userAvatar: DEFAULT_CACHED_CHARACTER.userAvatar
-});
-
-// Avatar crop state (1:1; the crop dialog itself is shared with the background editor)
-const cropVisible = ref(false);
-const cropSource = ref('');
-const cropTarget = ref<'user' | 'assistant'>('user');
 
 // Preset state machine: editingPresetId = the user preset currently loaded into the
 // editor (null = built-in / new mode); activeBuiltin = which virtual built-in entry
@@ -892,26 +708,6 @@ const actionEnabled = computed(
 );
 
 /**
- * The role names + avatars as one snapshot (the preset's `character` block).
- * @returns The current role state.
- */
-const buildPresetCharacter = (): PresetCharacter => ({
-  aiName: charAssistant.value.name,
-  aiAvatar: charAssistant.value.avatar,
-  userName: charUser.value.name,
-  userAvatar: charUser.value.avatar
-});
-
-/**
- * Current role state from a preset / the defaults / the loaded profile.
- * @param character Role names + avatars to load into the tab.
- */
-const fillCharacter = (character: PresetCharacter) => {
-  charAssistant.value = { name: character.aiName, avatar: character.aiAvatar };
-  charUser.value = { name: character.userName, avatar: character.userAvatar };
-};
-
-/**
  * File map for the persona API: the edited files + the composed role file
  * (`composeRoleFile` in the shared catalogue states the roles, in the current UI
  * language, and omits a blank name entirely).
@@ -949,91 +745,6 @@ const fillTabs = (content: Record<string, string>) => {
   for (const tab of tabs) {
     editContent.value[tab.key] = content[tab.file] ?? '';
   }
-};
-
-/**
- * Localized label for the avatar FileUpload (`#filelabel` slot, replacing the
- * browser-native "No file chosen"): file selected → its name; otherwise the prompt.
- * @param files Selected files from the FileUpload event.
- * @returns The label text for the upload row.
- */
-const avatarFileLabel = (files: File[]): string => {
-  if (files.length > 0) return files[0]?.name ?? '';
-  return t('config.role.noFileChosen');
-};
-
-/**
- * Reads an uploaded image file as a base64 data URL.
- * @param file Image file to read.
- * @returns The data URL, or '' when the reader produced no string.
- */
-const readFileAsDataUrl = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-
-const onUserAvatarSelect = (event: { files: File[] }) => {
-  const file = event.files?.[0];
-  if (!file) return;
-  void openAvatarCrop('user', file);
-};
-
-const onAssistAvatarSelect = (event: { files: File[] }) => {
-  const file = event.files?.[0];
-  if (!file) return;
-  void openAvatarCrop('assistant', file);
-};
-
-/**
- * Open the 1:1 crop dialog for an avatar pick.
- * @param target Which role the avatar belongs to.
- * @param file
- */
-const openAvatarCrop = async (target: 'user' | 'assistant', file: File) => {
-  try {
-    cropTarget.value = target;
-    cropSource.value = await readFileAsDataUrl(file);
-    cropVisible.value = true;
-  } catch (e) {
-    logUtil.e('[PersonaPanel] Image read failed:', e);
-  }
-};
-
-/**
- * Apply the crop result to the role the dialog was opened for.
- * @param dataUrl
- */
-const onCropConfirmed = (dataUrl: string) => {
-  if (cropTarget.value === 'user') {
-    charUser.value.avatar = dataUrl;
-  } else {
-    charAssistant.value.avatar = dataUrl;
-  }
-  cropVisible.value = false;
-};
-
-/** Reset the role tab to the built-in default names + avatars (mirrors Restore Default). */
-const restoreRoleDefault = () => {
-  fillCharacter({ ...DEFAULT_CACHED_CHARACTER });
-};
-
-/**
- * Clear ONE role's avatar back to the neutral placeholder ("reset to the
- * default avatar"): the field becomes empty — an empty avatar means "no avatar
- * of its own" and every render site falls back to the auto-imported
- * `DEFAULT_PLACEHOLDER_AVATAR` gray silhouette. The name is left untouched, so
- * this is the per-avatar sibling of Restore Default.
- * @param target Which role the avatar belongs to.
- */
-const resetAvatar = (target: 'user' | 'assistant') => {
-  if (target === 'user') {
-    charUser.value.avatar = '';
-    return;
-  }
-  charAssistant.value.avatar = '';
 };
 
 const restoreDefault = async (tab: PersonaTab) => {
