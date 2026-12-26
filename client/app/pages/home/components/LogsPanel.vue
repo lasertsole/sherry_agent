@@ -245,577 +245,75 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import messages from '@/i18n/locales/components/LogsPanel.json';
-import type { LogFileInfo, LogStreamFrame } from '@/composables/bridge';
-import type { ClientLogBucket, ClientLogEntry, ClientLogType } from '@/composables/clientLog';
-import { logUtil } from '~/utils/log';
+import { MAX_LOG_LINES, useFrontendLogs } from './use-frontend-logs';
+import { formatLine, levelClass, useServerLogs } from './use-server-logs';
 
 const { t } = useI18n({ useScope: 'local', messages });
 
 const activeTab = ref(0);
 
-/** Rendered log line (includes the level, used for coloring) */
-interface LogLine {
-  level: string;
-  text: string;
-}
+const {
+  frontendLines,
+  logTypes,
+  buckets,
+  selectedType,
+  selectedBucket,
+  loadingTypes,
+  loadingBucketContent,
+  frontendLive,
+  frontendAutoScroll,
+  frontendConsoleRef,
+  selectedBucketIsCurrent,
+  loadTypeList,
+  loadBucketContent,
+  onTypeChange,
+  onBucketChange,
+  toggleFrontendLive,
+  clearFrontend,
+  onFrontendScroll,
+  reset: resetFrontend
+} = useFrontendLogs();
 
-/** Cap on rendered lines: the oldest lines are dropped once exceeded */
-const MAX_LINES = 5000;
+const {
+  loadingFiles,
+  loadingContent,
+  lines,
+  live,
+  autoScroll,
+  wsStatus,
+  serverLogTypes,
+  serverSelectedType,
+  serverDates,
+  serverPidsForDate,
+  serverSelectedDate,
+  serverSelectedPid,
+  serverSelectedBucket,
+  serverSelectedBucketIsCurrent,
+  consoleRef,
+  loadFileList,
+  loadContent,
+  onServerDateChange,
+  onServerPidChange,
+  onServerTypeChange,
+  toggleLive,
+  clearBackend,
+  onConsoleScroll,
+  reset: resetServer
+} = useServerLogs(MAX_LOG_LINES);
 
-/* ==================== Frontend logs (clientLog composable: history + live) ==================== */
-
-// The browser console capture is installed by the `client-log` Nuxt plugin at startup,
-// not here: this panel is lazily loaded when its tab is first added, so installing capture
-// in its setup would lose every log emitted before the user ever opens the Log Viewer.
-
-const frontendLines = ref<ClientLogEntry[]>([]);
-const logTypes = ref<ClientLogType[]>([]); // fixed order all/log/error
-const buckets = ref<ClientLogBucket[]>([]); // per-day buckets for the current type
-const selectedType = ref<ClientLogType>('all');
-const selectedBucket = ref<string | null>(null);
-const loadingTypes = ref(false);
-const loadingBucketContent = ref(false);
-const frontendLive = ref(false);
-const frontendAutoScroll = ref(true);
-const frontendConsoleRef = ref<HTMLElement | null>(null);
-let frontendUserScrolledUp = false;
-let unsubscribeFrontend: (() => void) | null = null;
-
-/** The currently selected type bucket (resolved from selectedType + selectedBucket). */
-const selectedClientBucket = computed<ClientLogBucket | null>(() => {
-  if (!selectedBucket.value) return null;
-  return buckets.value.find(x => x.name === selectedBucket.value) ?? null;
-});
-
-/** Whether the selected bucket is "today" (only it can receive live pushes). */
-const selectedBucketIsCurrent = computed<boolean>(() => {
-  const b = selectedClientBucket.value;
-  return !!b?.is_current;
-});
-
-/**
- * Whether the live stream should accept this entry (current type only; all = everything).
- * @param entry
- */
-const entryMatchesSelectedType = (entry: ClientLogEntry): boolean =>
-  selectedType.value === 'all' || typeOfEntry(entry) === selectedType.value;
-
-/**
- * Live-append new frontend logs while the tab is mounted (only when the "today" bucket is selected, live is enabled, and the type matches).
- * @param entry
- */
-const handleFrontendEntry = (entry: ClientLogEntry) => {
-  if (!entryMatchesSelectedType(entry)) return;
-  frontendLines.value.push(entry);
-  if (frontendLines.value.length > MAX_LINES) frontendLines.value.splice(0, frontendLines.value.length - MAX_LINES);
-  scrollFrontendToBottom();
-};
-
-/** Load the type dropdown (fixed all/log/error, each with a count) and enter the default bucket selection for that type. */
-const loadTypeList = async () => {
-  loadingTypes.value = true;
-  try {
-    const infos = await listClientLogTypes();
-    logTypes.value = infos.map(i => i.type);
-    await onTypeChange(selectedType.value);
-  } catch (e) {
-    logUtil.e('[LogsPanel] Failed to load client log types:', e);
-    logTypes.value = ['all', 'log', 'error'];
-    frontendLines.value = [];
-  } finally {
-    loadingTypes.value = false;
-  }
-};
-
-/**
- * Type switch: reload the bucket list for that type and default-select "today" (today, newest first).
- * @param type
- */
-const loadBucketsForType = async (type: ClientLogType) => {
-  loadingBucketContent.value = true;
-  try {
-    buckets.value = await listClientLogBucketsForType(type);
-    const firstBucket = buckets.value[0];
-    if (firstBucket) {
-      selectedBucket.value = firstBucket.name;
-      await loadBucketContent();
-    } else {
-      selectedBucket.value = null;
-      frontendLines.value = [];
-    }
-  } catch (e) {
-    logUtil.e('[LogsPanel] Failed to load client log buckets:', e);
-    frontendLines.value = [];
-  } finally {
-    loadingBucketContent.value = false;
-  }
-};
-
-/** Content of the currently selected bucket (newest first). */
-const loadBucketContent = async () => {
-  const bucket = selectedClientBucket.value;
-  if (!bucket) return;
-  loadingBucketContent.value = true;
-  try {
-    frontendLines.value = await readClientLogBucket(bucket, MAX_LINES);
-    scrollFrontendToBottom();
-  } catch (e) {
-    logUtil.e('[LogsPanel] Failed to read client log bucket:', e);
-    frontendLines.value = [];
-  } finally {
-    loadingBucketContent.value = false;
-  }
-};
-
-/**
- * Type switch: stop live (the type changed) and reload buckets + content.
- * @param type
- */
-const onTypeChange = async (type: ClientLogType) => {
-  stopFrontendLive();
-  selectedType.value = type;
-  await loadBucketsForType(type);
-};
-
-/**
- * Bucket switch: stop live when leaving "today"; otherwise reload the content.
- * @param name
- */
-const onBucketChange = async (name: string) => {
-  stopFrontendLive();
-  selectedBucket.value = name;
-  await loadBucketContent();
-};
-
-/** Toggle the frontend live switch (only available for the "today" bucket). */
-const toggleFrontendLive = () => {
-  if (frontendLive.value) {
-    stopFrontendLive();
-  } else {
-    startFrontendLive();
-  }
-};
-
-/** Start the frontend live stream: only when the "today" bucket is selected. */
-const startFrontendLive = () => {
-  if (!selectedBucketIsCurrent.value || frontendLive.value) return;
-  frontendLive.value = true;
-  subscribeFrontend();
-};
-
-/** Stop the frontend live stream. */
-const stopFrontendLive = () => {
-  frontendLive.value = false;
-  teardownFrontend();
-};
-
-/** Clear frontend logs: IndexedDB history + in-memory buffer + view + console output. */
-const clearFrontend = async () => {
-  frontendLines.value = [];
-  try {
-    await clearClientLogs();
-  } catch (e) {
-    logUtil.e('[LogsPanel] Failed to clear client log history:', e);
-  }
-  if (typeof window !== 'undefined' && window.console && typeof window.console.clear === 'function') {
-    window.console.clear();
-  }
-  // Reload types/buckets after clearing (counts reset to zero).
-  await loadBucketsForType(selectedType.value);
-};
-
-/** Start receiving live frontend logs. */
-const subscribeFrontend = () => {
-  unsubscribeFrontend?.();
-  unsubscribeFrontend = subscribeClientLogs(handleFrontendEntry);
-};
-
-/** Stop receiving live frontend logs. */
-const teardownFrontend = () => {
-  unsubscribeFrontend?.();
-  unsubscribeFrontend = null;
-};
-
-const scrollFrontendToBottom = async () => {
-  if (!frontendAutoScroll.value || frontendUserScrolledUp) return;
-  await nextTick();
-  const el = frontendConsoleRef.value;
-  if (el) el.scrollTop = el.scrollHeight;
-};
-
-const onFrontendScroll = () => {
-  const el = frontendConsoleRef.value;
-  if (!el) return;
-  frontendUserScrolledUp = el.scrollHeight - el.scrollTop - el.clientHeight > 40;
-};
-
-/* ==================== Backend logs (files + WS live stream) ==================== */
-
-const logFiles = ref<LogFileInfo[]>([]);
-const loadingFiles = ref(false);
-const loadingContent = ref(false);
-const lines = ref<LogLine[]>([]);
-const live = ref(false);
-const autoScroll = ref(true);
-const wsStatus = ref<'idle' | 'connecting' | 'connected'>('idle');
-
-/* ---- Server tab's "type mega-bucket → per-day bucket" hierarchy (mirroring the client tab) ---- */
-
-/**
- * Server log directory type → unified type mega-bucket: info → log (INFO stream), all → all, error → error.
- * @param kind
- */
-const kindToType = (kind: string): ClientLogType => (kind === 'info' ? 'log' : (kind as ClientLogType));
-
-/** Parse the server log filename `{kind}_{YYYY-MM-DD}_{pid}.log` to get the type and date. */
-const LOG_FILENAME_RE = /^(?<kind>info|all|error)_(?<date>\d{4}-\d{2}-\d{2})_(?<pid>\d+)\.log$/;
-
-/** Type mega-bucket dropdown (fixed all/log/error, mirroring the client tab). */
-const serverLogTypes = ref<ClientLogType[]>([...CLIENT_LOG_TYPES]);
-const serverSelectedType = ref<ClientLogType>('all');
-
-/** Server log bucket view row: each bucket corresponds to one real `.log` file on the backend
- *  (PIDs are no longer merged by date). The display name is the date (YYYY-MM-DD); when multiple
- *  PID files exist on the same day, the PID is appended to the display name to distinguish them.
- *  The bucket's `name` uses the filename (e.g. `error_2026-08-17_32760.log`) as the unique key,
- *  one-to-one with `LogFileInfo`. */
-interface ServerLogBucket extends ClientLogBucket {
-  /** Backend filename `{kind}_{YYYY-MM-DD}_{pid}.log`, i.e. the real log file this bucket corresponds to. */
-  file: string;
-  /** Full path of the file this bucket corresponds to (used for reading/live), eliminating the "multiple PIDs folded into the same day" ambiguity. */
-  path: string;
-  /** Process PID this bucket corresponds to (parsed from the filename). */
-  pid: string;
-  /** Bucket date (YYYY-MM-DD). */
-  date: string;
-}
-
-/** Per-"date + PID" buckets for the current type (each bucket maps to one real file, newest first). Source data from which the date/PID columns are derived. */
-const serverBuckets = ref<ServerLogBucket[]>([]);
-
-/** Date column (2nd column): all dates under the type, descending. */
-const serverDates = computed<string[]>(() => {
-  const set = new Set(serverBuckets.value.map(b => b.date));
-  return [...set].sort((a, b) => b.localeCompare(a));
-});
-
-/** PID list (3rd column): buckets under the selected date, sorted by PID ascending. */
-const serverPidsForDate = computed<ServerLogBucket[]>(() =>
-  serverBuckets.value.filter(b => b.date === serverSelectedDate.value).sort((a, b) => a.pid.localeCompare(b.pid))
-);
-
-const serverSelectedDate = ref<string | null>(null);
-const serverSelectedPid = ref<string | null>(null);
-
-/**
- * Date column switch: record the chosen date and default-select the first PID (ascending) under that date.
- * @param date
- */
-const onServerDateChange = async (date: string | null) => {
-  stopLive();
-  serverSelectedDate.value = date;
-  serverSelectedPid.value = null;
-  if (date === null) {
-    lines.value = [];
-    return;
-  }
-  const pids = serverBuckets.value.filter(b => b.date === date).sort((a, b) => a.pid.localeCompare(b.pid));
-  serverSelectedPid.value = pids[0]?.pid ?? null;
-  if (pids[0]) await loadContent();
-};
-
-/**
- * PID column switch: update the selected PID and read the real file corresponding to that PID.
- * @param pid
- */
-const onServerPidChange = async (pid: string | null) => {
-  stopLive();
-  serverSelectedPid.value = pid;
-  if (pid === null) {
-    lines.value = [];
-    return;
-  }
-  await loadContent();
-};
-
-/** The currently resolved bucket (pinpointed to a concrete real file via "date + PID"), driving the path and button states. */
-const resolvedServerBucket = computed<ServerLogBucket | null>(
-  () => serverBuckets.value.find(b => b.date === serverSelectedDate.value && b.pid === serverSelectedPid.value) ?? null
-);
-
-/** Filename (unique key) of the currently selected bucket, derived from date + PID. */
-const serverSelectedBucket = computed<string | null>(() => resolvedServerBucket.value?.name ?? null);
-
-/** Whether the selected bucket is "today" (only it can receive live pushes). */
-const serverSelectedBucketIsCurrent = computed<boolean>(() => !!resolvedServerBucket.value?.is_current);
-
-/**
- * Type switch: recompute the buckets under that type, default-selecting the latest "today".
- * @param type
- */
-const onServerTypeChange = async (type: ClientLogType) => {
-  stopLive();
-  serverSelectedType.value = type;
-  await loadServerBucketsForType(type);
-};
-
-/** Bucketing by "date + PID": every real log file of the type becomes one bucket (one PID per
- *  bucket), so multiple PIDs on the same day no longer fold into each other. The bucket `name`
- *  uses the filename as the unique key and serves as the underlying data source for the
- * @param type
- *  "date + PID" columns. */
-const buildServerBucketsForType = (type: ClientLogType): ServerLogBucket[] => {
-  // All real files under this type; filenames are grouped/matched to count the PIDs per date.
-  const files = logFiles.value.filter(f => {
-    const m = f.name.match(LOG_FILENAME_RE);
-    return !!m?.groups && kindToType(m.groups['kind'] ?? '') === type;
-  });
-  const buckets: ServerLogBucket[] = files.map(f => {
-    const m = f.name.match(LOG_FILENAME_RE)!;
-    const groups = m.groups!;
-    const date = groups['date'] ?? '';
-    const pid = groups['pid'] ?? '';
-    const [y = 0, mo = 1, d = 1] = date.split('-').map(Number);
-    const dayStart = new Date(y, mo - 1, d).getTime();
-    return {
-      type,
-      name: f.name, // unique key = filename (including PID), one-to-one with LogFileInfo
-      file: f.name,
-      path: f.path,
-      pid,
-      date,
-      tsStart: dayStart,
-      tsEnd: dayStart + 24 * 60 * 60 * 1000,
-      count: 1,
-      is_current: f.is_current
-    };
-  });
-  // Still-alive current-process logs come first (today at the top), then date descending and
-  // PID ascending, keeping a stable order for multiple PIDs on the same date.
-  buckets.sort((a, b) => {
-    if (a.is_current !== b.is_current) return a.is_current ? -1 : 1;
-    if (a.date !== b.date) return b.date.localeCompare(a.date);
-    return a.pid.localeCompare(b.pid);
-  });
-  return buckets;
-};
-
-/** Load the bucket list for the type: one bucket per backend log file (with its own path),
- *  default-selecting the latest "today" file and using it to set the initial "date + PID"
- * @param type
- *  column values. */
-const loadServerBucketsForType = async (type: ClientLogType) => {
-  loadingFiles.value = true;
-  try {
-    const buckets = buildServerBucketsForType(type);
-    serverBuckets.value = buckets;
-    const firstBucket = buckets[0];
-    if (firstBucket) {
-      // Default-select the first (buildServerBucketsForType already sorts "today" first, newest first)
-      serverSelectedDate.value = firstBucket.date;
-      serverSelectedPid.value = firstBucket.pid;
-      await loadContent();
-    } else {
-      serverSelectedDate.value = null;
-      serverSelectedPid.value = null;
-      lines.value = [];
-    }
-  } catch (e) {
-    logUtil.e('[LogsPanel] Failed to build server log buckets:', e);
-    lines.value = [];
-  } finally {
-    loadingFiles.value = false;
-  }
-};
-
-/** File path of the currently selected bucket (used for reading/live), resolved from "date + PID". */
-const serverSelectedFilePath = computed<string | null>(() => resolvedServerBucket.value?.path ?? null);
-
-/**
- * Whether the live stream should accept this log entry (current type only; all = everything).
- * @param level
- */
-const frameMatchesSelectedType = (level: string): boolean =>
-  serverSelectedType.value === 'all' || levelToType(level) === serverSelectedType.value;
-
-const consoleRef = ref<HTMLElement | null>(null);
-let streamHandle: { close: () => void } | null = null;
-let userScrolledUp = false;
-
-/**
- * Return the Tailwind color classes for a log level (dark-mode aware)
- * @param level
- */
-const levelClass = (level: string): string => {
-  const lv = (level || '').toUpperCase();
-  if (lv === 'TRACE' || lv === 'DEBUG') return 'text-gray-500 dark:text-gray-400';
-  if (lv === 'SUCCESS') return 'text-green-600 dark:text-green-400';
-  if (lv === 'WARNING') return 'text-amber-600 dark:text-amber-400';
-  if (lv === 'ERROR' || lv === 'CRITICAL') return 'text-red-600 dark:text-red-400';
-  return 'text-gray-800 dark:text-gray-200';
-};
-
-/**
- * Format a single log line: `{message}` (the raw text already contains the timestamp and level)
- * @param line
- */
-const formatLine = (line: LogLine): string => line.text;
-
-/**
- * Append log lines (live stream), dropping the oldest when over the cap
- * @param newLines
- */
-const appendLines = (newLines: LogLine[]) => {
-  if (newLines.length === 0) return;
-  lines.value = [...lines.value, ...newLines];
-  if (lines.value.length > MAX_LINES) {
-    lines.value = lines.value.slice(lines.value.length - MAX_LINES);
-  }
-  scrollToBottom();
-};
-
-/** Auto-scroll to the bottom (only when auto-scroll is on and the user has not scrolled up) */
-const scrollToBottom = async () => {
-  if (!autoScroll.value || userScrolledUp) return;
-  await nextTick();
-  const el = consoleRef.value;
-  if (el) el.scrollTop = el.scrollHeight;
-};
-
-/** Record whether the user scrolled up, used to pause auto-scrolling */
-const onConsoleScroll = () => {
-  const el = consoleRef.value;
-  if (!el) return;
-  userScrolledUp = el.scrollHeight - el.scrollTop - el.clientHeight > 40;
-};
-
-/** Load the file list and default-select the "today" type bucket */
-const loadFileList = async () => {
-  loadingFiles.value = true;
-  try {
-    const resp = await listLogFiles();
-    logFiles.value = resp.files ?? [];
-    await loadServerBucketsForType(serverSelectedType.value);
-  } catch (e) {
-    logUtil.e('[LogsPanel] Failed to load log files:', e);
-    lines.value = [];
-  } finally {
-    loadingFiles.value = false;
-  }
-};
-
-/** Read the tail content of the currently selected bucket (date file) */
-const loadContent = async () => {
-  const path = serverSelectedFilePath.value;
-  if (!path) return;
-  loadingContent.value = true;
-  try {
-    const resp = await readLogFile(path);
-    if (resp.success) {
-      lines.value = resp.content
-        .split('\n')
-        .filter(l => l.trim().length > 0)
-        .map(l => ({ level: inferLevel(l), text: l }));
-      scrollToBottom();
-    } else {
-      lines.value = [];
-    }
-  } catch (e) {
-    logUtil.e('[LogsPanel] Failed to read log file:', e);
-    lines.value = [];
-  } finally {
-    loadingContent.value = false;
-  }
-};
-
-/**
- * Infer the level from a raw log text line (used for coloring)
- * @param text
- */
-const inferLevel = (text: string): string => {
-  const m = text.match(/\b(TRACE|DEBUG|INFO|SUCCESS|WARNING|ERROR|CRITICAL)\b/);
-  return m?.[1] ?? 'INFO';
-};
-
-/** Toggle the live stream switch */
-const toggleLive = () => {
-  if (live.value) {
-    stopLive();
-  } else {
-    void startLive();
-  }
-};
-
-/** Start the live log stream: only when the "today" bucket is selected and the type matches. */
-const startLive = () => {
-  if (!serverSelectedBucketIsCurrent.value || live.value) return;
-  live.value = true;
-  wsStatus.value = 'connecting';
-  const handle = openLogStream(
-    (frame: LogStreamFrame) => {
-      if (frame.event === 'ready') {
-        wsStatus.value = 'connected';
-      } else if (frame.event === 'log' && frame.data) {
-        wsStatus.value = 'connected';
-        if (frameMatchesSelectedType(frame.data.level)) {
-          appendLines([
-            {
-              level: frame.data.level,
-              text: `${frame.data.timestamp} | ${frame.data.level.padEnd(8, ' ')} | ${frame.data.message}`
-            }
-          ]);
-        }
-      }
-    },
-    e => {
-      logUtil.e('[LogsPanel] Log stream error:', e);
-      wsStatus.value = 'idle';
-    }
-  );
-  streamHandle = handle;
-};
-
-/** Stop the live log stream */
-const stopLive = () => {
-  live.value = false;
-  wsStatus.value = 'idle';
-  streamHandle?.close();
-  streamHandle = null;
-};
-
-/** Clear the currently visible backend logs */
-const clearBackend = () => {
-  lines.value = [];
-};
-
-/** Tab mounted: load the frontend bucket history + the backend file list */
+/** Tab mounted: load the frontend bucket history + the backend file list. */
 const activate = () => {
-  userScrolledUp = false;
-  frontendUserScrolledUp = false;
   loadTypeList();
   loadFileList();
 };
 
-/** Tab unmounted: cancel the frontend live subscription, stop the live stream, and reset state (frontend history is kept for the next viewing) */
+/** Tab unmounted: stop live streams and reset state (frontend history is kept for next viewing). */
 const deactivate = () => {
-  teardownFrontend();
-  frontendLive.value = false;
-  stopLive();
-  lines.value = [];
-  logFiles.value = [];
-  serverBuckets.value = [];
-  serverSelectedDate.value = null;
-  serverSelectedPid.value = null;
-  serverSelectedType.value = 'all';
-  logTypes.value = [];
-  buckets.value = [];
-  selectedType.value = 'all';
-  selectedBucket.value = null;
-  userScrolledUp = false;
-  frontendUserScrolledUp = false;
+  resetFrontend();
+  resetServer();
 };
 
 // The tab's lifetime drives the subscription lifecycle.

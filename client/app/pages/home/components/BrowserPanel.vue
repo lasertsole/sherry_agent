@@ -306,14 +306,9 @@ import { BrowserChannel } from '~/composables/browser-channel';
 import { fetchBrowserStatus } from '~/composables/bridge/toolbox';
 /* eslint-enable @typescript-eslint/no-restricted-imports */
 // Stores are never auto-imported (unimport only walks app/composables).
-import type { BrowserZoom } from '~/stores/toolbox';
-import {
-  BROWSER_VIEWPORT_LIMITS,
-  BROWSER_ZOOM_OPTIONS,
-  browserZoomScale,
-  normalizeUrl,
-  useToolboxStore
-} from '~/stores/toolbox';
+import { BROWSER_VIEWPORT_LIMITS, BROWSER_ZOOM_OPTIONS, normalizeUrl, useToolboxStore } from '~/stores/toolbox';
+import { useBrowserCdpInput } from './use-browser-cdp-input';
+import { RESIZE_HANDLES, useBrowserViewport } from './use-browser-viewport';
 
 const { t } = useI18n({ useScope: 'local', messages });
 
@@ -370,6 +365,34 @@ const statusHint = computed(() => {
   if (lastError.value) return lastError.value;
   if (cdp.value && everConnected.value && !connected.value) return t('browser.reconnecting');
   return '';
+});
+
+const { onPointer, onWheel, onKeyDown, onKeyUp } = useBrowserCdpInput({
+  cdp: () => cdp.value,
+  inputWidth: () => inputWidth.value,
+  getChannel: () => channel
+});
+
+const {
+  canvasRef,
+  frameScale,
+  zoom,
+  draftWidth,
+  draftHeight,
+  applySize,
+  onZoomChange,
+  toggleResponsive,
+  beginResize,
+  onResizeMove,
+  endResize,
+  onResizeKey,
+  dispose: disposeViewport
+} = useBrowserViewport({
+  stateKey: () => stateKey.value,
+  cdp,
+  responsive,
+  viewport,
+  getChannel: () => channel
 });
 
 /**
@@ -443,161 +466,6 @@ function devtoolsAction(): void {
   channel?.send({ event: 'devtools', on: next });
 }
 
-/**
- * CDP modifier bitmask (Alt=1, Ctrl=2, Meta=4, Shift=8 — CDP's own order).
- * @param event
- * @param event.altKey
- * @param event.ctrlKey
- * @param event.metaKey
- * @param event.shiftKey
- */
-function modifierBits(event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): number {
-  return (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.metaKey ? 4 : 0) | (event.shiftKey ? 8 : 0);
-}
-
-/**
- * The page's own CSS coordinates for a pointer / wheel event on the picture.
- * @param event
- * @param target
- */
-function pageCoords(event: PointerEvent | WheelEvent, target: HTMLElement): { x: number; y: number } {
-  const rect = target.getBoundingClientRect();
-  const scale = rect.width > 0 ? rect.width / inputWidth.value : 1;
-  return { x: (event.clientX - rect.left) / scale, y: (event.clientY - rect.top) / scale };
-}
-
-/** Double-click detection (PointerEvent.detail is not reliable for this). */
-let lastClick = { at: 0, x: 0, y: 0 };
-
-/**
- * Forward one pointer event (double clicks become clickCount=2).
- * @param event
- * @param phase
- */
-function onPointer(event: PointerEvent, phase: 'down' | 'up' | 'move'): void {
-  if (!cdp.value) return;
-  const target = event.currentTarget as HTMLElement;
-  const { x, y } = pageCoords(event, target);
-  let clickCount = 0;
-  if (phase === 'down') {
-    const now = Date.now();
-    const closeToLast = Math.abs(x - lastClick.x) < 8 && Math.abs(y - lastClick.y) < 8;
-    clickCount = now - lastClick.at < 400 && closeToLast ? 2 : 1;
-    lastClick = { at: now, x, y };
-    // A click must reach the panel's key handler too (focus follows the pointer).
-    const surface = target.closest('[tabindex]') as HTMLElement | null;
-    surface?.focus?.();
-    event.preventDefault();
-  }
-  channel?.send({
-    event: 'input',
-    kind: 'mouse',
-    payload: {
-      type: phase === 'down' ? 'mousePressed' : phase === 'up' ? 'mouseReleased' : 'mouseMoved',
-      x,
-      y,
-      button: event.button === 2 ? 'right' : event.button === 1 ? 'middle' : 'left',
-      buttons: event.buttons,
-      clickCount,
-      modifiers: modifierBits(event),
-      pointerType: event.pointerType || 'mouse'
-    }
-  });
-}
-
-/**
- * Forward one wheel event (page coordinates, pixel deltas).
- * @param event
- */
-function onWheel(event: WheelEvent): void {
-  if (!cdp.value) return;
-  const target = event.currentTarget as HTMLElement;
-  const { x, y } = pageCoords(event, target);
-  channel?.send({
-    event: 'input',
-    kind: 'wheel',
-    payload: { x, y, deltaX: event.deltaX, deltaY: event.deltaY, modifiers: modifierBits(event) }
-  });
-}
-
-/** The named keys CDP wants a code + virtual key for. */
-const SPECIAL_KEYS: Record<string, { code: string; vk: number }> = {
-  Enter: { code: 'Enter', vk: 13 },
-  Tab: { code: 'Tab', vk: 9 },
-  Escape: { code: 'Escape', vk: 27 },
-  Backspace: { code: 'Backspace', vk: 8 },
-  Delete: { code: 'Delete', vk: 46 },
-  ArrowUp: { code: 'ArrowUp', vk: 38 },
-  ArrowDown: { code: 'ArrowDown', vk: 40 },
-  ArrowLeft: { code: 'ArrowLeft', vk: 37 },
-  ArrowRight: { code: 'ArrowRight', vk: 39 },
-  PageUp: { code: 'PageUp', vk: 33 },
-  PageDown: { code: 'PageDown', vk: 34 },
-  Home: { code: 'Home', vk: 36 },
-  End: { code: 'End', vk: 35 },
-  ' ': { code: 'Space', vk: 32 }
-};
-
-/**
- * Forward one key event; printable characters ride `text` so the page gets a char.
- * @param type
- * @param event
- */
-function sendKey(type: 'keyDown' | 'keyUp', event: KeyboardEvent): void {
-  const special = SPECIAL_KEYS[event.key];
-  const payload: Record<string, unknown> = {
-    type,
-    key: event.key,
-    modifiers: modifierBits(event)
-  };
-  if (special) {
-    payload.code = special.code;
-    payload.windowsVirtualKeyCode = special.vk;
-  } else if (event.key.length === 1) {
-    payload.code = `Key${event.key.toUpperCase()}`;
-    payload.windowsVirtualKeyCode = event.key.toUpperCase().charCodeAt(0);
-    if (type === 'keyDown' && !event.ctrlKey && !event.metaKey) payload.text = event.key;
-  }
-  channel?.send({ event: 'input', kind: 'key', payload });
-}
-
-/**
- * Key handler on the CDP surface (nothing types locally, so prevent default).
- * @param event
- */
-function onKeyDown(event: KeyboardEvent): void {
-  if (!cdp.value) return;
-  event.preventDefault();
-  sendKey('keyDown', event);
-}
-function onKeyUp(event: KeyboardEvent): void {
-  if (!cdp.value) return;
-  sendKey('keyUp', event);
-}
-
-/** Free-size changes drive real device emulation in CDP mode (80 ms trailing). */
-let viewportTimer: ReturnType<typeof setTimeout> | null = null;
-function scheduleViewport(): void {
-  if (viewportTimer) clearTimeout(viewportTimer);
-  viewportTimer = setTimeout(() => {
-    viewportTimer = null;
-    if (!cdp.value || !channel) return;
-    if (responsive.value) {
-      channel.send({
-        event: 'viewport',
-        width: viewport.value.width,
-        height: viewport.value.height,
-        scale: 1,
-        mobile: viewport.value.width < 700
-      });
-    } else {
-      // Leaving free size restores a desktop frame (the emulation would otherwise
-      // keep the phone-sized viewport the user just left).
-      channel.send({ event: 'viewport', width: 1280, height: 900, scale: 1, mobile: false });
-    }
-  }, 80);
-}
-
 onMounted(async () => {
   if (!sessionId.value) return;
   const status = await fetchBrowserStatus();
@@ -638,242 +506,14 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  disposeViewport();
   channel?.dispose();
   channel = null;
   store.setBrowserConnected(stateKey.value, false);
-  if (viewportTimer) clearTimeout(viewportTimer);
   if (errorTimer) clearTimeout(errorTimer);
   if (historyBlurTimer) clearTimeout(historyBlurTimer);
   if (navTimer) clearTimeout(navTimer);
 });
-
-/**
- * The eight resize handles, mirroring ZCode's own set: four edges (a grip that
- * fades in on hover) and four corners, each carrying the direction it moves the
- * width / height by.
- */
-const RESIZE_HANDLES: ReadonlyArray<{
-  key: string;
-  className: string;
-  style?: Record<string, string>;
-  grip: string;
-  widthDirection: -1 | 0 | 1;
-  heightDirection: -1 | 0 | 1;
-}> = [
-  {
-    key: 'left',
-    className: 'top-0 cursor-ew-resize',
-    style: { left: '-6px', width: '6px', height: '100%' },
-    grip: 'pi pi-bars rotate-90',
-    widthDirection: -1,
-    heightDirection: 0
-  },
-  {
-    key: 'right',
-    className: 'top-0 cursor-ew-resize',
-    style: { right: '-6px', width: '6px', height: '100%' },
-    grip: 'pi pi-bars rotate-90',
-    widthDirection: 1,
-    heightDirection: 0
-  },
-  {
-    key: 'top',
-    className: 'left-0 cursor-ns-resize',
-    style: { top: '-6px', height: '6px', width: '100%' },
-    grip: 'pi pi-bars',
-    widthDirection: 0,
-    heightDirection: -1
-  },
-  {
-    key: 'bottom',
-    className: 'left-0 cursor-ns-resize',
-    style: { bottom: '-6px', height: '6px', width: '100%' },
-    grip: 'pi pi-bars',
-    widthDirection: 0,
-    heightDirection: 1
-  },
-  {
-    key: 'top-left',
-    className: 'cursor-nwse-resize',
-    style: { top: '-6px', left: '-6px', width: '12px', height: '12px' },
-    grip: '',
-    widthDirection: -1,
-    heightDirection: -1
-  },
-  {
-    key: 'top-right',
-    className: 'cursor-nesw-resize',
-    style: { top: '-6px', right: '-6px', width: '12px', height: '12px' },
-    grip: '',
-    widthDirection: 1,
-    heightDirection: -1
-  },
-  {
-    key: 'bottom-left',
-    className: 'cursor-nesw-resize',
-    style: { bottom: '-6px', left: '-6px', width: '12px', height: '12px' },
-    grip: '',
-    widthDirection: -1,
-    heightDirection: 1
-  },
-  {
-    key: 'bottom-right',
-    className: 'cursor-nwse-resize',
-    style: { bottom: '-6px', right: '-6px', width: '12px', height: '12px' },
-    grip: '',
-    widthDirection: 1,
-    heightDirection: 1
-  }
-];
-
-/** The canvas under the frame (the free-size mode's scroll viewport). */
-const canvasRef = ref<HTMLElement | null>(null);
-
-/**
- * The scale the frame is drawn at: an explicit zoom percentage, or — for `fit` —
- * down to the panel (1 while it fits). A zero-sized container (the first paint,
- * a hidden tab) reads as "fits", so nothing is scaled into nothing.
- */
-const frameScale = computed(() => {
-  const explicit = browserZoomScale(zoom.value);
-  if (explicit !== null) return explicit;
-  const canvas = canvasRef.value;
-  if (!canvas || !canvas.clientWidth || !canvas.clientHeight) return 1;
-  return Math.min(
-    1,
-    (canvas.clientWidth - 32) / viewport.value.width,
-    (canvas.clientHeight - 32) / viewport.value.height
-  );
-});
-
-/** In-flight drag (pointer capture; deltas divide by the render scale). */
-const drag = ref<{
-  pointerId: number;
-  startX: number;
-  startY: number;
-  start: { width: number; height: number };
-  widthDirection: -1 | 0 | 1;
-  heightDirection: -1 | 0 | 1;
-} | null>(null);
-
-/** The zoom picker's value (per instance). */
-const zoom = computed(() => store.browserFor(stateKey.value).zoom);
-
-watch([viewport, zoom, responsive], scheduleViewport, { deep: true });
-
-/**
- * The width / height inputs' text. Drafts, not the source of truth: a user types
- * intermediate values ("39" on the way to "390") that must not resize the frame,
- * so the store only sees what a `change` (Enter / blur) confirmed.
- */
-const draftWidth = ref(viewport.value.width);
-const draftHeight = ref(viewport.value.height);
-watch(
-  viewport,
-  next => {
-    draftWidth.value = next.width;
-    draftHeight.value = next.height;
-  },
-  { deep: true }
-);
-
-/** Commit the typed size (clamped by the store) and echo the clamped value back. */
-const applySize = (): void => {
-  store.setBrowserViewport(stateKey.value, {
-    width: Number(draftWidth.value) || viewport.value.width,
-    height: Number(draftHeight.value) || viewport.value.height
-  });
-  draftWidth.value = store.browserFor(stateKey.value).viewport.width;
-  draftHeight.value = store.browserFor(stateKey.value).viewport.height;
-};
-
-/**
- * Apply a zoom choice from the picker.
- * @param event The select's change.
- */
-const onZoomChange = (event: Event): void => {
-  store.setBrowserZoom(stateKey.value, (event.target as HTMLSelectElement).value as BrowserZoom);
-};
-
-/** Toggle free-size mode (entering keeps the instance's last size / zoom). */
-const toggleResponsive = (): void => {
-  store.setBrowserResponsive(stateKey.value, !responsive.value);
-};
-
-/**
- * Begin a resize drag: capture the pointer so the gesture survives leaving the
- * handle, and remember the size it started from.
- * @param handle The pressed handle.
- * @param event The pointerdown.
- */
-const beginResize = (handle: (typeof RESIZE_HANDLES)[number], event: PointerEvent): void => {
-  if (event.pointerType === 'mouse' && event.button !== 0) return;
-  event.preventDefault();
-  event.stopPropagation();
-  try {
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  } catch {
-    // Capture is best-effort (a browser without pointer capture still gets move events).
-  }
-  drag.value = {
-    pointerId: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    start: { ...viewport.value },
-    widthDirection: handle.widthDirection,
-    heightDirection: handle.heightDirection
-  };
-};
-
-/**
- * Apply a drag: the pointer delta in SCREEN px divided by the render scale, so
- * a scaled-down frame still follows the cursor 1:1.
- * @param event The pointermove.
- */
-const onResizeMove = (event: PointerEvent): void => {
-  const active = drag.value;
-  if (!active || active.pointerId !== event.pointerId) return;
-  if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
-    drag.value = null;
-    return;
-  }
-  const scale = frameScale.value > 0 ? frameScale.value : 1;
-  store.setBrowserViewport(stateKey.value, {
-    width: active.start.width + ((event.clientX - active.startX) / scale) * active.widthDirection,
-    height: active.start.height + ((event.clientY - active.startY) / scale) * active.heightDirection
-  });
-};
-
-/**
- * End a drag (pointerup / cancel / lost capture).
- * @param event The ending event.
- */
-const endResize = (event: PointerEvent): void => {
-  if (drag.value && drag.value.pointerId === event.pointerId) drag.value = null;
-};
-
-/**
- * Resize from the keyboard (arrows; Shift moves 10px at a time), ZCode's own
- * affordance for the handles.
- * @param handle The focused handle.
- * @param event The keydown.
- */
-const onResizeKey = (handle: (typeof RESIZE_HANDLES)[number], event: KeyboardEvent): void => {
-  const step = event.shiftKey ? 10 : 1;
-  const deltas: Record<string, [number, number]> = {
-    ArrowLeft: [-1, 0],
-    ArrowRight: [1, 0],
-    ArrowUp: [0, -1],
-    ArrowDown: [0, 1]
-  };
-  const delta = deltas[event.key];
-  if (!delta) return;
-  event.preventDefault();
-  store.setBrowserViewport(stateKey.value, {
-    width: viewport.value.width + delta[0] * step * (handle.widthDirection || 0),
-    height: viewport.value.height + delta[1] * step * (handle.heightDirection || 0)
-  });
-};
 
 /**
  * Open the page in a real browser window — the honest devtools story for an

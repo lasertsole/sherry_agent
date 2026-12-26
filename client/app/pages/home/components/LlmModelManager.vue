@@ -356,17 +356,15 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import LlmProfileRow from './LlmProfileRow.vue';
-import { MAX_TOKEN_GUARD_KEYS } from '@/constants/env';
 import { MAX_PROFILES_PER_GROUP } from '~/stores/llm-profiles';
 import type { ModelRoleEffective, ModelTestResult } from '~/composables/env';
 // Stable module specifiers so tests can vi.mock the composables (the unimport
 // injection is compile-time and leaves bare symbols unmockable).
 /* eslint-disable @typescript-eslint/no-restricted-imports */
 import { testModelProfile } from '~/composables/env';
-import { off, on } from '~/composables/mitt';
-import type { LocalModelDownload, ModelDownloadUpdate } from '~/composables/model-downloads';
-import { fetchModelDownloadsStatus, startModelDownload } from '~/composables/model-downloads';
 /* eslint-enable @typescript-eslint/no-restricted-imports */
+import { useLlmLocalDownload } from './use-llm-local-download';
+import { MIN_OUTPUT_TOKENS, PENALTY_MAX, PENALTY_MIN, PENALTY_STEP, useLlmParamSchema } from './use-llm-param-schema';
 
 const props = defineProps<{
   /** Env group this panel manages (e.g. `MAIN_LLM`, `TTI`). */
@@ -415,20 +413,6 @@ const helpOpen = ref(false);
 
 /** Group name → the four-language help message key. Every model category that
  * renders this manager has one; plain env groups never reach this component. */
-const GROUP_HELP_KEYS: Record<string, string> = {
-  MAIN_LLM: 'config.llm.modelHelp.main',
-  AUXILIARY_LLM: 'config.llm.modelHelp.auxiliary',
-  TASKFLOW_LLM: 'config.llm.modelHelp.taskflow',
-  COMPRESSION_LLM: 'config.llm.modelHelp.compression',
-  SUBAGENT_LLM: 'config.llm.modelHelp.subagent',
-  ITTT: 'config.llm.modelHelp.ittt',
-  VTTT: 'config.llm.modelHelp.vttt',
-  TTI: 'config.llm.modelHelp.tti',
-  RERANKER: 'config.llm.modelHelp.reranker',
-  EMBEDDING: 'config.llm.modelHelp.embedding',
-  STT: 'config.llm.modelHelp.stt'
-};
-const groupHelpKey = computed(() => GROUP_HELP_KEYS[props.group] ?? '');
 
 /** Profiles of this group (reactive). */
 const profiles = computed(() => store.listFor(props.group));
@@ -476,208 +460,6 @@ const localFlagKey = computed(() => props.keys.find(k => k.endsWith('_MODEL_LOCA
 const paramKeys = computed(() => props.keys.filter(k => k !== localFlagKey.value));
 
 /**
- * Whether a parameter carries the 200K context-window floor the backend refuses
- * to start below (only MAIN_LLM / AUXILIARY_LLM are guarded, not every
- * `*_MAX_TOKEN` key — the hint must not cry wolf on the free ones).
- * @param key
- */
-const guardedTokenKey = (key: string): boolean => (MAX_TOKEN_GUARD_KEYS as readonly string[]).includes(key);
-
-/** Sampling penalty range shared by the input attributes and the save guard. */
-const PENALTY_MIN = -2;
-const PENALTY_MAX = 2;
-const PENALTY_STEP = 0.1;
-
-/**
- * Whether a parameter is a per-model repetition-penalty override.
- * @param key
- */
-const isPenaltyKey = (key: string): boolean => key.endsWith('_FREQUENCY_PENALTY') || key.endsWith('_PRESENCE_PENALTY');
-
-/**
- * Localized label for a penalty field; other parameters keep their raw env key.
- * @param key
- */
-const penaltyLabel = (key: string): string =>
-  key.endsWith('_FREQUENCY_PENALTY') ? t('config.llm.frequencyPenalty') : t('config.llm.presencePenalty');
-
-/**
- * Localized label for one parameter field. The raw env key stays available as
- * the label's tooltip and, for unknown keys, as the label itself.
- * @param key
- */
-const paramLabel = (key: string): string => {
-  if (isPenaltyKey(key)) return penaltyLabel(key);
-  if (key.endsWith('_MAX_OUTPUT_TOKEN')) return t('config.llm.maxOutputLabel');
-  if (key.endsWith('_MAX_TOKEN')) return t('config.llm.maxContextLabel');
-  if (key.endsWith('_PROVIDER')) return t('config.llm.providerLabel');
-  if (key.endsWith('_API_BASE')) return t('config.llm.apiBaseLabel');
-  if (key.endsWith('_API_KEY')) return t('config.llm.apiKeyLabel');
-  if (key.endsWith('_ENABLE_THINKING')) return t('config.llm.enableThinkingLabel');
-  if (key.endsWith('_REASONING_EFFORT')) return t('config.llm.reasoningEffortLabel');
-  if (key.endsWith('_TEMPERATURE')) return t('config.llm.temperatureLabel');
-  if (key.endsWith('_TOP_P')) return t('config.llm.topPLabel');
-  if (key.endsWith('_MAX_RETRIES')) return t('config.llm.maxRetriesLabel');
-  if (key.endsWith('_TIMEOUT')) return t('config.llm.timeoutLabel');
-  // `*_API_NAME` also ends with `_NAME`: both name the provider-side model id.
-  if (key.endsWith('_NAME')) return t('config.llm.nameLabel');
-  return key;
-};
-
-/**
- * One-line explanation of a parameter field ('' when the field has none or is
- * covered by a dedicated hint — the 200K floor / penalty range / output cap
- * are rendered by their own paragraphs).
- * @param key
- */
-const paramHint = (key: string): string => {
-  if (key.endsWith('_PROVIDER')) return t('config.llm.providerHint');
-  if (key.endsWith('_API_BASE')) return t('config.llm.apiBaseHint');
-  if (key.endsWith('_API_KEY')) return t('config.llm.apiKeyHint');
-  if (key.endsWith('_ENABLE_THINKING')) return t('config.llm.enableThinkingHint');
-  if (key.endsWith('_REASONING_EFFORT')) return t('config.llm.reasoningEffortHint');
-  if (key.endsWith('_TEMPERATURE')) return t('config.llm.temperatureHint');
-  if (key.endsWith('_TOP_P')) return t('config.llm.topPHint');
-  if (key.endsWith('_MAX_RETRIES')) return t('config.llm.maxRetriesHint');
-  if (key.endsWith('_TIMEOUT')) return t('config.llm.timeoutHint');
-  if (key.endsWith('_NAME')) return t('config.llm.nameHint');
-  return '';
-};
-
-/**
- * Whether the draft's penalty value is non-empty and outside the valid range.
- * Empty is valid (it means "use the global default").
- * @param key
- */
-const isInvalidPenalty = (key: string): boolean => {
-  const raw = (draft.value[key] ?? '').trim();
-  if (!raw) return false;
-  const value = Number(raw);
-  return !Number.isFinite(value) || value < PENALTY_MIN || value > PENALTY_MAX;
-};
-
-/** Penalty fields currently blocking save/apply/test. */
-const invalidPenaltyKeys = computed(() => props.keys.filter(key => isPenaltyKey(key) && isInvalidPenalty(key)));
-
-/** The 8K business floor shared by every ``*_MAX_OUTPUT_TOKEN`` field. */
-const MIN_OUTPUT_TOKENS = 8192;
-
-/**
- * Whether a parameter is a per-family output cap.
- * @param key
- */
-const isOutputCapKey = (key: string): boolean => key.endsWith('_MAX_OUTPUT_TOKEN');
-
-/**
- * The draft's corresponding context window (`*_MAX_OUTPUT_TOKEN` →
- * `*_MAX_TOKEN`), or null when the family leaves it empty.
- * @param key Output-cap key.
- */
-const outputCapWindow = (key: string): number | null => {
-  const windowKey = key.replace('_MAX_OUTPUT_TOKEN', '_MAX_TOKEN');
-  const raw = String(draft.value[windowKey] ?? '').trim();
-  if (!raw) return null;
-  const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? value : null;
-};
-
-/**
- * Whether the draft's output cap is non-empty, below the 8K floor, or not
- * smaller than its model's context window. Empty is valid (provider default).
- * @param key
- */
-const isInvalidOutputCap = (key: string): boolean => {
-  const raw = String(draft.value[key] ?? '').trim();
-  if (!raw) return false;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < MIN_OUTPUT_TOKENS) return true;
-  const window = outputCapWindow(key);
-  return window !== null && value >= window;
-};
-
-/**
- * Keep the output-cap draft as a STRING: `v-model` on type=number casts the
- * value to a number, which would leak into the string-typed apply payload.
- * @param key
- * @param event Input event.
- */
-const onOutputCapInput = (key: string, event: Event): void => {
-  draft.value = {
-    ...draft.value,
-    [key]: (event.target as HTMLInputElement).value
-  };
-};
-
-/** Output-cap fields currently blocking save/apply/test. */
-const invalidOutputCapKeys = computed(() => props.keys.filter(key => isOutputCapKey(key) && isInvalidOutputCap(key)));
-
-/**
- * Reject a non-numeric keystroke BEFORE it reaches the input. `type=number`
- * still admits `e`/`E`/`+` (scientific notation), which parse as a number but
- * are not what a penalty field means; modifiers stay untouched so copy/paste
- * and select-all keep working.
- * @param event Keydown event.
- */
-const onPenaltyKeydown = (event: KeyboardEvent): void => {
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key.length > 1) return; // Backspace / Arrow / Tab / Enter / …
-  if (!/^[0-9.-]$/.test(event.key)) event.preventDefault();
-};
-
-/**
- * Accept only digits / one dot / a leading minus, and clamp a complete
- * out-of-range number as it is typed. A lone "-" stays in the draft so a
- * negative value can be completed; save/apply/test still treat it as invalid
- * until it parses.
- * @param key
- * @param event Native input event.
- */
-const onPenaltyInput = (key: string, event: Event): void => {
-  const input = event.target as HTMLInputElement;
-  const raw = input.value;
-  if (raw === '' || raw === '-') {
-    draft.value[key] = raw;
-    return;
-  }
-  const value = Number(raw);
-  if (!Number.isFinite(value)) {
-    // The browser hands back "" for an unparseable number, but a pasted
-    // multi-dot / multi-sign string can still slip through in some engines.
-    draft.value[key] = '';
-    input.value = '';
-    return;
-  }
-  if (value < PENALTY_MIN || value > PENALTY_MAX) {
-    const clamped = Math.min(PENALTY_MAX, Math.max(PENALTY_MIN, value));
-    const text = String(Number(clamped.toFixed(2)));
-    draft.value[key] = text;
-    input.value = text;
-    return;
-  }
-  draft.value[key] = raw;
-};
-
-/**
- * Clamp a penalty to the allowed range (and two decimals) on blur/change.
- * Empty and non-numeric input become empty, i.e. "unset".
- * @param key
- */
-const clampPenalty = (key: string): void => {
-  const raw = (draft.value[key] ?? '').trim();
-  if (!raw || raw === '-' || raw === '.') {
-    draft.value[key] = '';
-    return;
-  }
-  const value = Number(raw);
-  if (!Number.isFinite(value)) {
-    draft.value[key] = '';
-    return;
-  }
-  const clamped = Math.min(PENALTY_MAX, Math.max(PENALTY_MIN, value));
-  draft.value[key] = String(Number(clamped.toFixed(2)));
-};
-
-/**
  * The built-in "local model" entry: the group's live `.env` parameters with the
  * local flag forced on. Read-only in the UI (disabled inputs, no Save) but
  * applicable like any other model; absent for groups without a local flag.
@@ -717,99 +499,40 @@ const profileRows = computed(() => listEntries.value.filter(e => e.id !== LOCAL_
 /** Whether the built-in local entry is the one being viewed. */
 const isLocalEntrySelected = computed(() => selectedId.value === LOCAL_ENTRY_ID);
 
-// ── Local-model prefetch progress (the built-in local entry) ──────────────
-// The runtime downloads lazily on first use; this panel can prefetch the same
-// files and show byte progress. The worker pushes `model_download_updated`
-// frames to every live socket (no polling); this panel takes one REST snapshot
-// when it opens and after a socket reconnect.
-const localDownload = ref<LocalModelDownload | null>(null);
-const localDownloadBusy = ref(false);
-const localDownloadError = ref('');
-/** Bumped by every pushed frame; a slower REST snapshot must not regress it. */
-let localFrameSeq = 0;
-
-/**
- * Human-readable bytes for the download line.
- * @param bytes
- */
-function formatDownloadSize(bytes: number): string {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  return `${Math.max(0, Math.round(bytes / 1024 ** 2))} MB`;
-}
-
-async function refreshLocalDownload(): Promise<void> {
-  if (!isLocalEntrySelected.value) return;
-  const seqAtRequest = localFrameSeq;
-  try {
-    const payload = await fetchModelDownloadsStatus();
-    // A frame that arrived while the request was in flight is newer.
-    if (seqAtRequest !== localFrameSeq) return;
-    localDownload.value = payload?.models?.[downloadFamily.value] ?? null;
-    localDownloadError.value = '';
-  } catch {
-    localDownloadError.value = t('config.llm.localDownloadError');
-  }
-}
-
-function applyLocalDownloadFrame(payload: unknown): void {
-  const content = (payload as ModelDownloadUpdate | null)?.content;
-  if (content?.kind !== 'local' || content.family !== downloadFamily.value || !content.status) return;
-  localFrameSeq += 1;
-  localDownload.value = content.status;
-  localDownloadError.value = '';
-}
-
-function refreshOnSocketConnect(): void {
-  if (isLocalEntrySelected.value) void refreshLocalDownload();
-}
-
-async function downloadLocalModel(): Promise<void> {
-  localDownloadBusy.value = true;
-  localDownloadError.value = '';
-  const seqAtRequest = localFrameSeq;
-  try {
-    const state = await startModelDownload(downloadFamily.value);
-    if (state && seqAtRequest === localFrameSeq) localDownload.value = state;
-  } catch {
-    localDownloadError.value = t('config.llm.localDownloadError');
-  } finally {
-    localDownloadBusy.value = false;
-  }
-}
-
-watch(
-  isLocalEntrySelected,
-  selected => {
-    if (selected) void refreshLocalDownload();
-  },
-  { immediate: true }
-);
-on('ws:model_download_updated', applyLocalDownloadFrame);
-on('ws:connected', refreshOnSocketConnect);
-onBeforeUnmount(() => {
-  off('ws:model_download_updated', applyLocalDownloadFrame);
-  off('ws:connected', refreshOnSocketConnect);
-});
-
 /** The viewed entry: a saved profile, or the built-in local model. */
 const selected = computed(() =>
   isLocalEntrySelected.value ? localEntry.value : store.byId(props.group, selectedId.value)
 );
 
-/**
- * API keys are write-only: the backend never returns their value.
- * @param key
- */
-const isSecretKey = (key: string): boolean => key.endsWith('_API_KEY');
+const {
+  groupHelpKey,
+  guardedTokenKey,
+  isPenaltyKey,
+  penaltyLabel,
+  paramLabel,
+  paramHint,
+  isSecretKey,
+  secretConfigured,
+  isInvalidPenalty,
+  invalidPenaltyKeys,
+  isOutputCapKey,
+  isInvalidOutputCap,
+  onOutputCapInput,
+  invalidOutputCapKeys,
+  onPenaltyKeydown,
+  onPenaltyInput,
+  clampPenalty
+} = useLlmParamSchema({
+  t,
+  group: () => props.group,
+  keys: () => props.keys,
+  draft,
+  configuredSecrets: () => props.configuredSecrets,
+  selectedParams: () => selected.value?.params
+});
 
-/**
- * Whether a secret is already stored — either the backend reports one
- * (``configuredSecrets``) or the selected client profile still carries a key
- * the user typed earlier. The value itself is never rendered.
- * @param key
- */
-const secretConfigured = (key: string): boolean =>
-  props.configuredSecrets?.[key] === true || !!selected.value?.params[key]?.trim();
+const { localDownload, localDownloadBusy, localDownloadError, formatDownloadSize, downloadLocalModel } =
+  useLlmLocalDownload(t, isLocalEntrySelected, downloadFamily);
 
 /** The provider key of this group (any `*_PROVIDER` variant, e.g. `ITTT_model_PROVIDER`). */
 const providerKey = computed(() => props.keys.find(k => k.endsWith('_PROVIDER')) ?? '');
