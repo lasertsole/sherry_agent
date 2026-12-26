@@ -6,6 +6,9 @@ runs:
     - name: Install uv + Python 3.13
       uses: astral-sh/setup-uv@v6
       with:
+        # Pin uv so eight parallel ratchet jobs never hit the GitHub "latest
+        # release" API at once (that lookup is a transient-failure hotspot).
+        version: "0.13.7"
         python-version: "3.13"
         enable-cache: true
         cache-dependency-glob: uv.lock
