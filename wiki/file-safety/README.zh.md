@@ -168,7 +168,7 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 
 ## 🔒 子代理写范围（`writable_dirs`）
 
-`sessions_spawn(writable_dirs=[...])` 在子代理运行记录上冻结一份目录白名单。每条写路径——`write_file`、`patch_file`（单文件与多文件 patch）以及 `terminal`（`> `、`cp`、`mv`、`tee`）——都按 `session_id` 解析调用方，并在触及文件系统**之前**拒绝白名单外的目标，以 `ToolException` 告知代理去请求父代理放宽范围。读取从不受限；启用时 OS 沙箱仍是真正的屏障：这是应用层的补充，在 `sandbox=False` 时同样生效。
+`sessions_spawn(writable_dirs=[...])` 在子代理运行记录上冻结一份目录白名单。每条写路径——`write_file`、`patch_file`（单文件与多文件 patch）以及 `terminal`（`> `、`cp`、`mv`、`tee`）——都按 `session_id` 解析调用方，并在触及文件系统**之前**拒绝白名单外的目标，以 `ToolException` 告知代理去请求父代理放宽范围。读取从不受限；启用时 OS 沙箱仍是真正的屏障：这是应用层的补充，在 `sandbox=False` 时同样生效。未传 `writable_dirs` 时，主会话 spawn 默认取项目根目录，后代继承 requester 的冻结范围（`b740c56a`）；继承的范围只能缩窄、不能扩大。
 
 后代只能请求相同集合或其子集（`validate_writable_dirs`）；冗余的嵌套目录会被拒绝，第一层请求 `project_root` 之外的目录需经 HITL（无操作者的回合直接失败关闭）。该范围绝不是模型可以伪造的工具参数——它按 `session_id` 从运行记录中查得。失败或被杀的子代理仍会产出 handoff：`build_fallback_handoff` 把 `writable_dirs` 约束记入 `failed_branches`，`build_continuation_task` 把前一个子代理的 `success_steps` / `failed_branches` 喂给替换者，使其不必重复探索。TaskFlow 步骤在派发时把其 `allowed_paths` 映射到此范围。
 

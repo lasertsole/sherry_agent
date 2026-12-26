@@ -168,7 +168,7 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 
 ## 🔒 サブエージェントの書き込み範囲（`writable_dirs`）
 
-`sessions_spawn(writable_dirs=[...])` は子エージェントの実行レコードにディレクトリの許可リストを固定します。すべての書き込み経路——`write_file`、`patch_file`（単一ファイルと複数ファイル patch）、そして `terminal`（`> `、`cp`、`mv`、`tee`）——は `session_id` で呼び出し元を解決し、ファイルシステムに触れる**前**にリスト外のターゲットを拒否して、親に範囲の緩和を求めるよう `ToolException` でエージェントに伝えます。読み取りは制限されず、OS サンドボックスが有効なときは依然として真の障壁です。これは `sandbox=False` でも機能するアプリケーション層の補完です。
+`sessions_spawn(writable_dirs=[...])` は子エージェントの実行レコードにディレクトリの許可リストを固定します。すべての書き込み経路——`write_file`、`patch_file`（単一ファイルと複数ファイル patch）、そして `terminal`（`> `、`cp`、`mv`、`tee`）——は `session_id` で呼び出し元を解決し、ファイルシステムに触れる**前**にリスト外のターゲットを拒否して、親に範囲の緩和を求めるよう `ToolException` でエージェントに伝えます。読み取りは制限されず、OS サンドボックスが有効なときは依然として真の障壁です。これは `sandbox=False` でも機能するアプリケーション層の補完です。`writable_dirs` を省略すると、メインセッションの spawn はプロジェクトルートを既定値とし、子孫は requester の固定スコープを継承します（`b740c56a`）。継承した範囲は狭めることのみ可能で、広げることはできません。
 
 子孫は同じ集合またはその部分集合しか要求できず（`validate_writable_dirs`）、冗長な入れ子エントリは拒否されます。第一層が `project_root` 外のディレクトリを要求する場合は HITL を経由し（オペレータのいないターンは fail-closed）、範囲はモデルが偽装できるツール引数ではなく `session_id` で実行レコードから検索されます。失敗または強制終了した子エージェントも handoff を生成します。`build_fallback_handoff` が `writable_dirs` 制約を `failed_branches` に記録し、`build_continuation_task` が直前の子の `success_steps` / `failed_branches` を後継に渡すため、再探索しません。TaskFlow ステップはディスパッチ時に `allowed_paths` をこの範囲へマッピングします。
 

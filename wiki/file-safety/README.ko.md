@@ -168,7 +168,7 @@ str_replace 모드는 그대로입니다(`patch`가 비어 있으면 기존 경�
 
 ## 🔒 서브에이전트 쓰기 범위 (`writable_dirs`)
 
-`sessions_spawn(writable_dirs=[...])`은 자식 실행 레코드에 디렉터리 허용 목록을 고정합니다. 모든 쓰기 경로——`write_file`, `patch_file`(단일 파일 및 다중 파일 patch), 그리고 `terminal`(`> `, `cp`, `mv`, `tee`)——은 `session_id`로 호출자를 확인하고 파일 시스템에 닿기 **전에** 목록 밖 대상을 거부하며, 부모에게 범위 완화를 요청하도록 `ToolException`으로 에이전트에 알립니다. 읽기는 제한되지 않으며, OS 샌드박스가 켜져 있으면 여전히 실제 장벽입니다. 이는 `sandbox=False`에서도 동작하는 애플리케이션 수준의 보완입니다.
+`sessions_spawn(writable_dirs=[...])`은 자식 실행 레코드에 디렉터리 허용 목록을 고정합니다. 모든 쓰기 경로——`write_file`, `patch_file`(단일 파일 및 다중 파일 patch), 그리고 `terminal`(`> `, `cp`, `mv`, `tee`)——은 `session_id`로 호출자를 확인하고 파일 시스템에 닿기 **전에** 목록 밖 대상을 거부하며, 부모에게 범위 완화를 요청하도록 `ToolException`으로 에이전트에 알립니다. 읽기는 제한되지 않으며, OS 샌드박스가 켜져 있으면 여전히 실제 장벽입니다. 이는 `sandbox=False`에서도 동작하는 애플리케이션 수준의 보완입니다. `writable_dirs`를 생략하면 메인 세션 spawn은 프로젝트 루트를 기본값으로 사용하고, 하위 에이전트는 requester의 고정 범위를 상속합니다(`b740c56a`). 상속된 범위는 좁힐 수만 있고 넓힐 수는 없습니다.
 
 하위 에이전트는 같은 집합 또는 그 부분 집합만 요청할 수 있고(`validate_writable_dirs`), 중복된 중첩 항목은 거부되며, 첫 계층이 `project_root` 밖 디렉터리를 요청하면 HITL을 거칩니다(운영자가 없는 턴은 fail-closed). 범위는 모델이 위조할 수 있는 도구 인자가 아니라 `session_id`로 실행 레코드에서 조회됩니다. 실패하거나 종료된 자식도 handoff를 생성합니다. `build_fallback_handoff`가 `writable_dirs` 제약을 `failed_branches`에 기록하고 `build_continuation_task`가 이전 자식의 `success_steps` / `failed_branches`를 후속 에이전트에 전달해 재탐색을 막습니다. TaskFlow 단계는 디스패치 시 `allowed_paths`를 이 범위로 매핑합니다.
 
