@@ -148,11 +148,17 @@ class ProfileBinding:
             working when a class is monkeypatched).
         when: Optional predicate for a conditionally registered entry
             (``ExecutionAdvisorGate``).
+        depends_on: Declarative names of middleware specs that must be
+            registered earlier in the same profile. Pure documentation/validation
+            metadata: registration order is still driven by ``position`` so the
+            existing contiguous 0..N-1 contract stays intact; ``_validate_table``
+            checks any declared dependency against that order.
     """
 
     position: int
     build: Callable[[Any], Any]
     when: Callable[[], bool] | None = None
+    depends_on: tuple[str, ...] = ()
 
 
 class RequiredMiddlewareEntry(NamedTuple):
@@ -579,7 +585,11 @@ PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
     MiddlewareSpec(
         name="OutputSafetyFilter",
         cls=OutputSafetyFilter,
-        main=ProfileBinding(27, lambda _ctx: OutputSafetyFilter()),
+        main=ProfileBinding(
+            27,
+            lambda _ctx: OutputSafetyFilter(),
+            depends_on=("MessagePersistenceMiddleware",),
+        ),
     ),
     # The child profile triggers on message count AND the shared compression
     # line; both parameter sets are declared in the two builders above.
@@ -706,6 +716,22 @@ def _validate_table() -> None:
                 raise RuntimeError(
                     f"{spec.name} is required in the {profile} profile but has no {profile} binding"
                 )
+        # Declarative dependency check (additive): any spec that names a
+        # ``depends_on`` entry must be preceded by it in this profile's chain.
+        # ``position`` remains the single source of truth for ordering.
+        position_by_name = {spec.name: _binding_or_raise(spec, profile).position for spec in chain}
+        for spec in chain:
+            binding = _binding_or_raise(spec, profile)
+            for dep in binding.depends_on:
+                if dep not in position_by_name:
+                    raise RuntimeError(
+                        f"{spec.name} declares dependency on unknown {profile} middleware {dep!r}"
+                    )
+                if position_by_name[dep] >= binding.position:
+                    raise RuntimeError(
+                        f"{spec.name} declares dependency on {dep}, but {dep} is "
+                        f"registered at {position_by_name[dep]} >= {binding.position}"
+                    )
 
 
 _validate_table()

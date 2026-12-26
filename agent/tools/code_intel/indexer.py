@@ -21,6 +21,7 @@ from pathlib import Path
 from loguru import logger
 
 from agent.tools.pub_base import should_skip_dir
+from agent.tools.pub_base.sqlite_store import connect_sync
 from config.features.agent_side import CODE_INTEL, CodeIntelConfig
 
 from .extract import CallSite, SymbolDef, canonical_language, extract_symbols
@@ -239,12 +240,7 @@ class CodeIndexer:
 
     def _connect(self) -> sqlite3.Connection:
         """Open a WAL connection with ``busy_timeout`` as its first statement."""
-        Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self._db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout = 30000")
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
+        return connect_sync(self._db_path, mkdir=True, wal=True)
 
     def _ensure_schema(self, conn: sqlite3.Connection) -> None:
         if self._schema_ensured:

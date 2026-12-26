@@ -244,6 +244,41 @@ export default defineConfig([
     }
   },
   {
+    // db.ts facade exception: db.ts re-exports the split db/* Dexie domain
+    // modules. Those submodules are NOT auto-imported (Nuxt scans only the top
+    // level of composables/), so the facade must reference them relatively.
+    // Only relative paths inside the facade's own subtree become legal here;
+    // aliases and parent imports stay banned.
+    files: ['app/composables/db.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/composables', '@/composables/**', '~/composables', '~/composables/**'],
+              message:
+                'Nuxt auto-imports app/composables exports; use the symbol directly (type-only imports are allowed).',
+              allowTypeImports: true
+            },
+            {
+              group: ['~~/composables', '~~/composables/**', '@@/composables', '@@/composables/**'],
+              message:
+                'Nuxt auto-imports app/composables exports; use the symbol directly (type-only imports are allowed).',
+              allowTypeImports: true
+            },
+            {
+              group: ['../composables', '../composables/**', '../../composables', '../../composables/**', '../**'],
+              message:
+                'Composables are auto-imported; only ./db/* relative imports are allowed in the db facade (type-only imports are allowed).',
+              allowTypeImports: true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     // Code-quality audit 2.4 / F8: exported composables must declare explicit
     // return types so a future omission is caught by ESLint in CI (vue-tsc
     // infers return types and cannot see this debt). Scoped to top-level

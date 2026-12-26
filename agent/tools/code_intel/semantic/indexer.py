@@ -26,6 +26,7 @@ from typing import Any, Protocol
 
 from loguru import logger
 
+from agent.tools.pub_base.sqlite_store import connect_sync
 from config.features.agent_side import (
     CODE_INTEL,
     CODE_INTEL_SEMANTIC,
@@ -134,12 +135,7 @@ class SemanticIndexer:
     # -- infrastructure ----------------------------------------------------
 
     def _connect(self) -> sqlite3.Connection:
-        Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self._db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout = 30000")
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
+        return connect_sync(self._db_path, mkdir=True, wal=True)
 
     @staticmethod
     def _ensure_schema(conn: sqlite3.Connection) -> None:

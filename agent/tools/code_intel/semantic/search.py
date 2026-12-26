@@ -27,6 +27,7 @@ from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr
 
+from agent.tools.pub_base.sqlite_store import connect_sync
 from config.features.agent_side import (
     CODE_INTEL,
     CODE_INTEL_SEMANTIC,
@@ -222,10 +223,7 @@ class SemanticSearch:
         return max(1, min(requested, max_k))
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout = 30000")
-        return conn
+        return connect_sync(self._db_path)
 
     def _rerank(self, query: str, candidates: list[SemanticHit]) -> tuple[list[SemanticHit], bool]:
         """Rerank candidates with the existing reranker; fail-open to cosine order."""

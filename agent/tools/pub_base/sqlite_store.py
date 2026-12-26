@@ -33,12 +33,13 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import threading
 import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Awaitable, Callable, MutableMapping
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import aiosqlite
 from loguru import logger
@@ -58,8 +59,77 @@ class BaseSQLiteRepository(ABC):
     #: Human-readable store name used in the WAL-contention warning.
     wal_label: str = "sqlite store"
 
+    #: Typed declarations of the process-level namespace keys. These give the
+    #: formerly untyped ``globals()`` mapping a checked contract (a typo like
+    #: ``_BUSY_TIMEOUT_S`` now fails typing instead of raising KeyError at
+    #: runtime). Reads go through :meth:`_get`, which ALWAYS prefers the live
+    #: ``self._ns`` entry so tests that monkeypatch module attributes after
+    #: construction keep working; these class attributes are typed fallbacks
+    #: only, never a cached snapshot.
+    _DB_DIR: Path = Path(".")
+    _DB_PATH: str = ""
+    _BUSY_TIMEOUT_MS: int = 30_000
+    _BUSY_TIMEOUT_S: float = 30.0
+    _INIT_WAIT_TIMEOUT_S: float = 30.0
+    _initialized: bool = False
+    _init_loop: asyncio.AbstractEventLoop | None = None
+    _init_lock: asyncio.Lock | None = None
+    _sync_tables_ready: bool = False
+    _sync_init_lock: threading.Lock | None = None
+
     def __init__(self, namespace: MutableMapping[str, Any]) -> None:
         self._ns = namespace
+
+    def _get(self, key: str) -> Any:
+        """Read a namespace key, falling back to this class's typed declaration.
+
+        ``self._ns`` wins whenever present so late monkeypatches on the owning
+        module's ``globals()`` are observed on every read.
+        """
+        ns = self._ns
+        return ns[key] if key in ns else getattr(type(self), key)
+
+    # -- typed namespace accessors (reads only; writes stay on self._ns) ----
+
+    @property
+    def _db_path(self) -> str:
+        return cast(str, self._get("_DB_PATH"))
+
+    @property
+    def _db_dir(self) -> Path:
+        return cast(Path, self._get("_DB_DIR"))
+
+    @property
+    def _busy_timeout_ms(self) -> int:
+        return cast(int, self._get("_BUSY_TIMEOUT_MS"))
+
+    @property
+    def _busy_timeout_s(self) -> float:
+        return cast(float, self._get("_BUSY_TIMEOUT_S"))
+
+    @property
+    def _init_wait_timeout_s(self) -> float:
+        return cast(float, self._get("_INIT_WAIT_TIMEOUT_S"))
+
+    @property
+    def _initialized_flag(self) -> bool:
+        return cast(bool, self._get("_initialized"))
+
+    @property
+    def _init_loop_ref(self) -> asyncio.AbstractEventLoop | None:
+        return cast(asyncio.AbstractEventLoop | None, self._get("_init_loop"))
+
+    @property
+    def _init_lock_ref(self) -> asyncio.Lock | None:
+        return cast(asyncio.Lock | None, self._get("_init_lock"))
+
+    @property
+    def _sync_tables_ready_flag(self) -> bool:
+        return cast(bool, self._get("_sync_tables_ready"))
+
+    @property
+    def _sync_init_lock_ref(self) -> threading.Lock | None:
+        return cast(threading.Lock | None, self._get("_sync_init_lock"))
 
     # -- schema hooks ------------------------------------------------------
 
@@ -80,10 +150,9 @@ class BaseSQLiteRepository(ABC):
     @asynccontextmanager
     async def connect(self) -> AsyncGenerator[aiosqlite.Connection]:
         """Open a short-lived connection; busy_timeout is always the FIRST statement."""
-        ns = self._ns
-        db = await aiosqlite.connect(ns["_DB_PATH"])
+        db = await aiosqlite.connect(self._db_path)
         try:
-            await db.execute(f"PRAGMA busy_timeout = {ns['_BUSY_TIMEOUT_MS']}")
+            await db.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
             yield db
         finally:
             await db.close()
@@ -130,8 +199,7 @@ class BaseSQLiteRepository(ABC):
 
     async def _init_db(self) -> None:
         """One-time schema setup; safe to run concurrently (busy_timeout + IF NOT EXISTS)."""
-        ns = self._ns
-        db_dir: Path = ns["_DB_DIR"]
+        db_dir: Path = self._db_dir
         db_dir.mkdir(parents=True, exist_ok=True)
         async with self.connect() as db:
             await self.switch_to_wal_if_needed(db)
@@ -153,14 +221,11 @@ class BaseSQLiteRepository(ABC):
         stampede of concurrent DDL.
         """
         ns = self._ns
-        if ns["_initialized"]:
+        if self._initialized_flag:
             return
         loop = asyncio.get_running_loop()
-        if (
-            ns["_init_loop"] is not None
-            and ns["_init_loop"] is not loop
-            and ns["_init_loop"].is_closed()
-        ):
+        init_loop = self._init_loop_ref
+        if init_loop is not None and init_loop is not loop and init_loop.is_closed():
             # The owning loop died before its one-time init finished (event-loop
             # teardown can cancel a first-use init mid-statement). It can never
             # complete now: re-own the init on THIS loop instead of pointlessly
@@ -170,20 +235,22 @@ class BaseSQLiteRepository(ABC):
             ns["_init_loop"] = None
             ns["_init_lock"] = asyncio.Lock()
             self._on_owner_loop_died()
-        if ns["_init_loop"] is None:
+        init_loop = self._init_loop_ref
+        if init_loop is None:
             ns["_init_loop"] = loop
-        if ns["_init_loop"] is loop:
+            init_loop = loop
+        if init_loop is loop:
             async with ns["_init_lock"]:
-                if ns["_initialized"]:
+                if self._initialized_flag:
                     return
                 await self._init_db()
                 ns["_initialized"] = True
             return
         # Non-owning loop: wait for the owning loop to finish its one-time init.
-        deadline = time.monotonic() + ns["_INIT_WAIT_TIMEOUT_S"]
-        while not ns["_initialized"] and time.monotonic() < deadline:
+        deadline = time.monotonic() + self._init_wait_timeout_s
+        while not self._initialized_flag and time.monotonic() < deadline:
             await asyncio.sleep(0.01)
-        if not ns["_initialized"]:
+        if not self._initialized_flag:
             # Owning loop never finished (died mid-init): initialize ourselves.
             await self._init_db()
             ns["_initialized"] = True
@@ -197,14 +264,14 @@ class BaseSQLiteRepository(ABC):
         logged-and-swallowed contract of the sync read path.
         """
         ns = self._ns
-        if ns["_sync_tables_ready"]:
+        if self._sync_tables_ready_flag:
             return
         with ns["_sync_init_lock"]:
-            if ns["_sync_tables_ready"]:
+            if self._sync_tables_ready_flag:
                 return
-            db_dir: Path = ns["_DB_DIR"]
+            db_dir: Path = self._db_dir
             db_dir.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(str(ns["_DB_PATH"]), timeout=ns["_BUSY_TIMEOUT_S"])
+            conn = sqlite3.connect(str(self._db_path), timeout=self._busy_timeout_s)
             try:
                 for ddl in self._sync_table_ddls():
                     conn.execute(ddl)
@@ -214,6 +281,44 @@ class BaseSQLiteRepository(ABC):
             finally:
                 conn.close()
             ns["_sync_tables_ready"] = True
+
+
+# ── sync connection factory ─────────────────────────────────────────────────
+#
+# Stores whose call chain is synchronous stdlib ``sqlite3`` (e.g. code_intel)
+# cannot use :meth:`BaseSQLiteRepository.connect` (async aiosqlite). They share
+# this factory instead of repeating the same connect + PRAGMA sequence.
+
+DEFAULT_SQLITE_TIMEOUT_S = 30.0
+DEFAULT_SQLITE_BUSY_TIMEOUT_MS = 30_000
+
+
+def connect_sync(
+    db_path: str | Path,
+    *,
+    timeout_s: float = DEFAULT_SQLITE_TIMEOUT_S,
+    busy_timeout_ms: int = DEFAULT_SQLITE_BUSY_TIMEOUT_MS,
+    wal: bool = False,
+    mkdir: bool = False,
+) -> sqlite3.Connection:
+    """Open a sync sqlite3 connection with ``busy_timeout`` as its FIRST statement.
+
+    ``wal=True`` adds ``PRAGMA journal_mode=WAL``; ``mkdir=True`` creates the
+    parent directory first. Row factory is ``sqlite3.Row`` in all cases.
+    """
+    path = Path(db_path)
+    if mkdir:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=timeout_s)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute(f"PRAGMA busy_timeout = {busy_timeout_ms}")
+        if wal:
+            conn.execute("PRAGMA journal_mode=WAL")
+    except Exception:
+        conn.close()
+        raise
+    return conn
 
 
 # ── transient-lock retry ────────────────────────────────────────────────────

@@ -204,7 +204,7 @@ interface ProjectRow {
 
 const { t } = useI18n({ useScope: 'local', messages });
 const route = useRoute();
-const sessionId = computed(() => String(route.params.sid ?? ''));
+const sessionId = useSessionContext() ?? computed(() => String(route.params.sid ?? ''));
 
 const loading = ref(false);
 const saving = ref(false);

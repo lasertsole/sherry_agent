@@ -11,6 +11,15 @@ import type { MessageItem, HitlRequestData } from '../pages/home/type';
 import type { MultiModalMessage } from '@/types/message';
 import type { ChatController } from './messages';
 import type { AgentChunkType, AgentSocket, QueuedAckInfo, QueuedInfo, TurnStartedInfo } from './bridge';
+import type {
+  ContinueAckPayload,
+  EditAckPayload,
+  ResumablePayload,
+  StreamReconnectingPayload,
+  StreamResumedPayload
+} from './bridge/chat-frame-payloads';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports
+import { narrowFrame } from './bridge/chat-frame-payloads';
 import type { StreamChunkMeta } from './use-stream-chunks';
 import type { DraftPersistence } from './use-draft-persistence';
 import type { ActiveTurnSnapshot } from './messages';
@@ -198,11 +207,7 @@ export function useChatStream(deps: ChatStreamDeps): UseChatStreamReturn {
   // mitt Handler<unknown> requires the (event: unknown) signature; narrow the broadcast payload manually
   // (bridge.sendChatMessageWs emits { sessionId?, attempt?, maxAttempts? }).
   const onStreamReconnecting = (event: unknown) => {
-    const payload = (typeof event === 'object' && event !== null ? event : {}) as {
-      sessionId?: string;
-      attempt?: number;
-      maxAttempts?: number;
-    };
+    const payload = narrowFrame<StreamReconnectingPayload>(event);
     const current = sessionId.value || 'default';
     if (payload?.sessionId && payload.sessionId !== current) return;
     reconnectState.value = { attempt: payload?.attempt ?? 1, max: payload?.maxAttempts ?? 3 };
@@ -278,15 +283,7 @@ export function useChatStream(deps: ChatStreamDeps): UseChatStreamReturn {
    * @param event
    */
   const onStreamResumed = (event: unknown) => {
-    const payload = (typeof event === 'object' && event !== null ? event : {}) as {
-      sessionId?: string;
-      status?: string;
-      text?: string;
-      hasReasoning?: boolean;
-      seq?: number;
-      turnId?: string;
-      turnNum?: number;
-    };
+    const payload = narrowFrame<StreamResumedPayload>(event);
     if (payload.sessionId && payload.sessionId !== mySid) return;
     if (payload.status === 'ok') {
       // The legacy reply path already has the send's watchdog running.
@@ -651,7 +648,7 @@ export function useChatStream(deps: ChatStreamDeps): UseChatStreamReturn {
    * @param event Raw mitt payload.
    */
   const onResumable = (event: unknown) => {
-    const payload = (typeof event === 'object' && event !== null ? event : {}) as { sessionId?: string };
+    const payload = narrowFrame<ResumablePayload>(event);
     if (payload.sessionId && payload.sessionId !== mySid) return;
     // The user's own Stop clears `streamingTurn` immediately (the button flips
     // back before any frame arrives), so a stopped frame usually lands with no
@@ -674,11 +671,7 @@ export function useChatStream(deps: ChatStreamDeps): UseChatStreamReturn {
    * @param event Raw mitt payload.
    */
   const onContinueAck = (event: unknown) => {
-    const payload = (typeof event === 'object' && event !== null ? event : {}) as {
-      sessionId?: string;
-      ok?: boolean;
-      reason?: string | null;
-    };
+    const payload = narrowFrame<ContinueAckPayload>(event);
     if (payload.sessionId && payload.sessionId !== mySid) return;
     if (payload.ok === true) return;
     settleNoActiveTurn();
@@ -706,12 +699,7 @@ export function useChatStream(deps: ChatStreamDeps): UseChatStreamReturn {
    * @param event Raw mitt payload.
    */
   const onEditAck = (event: unknown) => {
-    const payload = (typeof event === 'object' && event !== null ? event : {}) as {
-      sessionId?: string;
-      ok?: boolean;
-      reason?: string | null;
-      rollbackSkipped?: boolean;
-    };
+    const payload = narrowFrame<EditAckPayload>(event);
     if (payload.sessionId && payload.sessionId !== mySid) return;
     if (payload.ok === true) {
       if (payload.rollbackSkipped === true) toastWarn(t('errors.editRollbackSkipped'));

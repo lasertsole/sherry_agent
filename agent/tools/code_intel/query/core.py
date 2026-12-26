@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from agent.tools.pub_base.sqlite_store import connect_sync
 from config.features.agent_side import CODE_INTEL, CodeIntelConfig
 
 from ..indexer import CodeIndexer, IndexResult, levenshtein
@@ -72,10 +73,7 @@ class CodeQuery:
     # -- infrastructure ----------------------------------------------------
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout = 30000")
-        return conn
+        return connect_sync(self._db_path)
 
     def _ensure_index(self, root: Path) -> IndexResult:
         """Build or refresh the incremental index for *root* (no-op when unchanged)."""

@@ -15,7 +15,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { SessionPresetBinding } from '@/composables/db';
 import { logUtil } from '~/utils/log';
@@ -50,5 +50,5 @@ const loadBinding = async () => {
   }
 };
 
-watch(() => props.sessionId, loadBinding, { immediate: true });
+useResource(() => props.sessionId, loadBinding, { immediate: true });
 </script>

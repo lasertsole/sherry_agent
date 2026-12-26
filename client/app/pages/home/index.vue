@@ -526,9 +526,9 @@ const toolbarCommands = buildHomeToolbarCommands(toolbarContext);
 const uiStore = useUiStore();
 /** The shell's route: its `sid` param says which session the main area shows. */
 const route = useRoute();
-
 /** The session the main area shows (the route's `sid`). */
 const openSessionId = computed(() => String(route.params.sid ?? ''));
+provideSessionContext(openSessionId);
 
 /** Left-sidebar navigation registry (UI upgrade S1). */
 const navStore = useNavStore();
@@ -651,10 +651,7 @@ const handleCloseRightTab = (tab: RightSidebarTab): void => {
   // Keep it in the strip's recent-tabs menu (per-session or global).
   rightSidebarStore.rememberClosed(tab, openSessionId.value);
   rightSidebarStore.closeTab(tab.id);
-  if (!rightSidebarStore.activeTabId && !chatFloat.floating) {
-    rightSidebarStore.maximized = false;
-    rightSidebarStore.collapsed = true;
-  }
+  if (!rightSidebarStore.activeTabId && !chatFloat.floating) rightSidebarStore.collapse();
 };
 /** Mandatory new-session preset dialog state (shared with every New Chat entry point). */
 const newSession = useNewSessionStore();

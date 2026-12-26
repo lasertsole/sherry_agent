@@ -15,6 +15,7 @@ import type {
   OnQueuedCallback,
   StreamController
 } from './chat-types';
+import type { ContinueAckPayload, EditAckPayload } from './chat-frame-payloads';
 
 /** Ack payload for the queue-management frames (`queued_cancelled` / `queued_updated` / `send_now_ack`). */
 export interface QueuedAckInfo {
@@ -102,6 +103,10 @@ export interface AgentSocketHandlers {
   onTerminalBgKillAck?: (info: TerminalBgKillAckInfo) => void;
   /** `safety_filter` -> a live-stream filter decision (banner/toast). */
   onSafetyFilter?: (info: SafetyFilterInfo) => void;
+  /** Optional typed `continue_generation_ack` hook, parallel to the mitt `ws:continue_ack` event. */
+  onContinueAck?: (payload: ContinueAckPayload) => void;
+  /** Optional typed `edit_message_ack` hook, parallel to the mitt `ws:edit_ack` event. */
+  onEditAck?: (payload: EditAckPayload) => void;
 }
 
 /**

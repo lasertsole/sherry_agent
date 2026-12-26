@@ -18,6 +18,7 @@ export function isTauri(): boolean {
 
 // ── Lazy Tauri imports ───────────────────────────────────
 import { logUtil } from '~/utils/log';
+import type { TauriCommandLike } from './tauri-commands';
 
 export async function getInvoke() {
   const { invoke } = await import('@tauri-apps/api/core');
@@ -39,7 +40,10 @@ export type NativeInvokeResult<T> = { kind: 'native'; value: T } | null;
  * @param command
  * @param args
  */
-export async function invokeNative<T>(command: string, args?: Record<string, unknown>): Promise<NativeInvokeResult<T>> {
+export async function invokeNative<T>(
+  command: TauriCommandLike,
+  args?: Record<string, unknown>
+): Promise<NativeInvokeResult<T>> {
   if (!isTauri()) return null;
   const invoke = await getInvoke();
   try {

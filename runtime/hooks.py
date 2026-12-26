@@ -144,7 +144,10 @@ __all__ = [
     "MODEL_CALL_OBSERVED",
     "WS_ACTIVE_TASKS",
     "WS_PUSH",
+    "HOOK_NAMES",
     "clear",
+    "is_registered",
+    "registered_names",
     "register",
     "resolve",
     "unregister",
@@ -184,7 +187,41 @@ MODEL_CALL_OBSERVED = "model_call_observed"
 #: Fail-open around the call — observation never interrupts tool execution.
 TOOL_BATCH_OBSERVED = "tool_batch_observed"
 
+#: All documented hook names. Registration still accepts arbitrary strings
+#: (eval harnesses and tests use ad-hoc names), so this is an audit reference,
+#: not a runtime whitelist.
+HOOK_NAMES: frozenset[str] = frozenset(
+    {
+        RECORD_TRAJECTORY_EVENT,
+        READ_TRAJECTORY,
+        GET_CURRENT_TURN_ID,
+        MEETING_EVENT_PUSH,
+        MAYBE_TRIGGER_AUTO_TURN,
+        AUTO_TURN_MODULE,
+        WS_ACTIVE_TASKS,
+        WS_PUSH,
+        SCAN_SKILL,
+        BUILD_REJECT_MESSAGE,
+        BUILD_BACKGROUND_AGENT_TOOLS,
+        BROWSER_MANAGER,
+        TRAJECTORY_EVENT_PUSH,
+        TOOL_CALL_OBSERVED,
+        MODEL_CALL_OBSERVED,
+        TOOL_BATCH_OBSERVED,
+    }
+)
+
 _registry: dict[str, Callable[..., Any]] = {}
+
+
+def is_registered(name: str) -> bool:
+    """Return whether ``name`` currently has a registered handler."""
+    return name in _registry
+
+
+def registered_names() -> frozenset[str]:
+    """Snapshot of currently registered hook names (auditing / diagnostics)."""
+    return frozenset(_registry)
 
 
 def register(name: str, fn: Callable[..., Any]) -> None:

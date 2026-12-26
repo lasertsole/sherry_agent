@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from superagent.core.ports import (
     Assessor,
@@ -17,6 +17,12 @@ from superagent.core.ports import (
     SourceScope,
 )
 from superagent.core.model import Trigger
+
+if TYPE_CHECKING:
+    # Type-only back-reference: `Engine` imports these parts, so a runtime
+    # import here would close a cycle. Deferred annotations keep the runtime
+    # graph acyclic while giving `self.engine` its concrete type.
+    from superagent.core.engine import Engine
 
 
 @dataclass
@@ -36,7 +42,12 @@ class EngineOptions:
 
 
 class EnginePart:
-    """Base class for the five one-way-dependent Engine parts."""
+    """Base class for the five one-way-dependent Engine parts.
 
-    def __init__(self, engine: Any) -> None:
+    ``engine`` is a back-reference to the owning facade, shared by all parts;
+    the concrete type is bound only under ``TYPE_CHECKING`` to keep the import
+    graph one-way.
+    """
+
+    def __init__(self, engine: Engine) -> None:
         self.engine = engine

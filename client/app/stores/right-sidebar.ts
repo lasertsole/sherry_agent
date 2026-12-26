@@ -114,20 +114,10 @@ export function groupOfKind(kind: RightSidebarPanelKind): PanelGroup {
   return 'config';
 }
 
-/**
- * Which group a tab belongs to: the CURRENT SESSION's own views (things read from
- * the active session — its persona preset, a file of its project directory, a
- * commit diff of that directory) versus the process-wide tools (settings editors
- * and the runtime viewers), which apply everywhere.
- */
+/** Current-session views (persona preset, project file, commit diff) vs process-wide tools. */
 export type RightSidebarScope = 'session' | 'global';
 
-/**
- * Scope per panel kind — the strip groups tabs by this, and callers never pass a
- * scope (a kind has exactly one home). What a session's own directory produced is
- * session-scoped: the preset viewer, the file viewer (a file of that directory)
- * and a commit diff read from it.
- */
+/** Scope per panel kind: a kind has exactly one home, so callers never pass a scope. */
 const SCOPE_BY_KIND: Record<RightSidebarPanelKind, RightSidebarScope> = {
   logs: 'global',
   stats: 'global',
@@ -416,6 +406,12 @@ export const useRightSidebarStore = defineStore(
     /** Expand without toggling (used when a menu entry opens a tab). */
     function expand(): void {
       collapsed.value = false;
+    }
+
+    /** Collapse without toggling (used when the last tab closes). */
+    function collapse(): void {
+      collapsed.value = true;
+      maximized.value = false;
     }
 
     /** Maximize / restore the panel (fills the viewport while maximized). */
@@ -829,6 +825,7 @@ export const useRightSidebarStore = defineStore(
       toggle,
       toggleMaximized,
       expand,
+      collapse,
       setWidth,
       fitToViewport,
       openTab,

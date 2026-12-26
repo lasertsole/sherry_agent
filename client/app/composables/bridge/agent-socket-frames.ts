@@ -13,6 +13,7 @@ import { isHitlInterruptData } from './chat-types';
 import { createWsMessageHandler } from '../ws-message';
 import { emit } from '../mitt';
 import type { AgentSocketHandlers } from './agent-socket-types';
+import type { ContinueAckPayload, EditAckPayload } from './chat-frame-payloads';
 import { logUtil } from '~/utils/log';
 
 /** Mutable state + sinks of the owning socket, injected per frame. */
@@ -214,11 +215,15 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
     },
     continue_generation_ack: data => {
       const content = (data.content ?? {}) as { ok?: unknown; reason?: unknown };
-      emit('ws:continue_ack', {
+      const payload: ContinueAckPayload = {
         sessionId: data.session_id ?? ctx.sessionId,
         ok: content.ok === true,
         reason: typeof content.reason === 'string' ? content.reason : null
-      });
+      };
+      emit('ws:continue_ack', payload);
+      // Typed per-session hook, parallel to the mitt event (no removal of the
+      // existing bus contract); consumers opt in without changing global fanout.
+      ctx.handlers.onContinueAck?.(payload);
     },
     edit_message_ack: data => {
       const content = (data.content ?? {}) as {
@@ -226,12 +231,14 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
         reason?: unknown;
         rollback_skipped?: unknown;
       };
-      emit('ws:edit_ack', {
+      const payload: EditAckPayload = {
         sessionId: data.session_id ?? ctx.sessionId,
         ok: content.ok === true,
         reason: typeof content.reason === 'string' ? content.reason : null,
         rollbackSkipped: content.rollback_skipped === true
-      });
+      };
+      emit('ws:edit_ack', payload);
+      ctx.handlers.onEditAck?.(payload);
     },
     stream_resume: data => {
       const content = (data.content ?? {}) as {

@@ -1,6 +1,9 @@
 import json
 import sqlite3
+import sys
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 from pathlib import Path
 from loguru import logger
@@ -325,6 +328,64 @@ class StateRegisterDB(SessionRegister):
 
 
 state_register_db = StateRegisterDB()
+
+
+# ── injectable state-register accessors (additive seam) ──────────────────────
+#
+# Callers in ``agent/**`` import the process-level singletons directly. That
+# works, but leaves no injection point for isolating a task/subgraph without
+# monkeypatching module attributes globally. These accessors offer an opt-in
+# ContextVar override while preserving the existing patch contract: when no
+# override is active they dynamically read the ``runtime`` package attribute,
+# so ``monkeypatch.setattr(runtime, "state_register_mem", fake)`` (used across
+# the test suite) is still honored.
+
+_state_register_mem_override: ContextVar[StateRegisterMeM | None] = ContextVar(
+    "state_register_mem_override", default=None
+)
+_state_register_db_override: ContextVar[StateRegisterDB | None] = ContextVar(
+    "state_register_db_override", default=None
+)
+
+
+def _resolve_register(attr: str, override: ContextVar[Any], fallback: Any) -> Any:
+    injected = override.get()
+    if injected is not None:
+        return injected
+    runtime_pkg = sys.modules.get("runtime")
+    if runtime_pkg is not None:
+        patched = getattr(runtime_pkg, attr, None)
+        if patched is not None:
+            return patched
+    return fallback
+
+
+def get_state_register_mem() -> StateRegisterMeM:
+    """Return the active in-memory state register (ContextVar > runtime attr > singleton)."""
+    return _resolve_register("state_register_mem", _state_register_mem_override, state_register_mem)
+
+
+def get_state_register_db() -> StateRegisterDB:
+    """Return the active SQLite state register (ContextVar > runtime attr > singleton)."""
+    return _resolve_register("state_register_db", _state_register_db_override, state_register_db)
+
+
+@contextmanager
+def state_register_override(
+    *,
+    mem: StateRegisterMeM | None = None,
+    db: StateRegisterDB | None = None,
+):
+    """Temporarily inject isolated state registers for the current context."""
+    mem_token = _state_register_mem_override.set(mem) if mem is not None else None
+    db_token = _state_register_db_override.set(db) if db is not None else None
+    try:
+        yield
+    finally:
+        if db_token is not None:
+            _state_register_db_override.reset(db_token)
+        if mem_token is not None:
+            _state_register_mem_override.reset(mem_token)
 
 
 class ContextEpoch:
