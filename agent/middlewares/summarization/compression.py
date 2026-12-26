@@ -48,6 +48,7 @@ from .state_aliases import (
 from .thresholds import resolve_compression_threshold, resolve_truncate_threshold
 from .summarization_components import MessageTruncator, OrphanPairRepairer, find_tool_name
 from .summary_doc import SummaryDoc
+from .task_anchor import _inject_current_subagent_task_snapshot
 from .summary_generation import (
     _SUMMARY_CLOSE_TAG,
     _SUMMARY_LC_SOURCE,
@@ -177,43 +178,6 @@ def _candidate_restore_paths(
                     seen.add(resolved)
                     candidates.append((resolved, "utf-8"))
     return candidates
-
-
-_SUBAGENT_TASK_META_KEY = "subagent_task"
-
-
-def _is_subagent_task_message(message: BaseMessage) -> bool:
-    """True for the child's initial task HumanMessage (tagged at spawn)."""
-    meta = getattr(message, "metadata", None) or {}
-    return isinstance(meta, dict) and bool(meta.get(_SUBAGENT_TASK_META_KEY))
-
-
-def _inject_subagent_task_anchor(
-    final_messages: list[BaseMessage],
-    original_messages: Sequence[BaseMessage],
-) -> list[BaseMessage]:
-    """Keep the child's task message visible after compression.
-
-    The task no longer lives in the child's SystemMessage (it rides in the
-    initial HumanMessage so chained steps can append like user turns), so a
-    compaction that summarizes that message away would hide the requirements.
-    Re-insert the tagged task message after the summary pair / before the
-    preserved tail whenever it is no longer present. Non-child sessions carry
-    no tagged message and are returned unchanged.
-    """
-    if any(_is_subagent_task_message(message) for message in final_messages):
-        return final_messages
-    anchor = next(
-        (message for message in original_messages if _is_subagent_task_message(message)),
-        None,
-    )
-    if anchor is None:
-        return final_messages
-    insert_at = 0
-    for index, message in enumerate(final_messages):
-        if getattr(message, "additional_kwargs", {}).get("lc_source") == _SUMMARY_LC_SOURCE:
-            insert_at = index + 1
-    return [*final_messages[:insert_at], anchor, *final_messages[insert_at:]]
 
 
 #: Post-compaction notes hint budget (bytes), matching Codex's thread_hint.
@@ -688,7 +652,9 @@ class CompressionMixin:
             final_messages = self._inject_recovery_context(final_messages, recovery_ctx, session_id)
 
         final_messages = _restore_recent_files(final_messages, original_messages, session_id)
-        final_messages = _inject_subagent_task_anchor(final_messages, original_messages)
+        final_messages = _inject_current_subagent_task_snapshot(
+            final_messages, original_messages, session_id
+        )
         final_messages = _restore_notes_thread_hint(final_messages, session_id)
 
         self._record_compression(session_id, original_messages, final_messages, strategy_used)
@@ -791,7 +757,9 @@ class CompressionMixin:
         final_messages = await asyncio.to_thread(
             _restore_recent_files, final_messages, original_messages, session_id
         )
-        final_messages = _inject_subagent_task_anchor(final_messages, original_messages)
+        final_messages = _inject_current_subagent_task_snapshot(
+            final_messages, original_messages, session_id
+        )
         final_messages = await asyncio.to_thread(
             _restore_notes_thread_hint, final_messages, session_id
         )

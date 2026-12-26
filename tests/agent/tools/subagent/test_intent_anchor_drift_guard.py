@@ -109,8 +109,17 @@ async def test_task_humanmessage_has_origin_user(monkeypatch: pytest.MonkeyPatch
     from langchain_core.messages import HumanMessage
 
     seen: list[list] = []
+    snapshots: list[object] = []
 
     async def _fake_build_child(**_: object):
+        from runtime import StateKey, state_register_mem
+
+        snapshots.append(
+            state_register_mem.get_state(
+                run.child_session_key, StateKey.SUBAGENT_CURRENT_TASK, None
+            )
+        )
+
         class _Agent:
             async def ainvoke(self, input: dict, config: dict) -> dict:
                 seen.append(input["messages"])
@@ -166,7 +175,20 @@ async def test_task_humanmessage_has_origin_user(monkeypatch: pytest.MonkeyPatch
     meta = getattr(task_message, "metadata", None) or task_message.additional_kwargs.get(
         "metadata", {}
     )
-    assert meta == {"origin": "user", "subagent_task": True}
+    assert meta == {
+        "origin": "user",
+        "subagent_task": True,
+        "task_run_id": run.run_id,
+        "task_flow_id": "",
+        "task_step_id": "",
+    }
+    assert snapshots, "current task snapshot was not stored before child build"
+    snapshot = snapshots[0]
+    assert isinstance(snapshot, dict)
+    assert snapshot["run_id"] == run.run_id
+    assert snapshot["task_text"] == _TASK
+    assert snapshot["flow_id"] == ""
+    assert snapshot["step_id"] == ""
 
 
 def test_compression_labels_task_as_user():
@@ -192,7 +214,9 @@ def test_compression_labels_task_as_user():
 
 def test_acceptance_written_on_spawn(monkeypatch: pytest.MonkeyPatch):
     session = f"agent:main:subagent:{uuid.uuid4().hex[:12]}"
-    monkeypatch.setattr(spawn_lifecycle, "_extract_acceptance", lambda _t: ["must pass tests"])
+    from agent.tools.subagent.spawn import task_state
+
+    monkeypatch.setattr(task_state, "extract_acceptance", lambda _t: ["must pass tests"])
     acceptance = spawn_lifecycle._store_acceptance(session, _TASK)
     assert acceptance == ["must pass tests"]
     assert state_register_mem.get_state(session, spawn_lifecycle._ACCEPTANCE_KEY) == acceptance

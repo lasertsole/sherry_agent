@@ -153,7 +153,7 @@
 
 完成判别器（`spawn/completion_judge.py`）是子代理层门禁。温度为 `0` 的辅助 LLM 接收任务、子代理最新回复（截断至 `8000` 字符；这是未设置时的旧基线，会随 serving model 的输出预算缩放）、子会话的验证证据摘要以及任务的验收条款，返回 `DONE`、`CONTINUE` 或 `DRIFTED` 及一句话理由；`CONTINUE` 携带一段续轮提示，`DRIFTED` 携带 `drift_correction` 纠偏指令。解析逐级安全降级——先做 JSON 修复，再做正则扫描——任何模型错误或不可用输出都以显式失败开放理由按 `DONE` 终结。
 
-**任务锚钉。** 子代理任务放在初始任务 `HumanMessage` 中（标记 `metadata.origin="user"` 与 `subagent_task=true`），不再放进 system prompt：system prompt 保持无任务、在复用子会话的多个 step 之间字节稳定。压缩中间件会在摘要后把这条带标记的任务消息作为完整锚点重新注入，因此压缩不会隐藏需求。spawn 时，从任务提取的规范性条款双写到子代理 state register 的 `subagent_task_acceptance` 键下并展示给判官；子会话状态释放时删除该键。
+**任务锚钉。** 子代理任务放在初始任务 `HumanMessage` 中（标记 `metadata.origin="user"` 与 `subagent_task=true`），不再放进 system prompt：system prompt 保持无任务、在复用子会话的多个 step 之间字节稳定。spawn 时，最终完整 `user_message` 还会双写到子代理 state register 的 `subagent_current_task` 键（含 `run_id` / `flow_id` / `step_id`；非 TaskFlow 子代理的 flow/step 字段为空），初始任务消息也带对应的 `task_run_id` / `task_flow_id` / `task_step_id` metadata。压缩后在 summary pair 之后重建当前 run 的快照（`task_snapshot=true`）；若当前原始 anchor 仍在 preserved tail 中则保留且不重复插入；旧 step 只作为历史，不会被重新补回。无 state 的老 session 回退到最后一个带 `subagent_task` 标记的消息。spawn 时，从任务提取的规范性条款双写到子代理 state register 的 `subagent_task_acceptance` 键下并展示给判官；子会话状态释放时删除该键。
 
 只要某次 spawn 的预算大于一轮，goal loop 就会运行；预算取 `COMPLETION_JUDGE["goal_max_turns"]`（默认 `5`），且计入第一轮。每次 spawn 的 `goal_max_turns` 参数可覆盖它。收到 `CONTINUE` 时，判别器的提示会作为下一条 `HumanMessage` 注入**同一 checkpoint 线程**，因此续轮延续的是同一个子对话，而不是新开一个。
 

@@ -301,6 +301,9 @@ class StateKey(StrEnum):
     #: The current step's business output_schema for the child model-call
     #: response_format injection middleware (None = no business schema).
     STEP_OUTPUT_SCHEMA = "step_output_schema"
+    #: Current run's exact task HumanMessage snapshot for compression recovery.
+    #: Dual-written mem + DB; cleared on child release (run_id-guarded).
+    SUBAGENT_CURRENT_TASK = "subagent_current_task"
     #: Transient model-facing warning produced by a full todo replacement that
     #: dropped a flow root and auto-cancelled the orphaned flow(s).
     TODO_REFERENCE_WARNING = "todo_reference_warning"

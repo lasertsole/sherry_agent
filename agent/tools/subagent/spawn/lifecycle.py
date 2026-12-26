@@ -50,51 +50,14 @@ from .handoff import (
 )
 from .ptc_prefill import _try_ptc_prefill
 
-# Acceptance checklist extracted from the task at spawn time. Stored in the
-# child's state bucket so the completion judge can compare the work against the
-# original task's normative clauses, and so a drift correction can quote them.
-# Cleared when the child's session state is released (done/failure/timeout/kill).
-_ACCEPTANCE_KEY = "subagent_task_acceptance"
-
-
-def _extract_acceptance(task_text: str) -> list[str]:
-    """Normative clauses from the task, capped for judge/correction prompts."""
-    try:
-        from agent.tools.taskflow.checklist_extractor import extract_acceptance_checklist
-
-        return extract_acceptance_checklist(task_text)[:8]
-    except Exception:  # noqa: BLE001 - acceptance is advisory, never block a spawn
-        logger.debug("acceptance extraction failed", exc_info=True)
-        return []
-
-
-def _store_acceptance(child_session_key: str, task_text: str) -> list[str]:
-    """Dual-write the task's acceptance clauses into the child's state bucket."""
-    acceptance = _extract_acceptance(task_text)
-    if not acceptance:
-        return []
-    try:
-        from runtime import state_register_db, state_register_mem
-
-        state_register_mem.set_state(child_session_key, _ACCEPTANCE_KEY, acceptance)
-        state_register_db.set_state(child_session_key, _ACCEPTANCE_KEY, acceptance)
-    except Exception:  # noqa: BLE001 - advisory state, never block a spawn
-        logger.debug("acceptance persistence failed", exc_info=True)
-    return acceptance
-
-
-def _clear_acceptance(child_session_key: str) -> None:
-    from runtime import state_register_db, state_register_mem
-
-    state_register_mem.delete_state(child_session_key, _ACCEPTANCE_KEY)
-    state_register_db.delete_state(child_session_key, _ACCEPTANCE_KEY)
-
-
-def _read_acceptance(child_session_key: str) -> list[str]:
-    from runtime import state_register_mem
-
-    value = state_register_mem.get_state(child_session_key, _ACCEPTANCE_KEY, []) or []
-    return list(value) if isinstance(value, list) else []
+from .task_state import (
+    ACCEPTANCE_KEY as _ACCEPTANCE_KEY,  # noqa: F401 - test-facing compatibility alias
+    clear_acceptance as _clear_acceptance,
+    clear_current_task as _clear_current_task,
+    read_acceptance as _read_acceptance,
+    store_acceptance as _store_acceptance,
+    store_current_task as _store_current_task,
+)
 
 
 def _store_step_output_schema(child_session_key: str, output_schema: dict | None) -> None:
@@ -484,9 +447,11 @@ def release_child_session_state(run: SubagentRunRecord) -> None:
 
         for _key in SESSION_STATE_KEYS:
             state_register_mem.delete_state(run.child_session_key, _key)
-        # Acceptance is task-scoped and must not outlive the run — otherwise a
-        # reused child session would judge new work against a stale checklist.
+        # Acceptance and current-task snapshots are run-scoped and must not
+        # outlive the run — otherwise a reused child session would judge new
+        # work against a stale checklist/task. The task clear is run_id-guarded.
         _clear_acceptance(run.child_session_key)
+        _clear_current_task(run)
     except Exception:
         logger.exception(
             "Failed to release OutputRepetitionGuard state for session {}",
@@ -1084,9 +1049,11 @@ async def _prepare_child_initial_context(
     if ptc_progress:
         user_message = f"{user_message}\n\n{ptc_progress}"
 
-    # Persist the task's acceptance clauses before the first invoke so the
-    # completion judge (and any drift correction) can compare later turns
-    # against the original task, not against a compacted paraphrase.
+    # Persist the current task's exact final HumanMessage + acceptance clauses
+    # before the first invoke. Compression rebuilds the current run's task from
+    # this state snapshot; the completion judge compares later turns against
+    # the original acceptance clauses rather than a compacted paraphrase.
+    _store_current_task(run, user_message)
     _store_acceptance(run.child_session_key, user_message)
 
     # Bind the child's session context BEFORE building the agent: the tool
@@ -1158,6 +1125,9 @@ def _assemble_child_messages(
             metadata={
                 "origin": "user",
                 "subagent_task": True,
+                "task_run_id": str(run.run_id or ""),
+                "task_flow_id": str(run.flow_id or ""),
+                "task_step_id": str(run.step_id or ""),
             },
         ),
     ]

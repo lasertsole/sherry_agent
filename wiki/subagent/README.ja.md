@@ -156,7 +156,7 @@
 
 完了判定器（`spawn/completion_judge.py`）はサブエージェント層のゲートです。温度 `0` の補助 LLM が、タスク、子の最新応答（`8000` 文字に切り詰め。これは未設定時の旧基準で、serving model の出力予算に応じて拡大縮小します）、子セッションの検証証跡サマリ、そしてタスクの受け入れ基準を受け取り、`DONE`、`CONTINUE`、`DRIFTED` のいずれかを一文の理由とともに返します。`CONTINUE` は短い継続プロンプトを、`DRIFTED` は `drift_correction` 指示を運びます。解析は段階的に安全側へ倒れ——まず JSON 修復、次に正規表現スキャン——モデルエラーや使用不能な出力は明示的なフェイルオープン理由とともに `DONE` として確定します。
 
-**タスクの固定（アンカリング）。** 子のタスクは system prompt ではなく最初のタスク `HumanMessage`（`metadata.origin="user"` と `subagent_task=true` 付き）で渡されます。system prompt はタスクを含まず、再利用される子セッションのステップ間でバイト安定です。圧縮ミドルウェアは要約後にそのタグ付きタスクメッセージを完全なアンカーとして再注入するため、圧縮で要件が隠れません。spawn 時にタスクから抽出した規範的な条項は子の state register の `subagent_task_acceptance` キーに二重書き込みされ、判定器に提示されます。子セッション状態の解放時にこのキーは削除されます。
+**タスクの固定（アンカリング）。** 子のタスクは system prompt ではなく最初のタスク `HumanMessage`（`metadata.origin="user"` と `subagent_task=true` 付き）で渡されます。system prompt はタスクを含まず、再利用される子セッションのステップ間でバイト安定です。spawn 時に完全な最終 `user_message` も子の state register の `subagent_current_task` キーへ二重書き込みされ（`run_id` / `flow_id` / `step_id` を含み、非 TaskFlow 子では flow/step が空）、初期タスクメッセージにも対応する `task_run_id` / `task_flow_id` / `task_step_id` metadata が付きます。圧縮後は summary pair の後に現在 run のスナップショットを再構築し（`task_snapshot=true`）、現在の元 anchor が preserved tail に残っていれば重複せず保持し、古い step は履歴としてのみ残して再注入しません。state のない旧セッションは最後の `subagent_task` 付きメッセージにフォールバックします。spawn 時にタスクから抽出した規範的な条項は子の state register の `subagent_task_acceptance` キーに二重書き込みされ、判定器に提示されます。子セッション状態の解放時にこのキーは削除されます。
 
 goal loop は予算が 1 ターンを超えるすべての spawn で実行され、`COMPLETION_JUDGE["goal_max_turns"]`（既定 `5`）を予算とし、最初のターンも算入します。spawn ごとの `goal_max_turns` パラメータがこれを上書きします。`CONTINUE` のとき、判定器のプロンプトは**同じ checkpoint スレッド**上の次の `HumanMessage` として注入されるため、継続は新しい会話ではなく同じ子会話を延長します。
 

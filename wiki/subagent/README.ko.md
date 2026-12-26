@@ -156,7 +156,7 @@
 
 완료 판정기(`spawn/completion_judge.py`)는 서브에이전트 계층 게이트입니다. 온도 `0`의 보조 LLM이 작업, 자식의 최신 응답(`8000`자로 절단. 미설정 시 기존 기준이며 serving model 출력 예산에 따라 조정됩니다), 자식 세션의 검증 증거 요약, 그리고 작업의 수용 기준을 받아 `DONE`, `CONTINUE`, `DRIFTED` 중 하나를 한 문장 이유와 함께 반환합니다. `CONTINUE`는 짧은 연속 프롬프트를, `DRIFTED`는 `drift_correction` 지시를 전달합니다. 파싱은 단계적으로 안전하게 퇴화하며——먼저 JSON 복구, 다음으로 정규식 스캔——모델 오류나 사용할 수 없는 출력은 명시적 페일오픈 이유와 함께 `DONE`으로 확정됩니다.
 
-**작업 고정(앵커링).** 자식 작업은 system prompt가 아닌 첫 작업 `HumanMessage`(`metadata.origin="user"`와 `subagent_task=true` 표시)에 담겨 전달됩니다. system prompt는 작업을 포함하지 않으며 재사용되는 자식 세션의 단계 사이에서 바이트 안정적입니다. 압축 미들웨어가 요약 후 그 태그된 작업 메시지를 완전한 앵커로 다시 주입하므로 압축이 요구사항을 숨기지 않습니다. spawn 시 작업에서 추출한 규범 조항은 자식 state register의 `subagent_task_acceptance` 키에 이중 기록되어 판정기에 표시되고, 자식 세션 상태가 해제될 때 삭제됩니다.
+**작업 고정(앵커링).** 자식 작업은 system prompt가 아닌 첫 작업 `HumanMessage`(`metadata.origin="user"`와 `subagent_task=true` 표시)에 담겨 전달됩니다. system prompt는 작업을 포함하지 않으며 재사용되는 자식 세션의 단계 사이에서 바이트 안정적입니다. spawn 시 완전한 최종 `user_message`도 자식 state register의 `subagent_current_task` 키에 이중 기록되며(`run_id` / `flow_id` / `step_id` 포함, 비-TaskFlow 자식은 flow/step이 빈 문자열), 초기 작업 메시지에도 대응하는 `task_run_id` / `task_flow_id` / `task_step_id` metadata가 붙습니다. 압축 후에는 summary pair 뒤에 현재 run의 스냅샷을 재구성하고(`task_snapshot=true`), 현재 원본 anchor가 preserved tail에 남아 있으면 중복 없이 유지하며 이전 step은 기록으로만 남겨 재주입하지 않습니다. state가 없는 레거시 세션은 마지막 `subagent_task` 태그 메시지로 폴백합니다. spawn 시 작업에서 추출한 규범 조항은 자식 state register의 `subagent_task_acceptance` 키에 이중 기록되어 판정기에 표시되고, 자식 세션 상태가 해제될 때 삭제됩니다.
 
 goal loop는 예산이 한 턴을 초과하는 모든 spawn에서 실행되고, `COMPLETION_JUDGE["goal_max_turns"]`(기본 `5`)를 예산으로 삼아 첫 턴까지 포함합니다. spawn별 `goal_max_turns` 파라미터가 이를 재정의합니다. `CONTINUE`일 때 판정기의 프롬프트는 **같은 checkpoint 스레드**의 다음 `HumanMessage`로 주입되므로, 연속은 새 대화가 아니라 같은 자식 대화를 연장합니다.
 

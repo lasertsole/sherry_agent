@@ -195,7 +195,13 @@ async def test_chain_run_forces_json_mode_clears_structured_response_and_forks_h
         "provenance": "role_switch",
         "run_mode": "executor",
     }
-    assert task_message.metadata == {"origin": "user", "subagent_task": True}
+    assert task_message.metadata == {
+        "origin": "user",
+        "subagent_task": True,
+        "task_run_id": "run-chain",
+        "task_flow_id": "flow-1",
+        "task_step_id": "step-2",
+    }
     assert "[Mode:" not in task_message.content
     assert built and built[0]["strategy_level"] == 1
     assert cleared and cleared[0]["values"] == {"structured_response": None}
