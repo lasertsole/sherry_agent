@@ -133,6 +133,7 @@ EXPECTED_VALUES: dict[str, str] = {
     "FLOW_ID": "flow_id",
     "STEP_ID": "step_id",
     "STEP_OUTPUT_SCHEMA": "step_output_schema",
+    "SUBAGENT_CURRENT_TASK": "subagent_current_task",
     "TODO_REFERENCE_WARNING": "todo_reference_warning",
     # Expert-team mode (opt-in session binding).
     "TEAM_ID": "team_id",
