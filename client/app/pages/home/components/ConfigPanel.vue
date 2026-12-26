@@ -479,11 +479,11 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import messages from '@/i18n/locales/components/ConfigPanel.json';
-import { storeToRefs } from 'pinia';
 import AvatarCropDialog from './AvatarCropDialog.vue';
+import { useConfigBackground } from './use-config-background';
+import { useConfigCodeEmbedder } from './use-config-code-embedder';
+import { useConfigSherry } from './use-config-sherry';
 import type { ConfigSource, EnvGroup, ModelRoleEffective, SourcedEnvGroup } from '@/composables/env';
-import type { CodeEmbedderStatus } from '@/composables/code-embedder';
-import type { ModelDownloadUpdate } from '@/composables/model-downloads';
 import { MAX_TOKEN_GUARD_KEYS, MIN_REQUIRED_MAX_TOKEN } from '@/constants/env';
 import LlmModelManager from './LlmModelManager.vue';
 import CudaPackCard from './CudaPackCard.vue';
@@ -494,15 +494,8 @@ import ShortcutSettingsSection from './ShortcutSettingsSection.vue';
 import DesktopSettingsSection from './DesktopSettingsSection.vue';
 import SafetyFilterPanel from './SafetyFilterPanel.vue';
 import LspConfigSection from './LspConfigSection.vue';
-import type { SherryEntry } from '@/composables/sherryConfig';
-import { useChatBackgroundStore } from '~/stores/chat-background';
 import { useRightSidebarStore } from '~/stores/right-sidebar';
 import { logUtil } from '~/utils/log';
-
-/** Global chat-area background singleton: setBackground updates the reactive state and persists it synchronously, taking effect immediately after save */
-const chatBackgroundStore = useChatBackgroundStore();
-const { backgroundOpacity } = storeToRefs(chatBackgroundStore);
-const setBackground = chatBackgroundStore.setBackground;
 
 /** The web-search settings live in their own right-sidebar tab; jump straight there from Model Config. */
 const rightSidebar = useRightSidebarStore();
@@ -557,6 +550,48 @@ const activeTab = computed<number>({
 const loading = ref(false);
 const saving = ref(false);
 
+const {
+  sherryEntries,
+  originalSherryValues,
+  sherryLoadError,
+  sherryHasChanges,
+  sherryEntryLabel,
+  sherryEntryHint,
+  sherryAtDefaults,
+  resetSherryDefaults,
+  loadSherryConfig,
+  persistSherryChanges,
+  resetSherryState
+} = useConfigSherry(t);
+
+const {
+  codeEmbedder,
+  codeEmbedderBusy,
+  codeEmbedderError,
+  formatCodeEmbedderSize,
+  refreshCodeEmbedderStatus,
+  onCodeEmbedderAction
+} = useConfigCodeEmbedder(t, activeTabValue);
+
+const {
+  backgroundUrl,
+  originalBackgroundUrl,
+  backgroundOpacityValue,
+  backgroundOpacity,
+  setBackground,
+  backgroundPreviewOverlayStyle,
+  backgroundAspect,
+  cropVisible,
+  cropSource,
+  cropAspectRatio,
+  cropOutput,
+  cropTitle,
+  onBackgroundSelect,
+  fileLabelText,
+  onCropConfirmed,
+  loadContent
+} = useConfigBackground(t, loading);
+
 // ── Env config state (three files, one panel) ────────────────
 // The Model Config tab shows THREE sources merged — the model families from .models,
 // the browser / tracing groups from .network, and what remains in .env (sandbox /
@@ -588,74 +623,6 @@ const refreshModelRoles = async (): Promise<void> => {
 
 /** Whether the env config has already been loaded (avoids duplicate GETs) */
 const envLoaded = ref(false);
-
-// ── Optional code-intel embedder (code semantic search) ─────
-// Off until the operator downloads it from this panel; the backend writes an
-// opt-in marker only after the download completes. Progress arrives as
-// `model_download_updated` WS frames; a REST snapshot covers opening the panel
-// and a socket reconnect.
-const codeEmbedder = ref<CodeEmbedderStatus | null>(null);
-const codeEmbedderBusy = ref(false);
-const codeEmbedderError = ref('');
-/** Bumped by every pushed frame; a slower REST snapshot must not regress it. */
-let codeEmbedderFrameSeq = 0;
-
-/**
- * Human-readable model size (the status payload is bytes).
- * @param bytes
- * @returns The size in a locale-stable MiB/GiB string.
- */
-function formatCodeEmbedderSize(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
-}
-
-async function refreshCodeEmbedderStatus(): Promise<void> {
-  const seqAtRequest = codeEmbedderFrameSeq;
-  try {
-    const status = await fetchCodeEmbedderStatus();
-    if (seqAtRequest !== codeEmbedderFrameSeq) return;
-    if (status) codeEmbedder.value = status;
-    codeEmbedderError.value = '';
-  } catch (e) {
-    logUtil.e('[ConfigPanel] Failed to read code embedder status:', e);
-    codeEmbedderError.value = t('config.codeEmbedder.loadError');
-  }
-}
-
-function applyCodeEmbedderFrame(payload: unknown): void {
-  const content = (payload as ModelDownloadUpdate<CodeEmbedderStatus> | null)?.content;
-  if (content?.kind !== 'code_embedder' || !content.status) return;
-  codeEmbedderFrameSeq += 1;
-  codeEmbedder.value = content.status;
-  codeEmbedderError.value = '';
-}
-
-function refreshCodeEmbedderOnConnect(): void {
-  if (activeTabValue.value === 'env') void refreshCodeEmbedderStatus();
-}
-
-/** Download+enable, or disable an already-enabled code embedder. */
-async function onCodeEmbedderAction(): Promise<void> {
-  codeEmbedderBusy.value = true;
-  codeEmbedderError.value = '';
-  const seqAtRequest = codeEmbedderFrameSeq;
-  try {
-    const status = codeEmbedder.value?.enabled ? await disableCodeEmbedder() : await startCodeEmbedderDownload();
-    if (status && seqAtRequest === codeEmbedderFrameSeq) codeEmbedder.value = status;
-  } catch (e) {
-    logUtil.e('[ConfigPanel] Code embedder action failed:', e);
-    codeEmbedderError.value = t('config.codeEmbedder.actionError');
-  } finally {
-    codeEmbedderBusy.value = false;
-  }
-}
-
-on('ws:model_download_updated', applyCodeEmbedderFrame);
-on('ws:connected', refreshCodeEmbedderOnConnect);
-onBeforeUnmount(() => {
-  off('ws:model_download_updated', applyCodeEmbedderFrame);
-  off('ws:connected', refreshCodeEmbedderOnConnect);
-});
 
 /** Computes whether the env config has changes (used for canSave and save decisions) */
 const envHasChanges = computed(() =>
@@ -841,119 +808,6 @@ const resetEnvState = () => {
   envLoaded.value = false;
 };
 
-// ── Sherry config state (sherry.jsonc) ───────────────────────
-// Mirrors the env tab: snapshot taken once on load; edits directly modify
-// entry.value inside sherryEntries; on save the changes are diffed against
-// the snapshot and PUT to /sherry-config (backend coerces types).
-const sherryEntries = ref<SherryEntry[]>([]);
-const originalSherryValues = ref<Record<string, string>>({});
-const sherryLoadError = ref('');
-const sherryLoaded = ref(false);
-
-const sherryHasChanges = computed(() =>
-  sherryEntries.value.some(entry => entry.value !== originalSherryValues.value[entry.key])
-);
-
-/**
- * Human label/hint slugs for the sherry.jsonc keys the panel shows.
- *
- * Keyed by the dotted registry key; an UNKNOWN key (added by a later release)
- * still renders — its raw key becomes the label and it simply has no hint — so
- * the panel never hides a setting it does not know about yet.
- */
-const SHERRY_ENTRY_SLUGS: Record<string, string> = {
-  TOOL_CALL_TIMEOUT_MINUTES: 'toolCallTimeout',
-  TOKEN_BUDGET_DEFAULT_CAP: 'tokenBudgetDefaultCap',
-  TOKEN_BUDGET_USD_ENABLED: 'tokenBudgetUsdEnabled',
-  LOG_LEVEL: 'logLevel',
-  project_dir: 'projectDir',
-  WORKSPACE_TEMPLATE_LANG: 'workspaceTemplateLang',
-  'heartbeat.enabled': 'heartbeatEnabled',
-  'curator.enabled': 'curatorEnabled',
-  'curator.interval_hours': 'curatorIntervalHours',
-  'curator.min_idle_hours': 'curatorMinIdleHours',
-  'curator.stale_after_days': 'curatorStaleAfterDays',
-  'curator.archive_after_days': 'curatorArchiveAfterDays',
-  'curator.consolidate': 'curatorConsolidate',
-  'curator.prune_builtins': 'curatorPruneBuiltins',
-  'hooks.enabled': 'hooksEnabled',
-  'browser.debug_capture': 'browserDebugCapture'
-};
-
-/**
- * Localized label of one App Config entry.
- * @param key Dotted sherry.jsonc key.
- */
-const sherryEntryLabel = (key: string): string => {
-  const slug = SHERRY_ENTRY_SLUGS[key];
-  return slug ? t(`config.sherry.entries.${slug}.label`) : key;
-};
-
-/**
- * Localized one-line explanation of one App Config entry ('' when unknown).
- * @param key Dotted sherry.jsonc key.
- */
-const sherryEntryHint = (key: string): string => {
-  const slug = SHERRY_ENTRY_SLUGS[key];
-  return slug ? t(`config.sherry.entries.${slug}.hint`) : '';
-};
-
-/** Whether every entry already shows its registry default (the reset is a no-op). */
-const sherryAtDefaults = computed(() =>
-  sherryEntries.value.every(entry => entry.default === undefined || entry.value === entry.default)
-);
-
-/** Fill the form with the registry defaults; the footer's Save still writes them. */
-const resetSherryDefaults = (): void => {
-  for (const entry of sherryEntries.value) {
-    if (entry.default !== undefined) entry.value = entry.default;
-  }
-};
-
-/** Lazily loads the sherry.jsonc config when the sherry tab is opened (backend GET /sherry-config) */
-const loadSherryConfig = async () => {
-  if (sherryLoaded.value) return;
-  sherryLoaded.value = true;
-  sherryLoadError.value = '';
-  try {
-    const payload = await readSherryConfig();
-    sherryEntries.value = payload.entries || [];
-    const snap: Record<string, string> = {};
-    for (const e of sherryEntries.value) snap[e.key] = e.value;
-    originalSherryValues.value = snap;
-  } catch (e) {
-    logUtil.e('[ConfigPanel] Failed to load sherry config:', e);
-    sherryLoadError.value = t('config.sherry.loadError');
-    sherryLoaded.value = false;
-  }
-};
-
-/**
- * Writes sherry changes back to the backend (sherry.jsonc PUT).
- * @returns True on success (the caller keeps its own error surface).
- */
-const persistSherryChanges = async (): Promise<boolean> => {
-  const changes: Record<string, string> = {};
-  for (const e of sherryEntries.value) {
-    if (e.value !== originalSherryValues.value[e.key]) changes[e.key] = e.value;
-  }
-  if (Object.keys(changes).length === 0) return true;
-  const ok = await writeSherryConfig(changes);
-  if (ok) {
-    // Sync the snapshot to serve as the baseline for the next diff
-    for (const e of sherryEntries.value) originalSherryValues.value[e.key] = e.value;
-  }
-  return ok;
-};
-
-/** Resets the sherry tab every time the dialog hides (cancel or save): reloads on next open */
-const resetSherryState = () => {
-  sherryEntries.value = [];
-  originalSherryValues.value = {};
-  sherryLoadError.value = '';
-  sherryLoaded.value = false;
-};
-
 // ── Env config load trigger (setup scope) ──────────────
 // The env tab is watched in setup scope. A PrimeVue TabPanel
 // @show callback runs outside setup, where getCurrentInstance() is null and
@@ -976,19 +830,6 @@ watch(
 );
 
 /**
- * Reads an uploaded image file as a base64 data URL
- * @returns The data URL, or null when the file cannot be read
- * @param file
- */
-const readFileAsDataUrl = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-
-/**
  * Footer save availability. The footer is hidden on the env tab (every item
  * there saves/applies on its own), so only the background / sherry tabs reach this.
  */
@@ -999,132 +840,6 @@ const canSave = computed(() => {
   // Background: nothing extra to validate.
   return true;
 });
-
-// ── Image crop handling (background only; the role avatars moved to the preset panel) ──
-// After an image is selected, the crop dialog opens; the background is cropped and
-// output at the **actual aspect ratio of the current chat window/screen** so it fits
-// any ratio (16:9, 16:10, 3:2, 21:9…); since rendering uses `background-size: cover`,
-// edges get cut off under cover unless the crop ratio == the window ratio.
-// The ratio/size are **snapshotted** once at the moment the dialog opens (avoids the crop box jumping while the window is being dragged).
-const cropVisible = ref(false);
-const cropSource = ref('');
-
-/** Crop box aspect ratio and output size (snapshotted when the crop box opens) */
-const cropAspectRatio = ref(1);
-const cropOutput = ref({ width: 512, height: 512 });
-
-/**
- * Background crop size: generated from the current window's physical pixels (aspect ratio == chat window aspect ratio).
- * @returns The crop dimensions for the current window.
- * Based on the window's real physical resolution (logical width/height × devicePixelRatio) so any screen gets a sharp full fill.
- */
-const getBackgroundCrop = () => {
-  const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-  const innerW = (typeof window !== 'undefined' && window.innerWidth) || 1920;
-  const innerH = (typeof window !== 'undefined' && window.innerHeight) || 1080;
-  const w = Math.max(512, Math.round(innerW * dpr));
-  const h = Math.max(288, Math.round(innerH * dpr));
-  return { width: w, height: h };
-};
-/** Crop dialog title */
-const cropTitle = computed(() => t('config.background.cropTitle'));
-
-const openCrop = async (file: File) => {
-  try {
-    // Snapshot the crop ratio/output size when the dialog opens: background adapts to the current window ratio
-    const { width, height } = getBackgroundCrop();
-    cropAspectRatio.value = width / height;
-    cropOutput.value = { width, height };
-    cropSource.value = await readFileAsDataUrl(file);
-    cropVisible.value = true;
-  } catch (e) {
-    logUtil.e('[ConfigPanel] Image read failed:', e);
-  }
-};
-
-const onCropConfirmed = (dataUrl: string) => {
-  backgroundUrl.value = dataUrl;
-  cropVisible.value = false;
-};
-
-// ── Background settings state ────────────────────────────────
-// The chat-area background image is saved locally on the frontend only: written to the single global row in Dexie (GLOBAL_SESSION_KEY),
-// for the main chat page to read and render under light/dark themes (photo + themed overlay).
-const backgroundUrl = ref('');
-const originalBackgroundUrl = ref('');
-/** Overlay opacity (0-100 integer, light=white / dark=black). Local edit state: snapshotted from the singleton when the dialog opens, written back on save */
-const backgroundOpacityValue = ref(0);
-
-const colorMode = useColorMode();
-
-/**
- * Preview overlay style: identical to the real chat-area overlay — light=white / dark=black, with opacity tracking the slider in real time,
- * letting users see the true effect of "dragging the slider fades the photo to white/black" right on the preview image.
- */
-const backgroundPreviewOverlayStyle = computed(() => {
-  const overlayColor = colorMode.value === 'light' ? '#ffffff' : '#000000';
-  return {
-    backgroundColor: overlayColor,
-    opacity: (backgroundOpacityValue.value || 0) / 100
-  };
-});
-
-/** Reactive window size (window is not reactive, so a ref + resize listener drives the placeholder box's aspect ratio to follow window changes) */
-const windowSize = ref(getWindowSize());
-function getWindowSize() {
-  if (typeof window === 'undefined') return { width: 1920, height: 1080 };
-  return { width: window.innerWidth, height: window.innerHeight };
-}
-function onWindowResize() {
-  windowSize.value = getWindowSize();
-}
-onMounted(() => window.addEventListener('resize', onWindowResize));
-onBeforeUnmount(() => window.removeEventListener('resize', onWindowResize));
-
-/** Empty-state background placeholder box aspect ratio == current window aspect ratio (matches the crop preview for an intuitive look at the chat background ratio) */
-const backgroundAspect = computed(() => {
-  const innerW = windowSize.value.width;
-  const innerH = windowSize.value.height;
-  return Number((innerW / innerH).toFixed(4));
-});
-
-/**
- * Opens the crop dialog after a background image is selected; only the cropped result becomes the background
- * @param event
- * @param event.files
- */
-const onBackgroundSelect = (event: { files: File[] }) => {
-  const file = event.files?.[0];
-  if (!file) return;
-  void openCrop(file);
-};
-
-/**
- * Localized label for the background FileUpload (`#filelabel` slot, replacing the browser-native "No file chosen"):
- * @returns The label for the active locale.
- * file selected → show the file name; background already set → prompt that a background exists; otherwise → prompt to upload a new background.
- * @param files
- */
-const fileLabelText = (files: File[]): string => {
-  if (files.length > 0) return files[0]?.name ?? '';
-  if (backgroundUrl.value) return t('config.background.current');
-  return t('config.background.noFileChosen');
-};
-
-const loadContent = async () => {
-  loading.value = true;
-  try {
-    // Read the global background config from local Dexie (falls back to empty string + opacity 0 when unset)
-    const bgConfig = (await readBackgroundConfig()) ?? { backgroundUrl: '', backgroundOpacity: 0 };
-    backgroundUrl.value = bgConfig.backgroundUrl;
-    originalBackgroundUrl.value = bgConfig.backgroundUrl;
-    backgroundOpacityValue.value = bgConfig.backgroundOpacity;
-  } catch (e) {
-    logUtil.e('[ConfigPanel] Failed to load content:', e);
-  } finally {
-    loading.value = false;
-  }
-};
 
 /**
  * Env tab, non-model group (``other``): write the diffed ``.env`` changes.
