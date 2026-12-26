@@ -4,7 +4,7 @@ Houses the ordered, pluggable guards that wrap the compiled agent graph:
 
 - ``agent.wrapper.repetition_guard`` — stream-level repetition interception.
 - ``agent.wrapper.context_limit`` — context-window budget guard.
-- ``agent.wrapper.registry`` — process-global wrapper-chain registry.
+- ``agent.wrapper.registry`` — injectable wrapper-chain registry.
 
 Public interface contract:
     External modules must import from ``agent.wrapper`` (this ``__init__``)
@@ -28,10 +28,10 @@ from agent.wrapper.registry import (
     GraphWrapperFactory as GraphWrapperFactory,
 )
 from agent.wrapper.registry import (
-    _DEFAULT_GRAPH_WRAPPER_FACTORIES as _DEFAULT_GRAPH_WRAPPER_FACTORIES,
+    GraphWrapperRegistry as GraphWrapperRegistry,
 )
 from agent.wrapper.registry import (
-    _GRAPH_WRAPPER_FACTORIES as _GRAPH_WRAPPER_FACTORIES,
+    _DEFAULT_GRAPH_WRAPPER_FACTORIES as _DEFAULT_GRAPH_WRAPPER_FACTORIES,
 )
 from agent.wrapper.registry import (
     _default_context_limit as _default_context_limit,
@@ -43,10 +43,16 @@ from agent.wrapper.registry import (
     apply_graph_wrappers as apply_graph_wrappers,
 )
 from agent.wrapper.registry import (
+    get_graph_wrapper_registry as get_graph_wrapper_registry,
+)
+from agent.wrapper.registry import (
     register_graph_wrapper as register_graph_wrapper,
 )
 from agent.wrapper.registry import (
     reset_graph_wrappers as reset_graph_wrappers,
+)
+from agent.wrapper.registry import (
+    set_graph_wrapper_registry as set_graph_wrapper_registry,
 )
 from agent.wrapper.registry import (
     unregister_graph_wrapper as unregister_graph_wrapper,
@@ -82,6 +88,7 @@ __all__ = [
     "CutState",
     "FreshState",
     "GraphWrapperFactory",
+    "GraphWrapperRegistry",
     "ModelTextState",
     "RepetitionGuardWrapper",
     "SESSION_STATE_KEYS",
@@ -89,11 +96,12 @@ __all__ = [
     "StreamGuardState",
     "UpdatesSeenState",
     "_DEFAULT_GRAPH_WRAPPER_FACTORIES",
-    "_GRAPH_WRAPPER_FACTORIES",
     "_default_context_limit",
     "_default_repetition_guard",
     "apply_graph_wrappers",
+    "get_graph_wrapper_registry",
     "register_graph_wrapper",
     "reset_graph_wrappers",
+    "set_graph_wrapper_registry",
     "unregister_graph_wrapper",
 ]

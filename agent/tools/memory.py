@@ -32,7 +32,6 @@ Design:
 import json
 import re
 import time
-from datetime import UTC, datetime
 from loguru import logger
 from typing import Annotated, Any, Literal, override
 from pydantic import BaseModel, Field
@@ -41,24 +40,30 @@ from langchain_core.tools.base import ArgsSchema
 from langchain_core.callbacks import CallbackManagerForToolRun
 from langgraph.prebuilt.tool_node import InjectedState
 
-from config.features import MEMORY_TOOL, TOKEN_ESTIMATION
+from config.features import MEMORY_TOOL
 from context_engine.store.memory_entry_repository import (
     MEMORY_TARGETS,
     MemoryEntryRepository,
     memory_entry_repo,
+)
+from agent.tools.memory_presentation import (
+    ENTRY_DELIMITER as ENTRY_DELIMITER,
+)
+from agent.tools.memory_presentation import (
+    MemoryBudget as MemoryBudget,
+)
+from agent.tools.memory_presentation import (
+    MemoryRenderer as MemoryRenderer,
+)
+from agent.tools.memory_presentation import (
+    _CJK_WEIGHT as _CJK_WEIGHT,
 )
 from agent.tools.pub_base.tool_utils import (
     SessionId,
     resolve_tool_session_id,
     tool_error as _tool_error,
 )
-from pub.func.cjk import count_cjk
 
-ENTRY_DELIMITER = "\n§\n"
-# CJK chars consume roughly ``chars_per_token / chars_per_token_cjk`` times the
-# tokens of an ASCII char (default 4/2 = 2). Weighted counts give CJK and ASCII
-# the same effective token budget under one shared char limit.
-_CJK_WEIGHT = TOKEN_ESTIMATION["chars_per_token"] / TOKEN_ESTIMATION["chars_per_token_cjk"]
 # Subset of invisible chars for injection detection
 
 _INVISIBLE_CHARS = {
@@ -139,16 +144,6 @@ def _scan_memory_content(content: str) -> str | None:
             return f"Blocked: content matches threat pattern '{pid}'. Memory entries are injected into the system prompt and must not contain injection or exfiltration payloads."
 
     return None
-
-
-def _entry_date(created_at: int | None) -> str:
-    """UTC calendar date for a provenance marker (epoch milliseconds)."""
-    if not created_at:
-        return "unknown"
-    try:
-        return datetime.fromtimestamp(created_at / 1000, tz=UTC).strftime("%Y-%m-%d")
-    except (OverflowError, OSError, ValueError):
-        return "unknown"
 
 
 def _public_entry(entry: dict[str, Any]) -> dict[str, Any]:
@@ -389,25 +384,11 @@ class MemoryStore:
 
     @staticmethod
     def _weighted_char_count(text: str) -> int:
-        """CJK-weighted character count used by every memory char limit.
-
-        A CJK char costs roughly ``chars_per_token / chars_per_token_cjk`` times
-        the tokens of an ASCII char (4/2 = 2 by default), so it is counted as
-        that many "weighted chars". ASCII (and the ``§`` delimiter) stay at 1.
-        The weight is derived from the shared token-estimation config so it
-        tracks any change to those constants instead of being hard-coded.
-        """
-        if not text:
-            return 0
-        cjk = count_cjk(text)
-        non_cjk = len(text) - cjk
-        return int(non_cjk + cjk * _CJK_WEIGHT)
+        """CJK-weighted character count used by every memory char limit."""
+        return MemoryBudget.weighted_char_count(text)
 
     def _char_count(self, target: str) -> int:
-        contents = self._contents_for(target)
-        if not contents:
-            return 0
-        return self._weighted_char_count(ENTRY_DELIMITER.join(contents))
+        return MemoryBudget.char_count(self._contents_for(target))
 
     def _char_limit(self, target: str) -> int:
         if target == "user":
@@ -418,28 +399,17 @@ class MemoryStore:
 
     @staticmethod
     def _joined(contents: list[str]) -> str:
-        return ENTRY_DELIMITER.join(contents)
+        return MemoryBudget.joined(contents)
 
     @staticmethod
     def _age_key(entry: dict[str, Any]) -> tuple[int, int, int]:
         """Least-active first: idle time, then usage, then creation/id."""
-        return (
-            int(entry.get("last_used") or entry.get("created_at") or 0),
-            int(entry.get("usage_count") or 0),
-            int(entry.get("id") or 0),
-        )
+        return MemoryBudget.age_key(entry)
 
     @staticmethod
     def _context_epoch_for(origin_session: str | None) -> int:
         """The writer session's current compaction epoch (0 when unknown)."""
-        if not origin_session:
-            return 0
-        try:
-            from runtime.session.state_register import get_context_epoch
-
-            return int(get_context_epoch(origin_session)[0])
-        except Exception:  # noqa: BLE001 - an unknown epoch is not a write failure
-            return 0
+        return MemoryBudget.context_epoch_for(origin_session)
 
     def _evict_least_active_to_fit(
         self,
@@ -450,61 +420,24 @@ class MemoryStore:
         archive: bool = True,
         max_entries: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Remove least-active entries (in place) until the joined text fits.
-
-        Stops at one persisted entry so a single oversized entry is reported
-        instead of silently removed. FACTS uses this usage-aware order; the old
-        behavior was strictly oldest-first.
-
-        ``archive=False`` lets a caller compute the victim set and only commit
-        it when the add is actually accepted — otherwise a rejected oversized
-        entry would still have deleted rows.
-        """
-        evicted: list[dict[str, Any]] = []
-        # Only persisted rows are candidates: the caller's new-entry stub (no
-        # ``id``) must never be chosen, or the add would evict the very entry
-        # it is about to insert and still exceed the limit.
-        while len(entries) > 1 and (
-            self._weighted_char_count(self._joined([e["content"] for e in entries])) > limit
-            or (max_entries is not None and len(entries) > max_entries)
-        ):
-            candidates = [entry for entry in entries if "id" in entry]
-            if not candidates:
-                break
-            victim = min(candidates, key=self._age_key)
-            entries.remove(victim)
-            if archive:
-                self.repo.archive_entry(int(victim["id"]), reason)
-            evicted.append(victim)
-        return evicted
+        """Remove least-active entries (in place) until the joined text fits."""
+        return MemoryBudget.evict_least_active_to_fit(
+            entries,
+            limit,
+            archive_entry=self.repo.archive_entry,
+            reason=reason,
+            archive=archive,
+            max_entries=max_entries,
+        )
 
     @staticmethod
     def _target_for_entry(entry: str) -> str:
-        """Route a flushed entry to its target.
-
-        ``User:``-prefixed entries (case-insensitive, any spaces before the
-        colon) belong in ``user``; everything else (Environment / Project /
-        Decision / Tool / no prefix) goes to ``memory``.
-        """
-        return "user" if re.match(r"^\s*user\s*:", entry, re.IGNORECASE) else "memory"
+        """Route a flushed entry to its target."""
+        return MemoryRenderer.target_for_entry(entry)
 
     @staticmethod
     def _infer_entry_type(target: str, content: str) -> str | None:
-        if target == "user":
-            return "user"
-        if target == "facts":
-            return "system"
-        match = re.match(r"^\s*([A-Za-z ]+)\s*:", content)
-        if not match:
-            return "project"
-        prefix = match.group(1).strip().lower()
-        if prefix == "user":
-            return "user"
-        if prefix in {"feedback", "correction", "preference"}:
-            return "feedback"
-        if prefix in {"reference", "tool", "environment"}:
-            return "reference"
-        return "project"
+        return MemoryRenderer.infer_entry_type(target, content)
 
     # -- writes -------------------------------------------------------------
 
@@ -880,77 +813,23 @@ class MemoryStore:
         (or ``read``) on demand; the system prompt carries only enough to tell
         the model that the store exists and what it is about.
         """
-        entries = self.repo.active_entries_ordered(target)
-        if not entries:
-            return None
-        lines = [f"## {target} memory index ({len(entries)} entries)"]
-        for entry in entries[-3:]:
-            first = str(entry.get("content") or "").strip().splitlines()
-            preview = (first[0] if first else "").strip()
-            if len(preview) > 120:
-                preview = preview[:120] + "…"
-            used = int(entry.get("usage_count") or 0)
-            lines.append(f"- (used {used}x) {preview}")
-        lines.append(
-            "Use memory(action='recall', query='…') or memory(action='read') to fetch full entries."
-        )
-        return "\n".join(lines)
+        return MemoryRenderer.index_block(target, self.repo.active_entries_ordered(target))
 
     # -- internal helpers ---------------------------------------------------
 
     def _success_response(self, target: str, message: str | None = None) -> dict[str, Any]:
-        entries = self._entries_for(target)
-        current = self._char_count(target)
-        limit = self._char_limit(target)
-        pct = min(100, int((current / limit) * 100)) if limit > 0 else 0
-
-        resp = {
-            "success": True,
-            "target": target,
-            "entries": [entry["content"] for entry in entries],
-            "usage": f"{pct}% — {current:,}/{limit:,} chars",
-            "entry_count": len(entries),
-        }
-        if message:
-            resp["message"] = message
-        return resp
+        return MemoryRenderer.success_response(
+            target, self._entries_for(target), self._char_limit(target), message
+        )
 
     @staticmethod
     def _render_entry(entry: dict[str, Any]) -> str:
         """Entry text plus its provenance marker (only when origin is known)."""
-        content = entry["content"]
-        origin = entry.get("origin_session")
-        if not origin:
-            return content
-        used = int(entry.get("usage_count") or 0)
-        return (
-            f"{content}\n"
-            f"[origin: {origin}, created: {_entry_date(entry.get('created_at'))}, used: {used}x]"
-        )
+        return MemoryRenderer.render_entry(entry)
 
     def _render_block(self, target: str, entries: list[dict[str, Any]]) -> str:
-        """Render a system prompt block with header, usage indicator and origins.
-
-        An empty store renders to "" — callers skip falsy block strings, so an
-        empty store never injects an empty header-only block.
-        """
-        limit = self._char_limit(target)
-        contents = [entry["content"] for entry in entries]
-        if not contents:
-            return ""
-        current = self._weighted_char_count(self._joined(contents))
-        pct = min(100, int((current / limit) * 100)) if limit > 0 else 0
-        content = ENTRY_DELIMITER.join(self._render_entry(entry) for entry in entries)
-
-        if target == "user":
-            header = f"USER PROFILE (who the user is) [{pct}% — {current:,}/{limit:,} chars]"
-        elif target == "facts":
-            header = f"FACTS (system-level pitfalls and conventions) [{pct}% — {current:,}/{limit:,} chars]"
-        else:
-            header = f"MEMORY (your personal notes) [{pct}% — {current:,}/{limit:,} chars]"
-
-        separator = "═" * 46
-        return f"{separator}\n{header}\n{separator}\n{content}"
+        """Render a system prompt block with header, usage indicator and origins."""
+        return MemoryRenderer.render_block(target, entries, self._char_limit(target))
 
 
 memory_store: MemoryStore = MemoryStore()

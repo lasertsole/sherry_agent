@@ -52,7 +52,7 @@ def _noop_factory() -> gw.GraphWrapperFactory:
 
 
 def _clear_registry() -> None:
-    for factory in list(gw._GRAPH_WRAPPER_FACTORIES):
+    for factory in list(gw.get_graph_wrapper_registry().factories):
         gw.unregister_graph_wrapper(factory)
 
 
@@ -65,18 +65,18 @@ def _reset_registry() -> Iterator[None]:
 
 class TestDefaultRegistry:
     def test_default_registry_contains_two_factories_in_order(self) -> None:
-        assert len(gw._GRAPH_WRAPPER_FACTORIES) == 2
-        assert gw._GRAPH_WRAPPER_FACTORIES[0] is gw._default_repetition_guard
-        assert gw._GRAPH_WRAPPER_FACTORIES[1] is gw._default_context_limit
+        assert len(gw.get_graph_wrapper_registry().factories) == 2
+        assert gw.get_graph_wrapper_registry().factories[0] is gw._default_repetition_guard
+        assert gw.get_graph_wrapper_registry().factories[1] is gw._default_context_limit
 
     def test_reset_restores_defaults_after_mutation(self) -> None:
         gw.register_graph_wrapper(_recording_factory("extra", []))
-        assert len(gw._GRAPH_WRAPPER_FACTORIES) == 3
+        assert len(gw.get_graph_wrapper_registry().factories) == 3
         gw.reset_graph_wrappers()
-        assert gw._GRAPH_WRAPPER_FACTORIES == [
+        assert gw.get_graph_wrapper_registry().factories == (
             gw._default_repetition_guard,
             gw._default_context_limit,
-        ]
+        )
 
 
 class TestRegisterGraphWrapper:
@@ -117,14 +117,14 @@ class TestUnregisterGraphWrapper:
         gw.register_graph_wrapper(other)
 
         gw.unregister_graph_wrapper(_noop_factory())
-        assert len(gw._GRAPH_WRAPPER_FACTORIES) == 2
+        assert len(gw.get_graph_wrapper_registry().factories) == 2
 
         gw.unregister_graph_wrapper(other)
-        assert list(gw._GRAPH_WRAPPER_FACTORIES) == [factory]
+        assert list(gw.get_graph_wrapper_registry().factories) == [factory]
 
     def test_unregister_default_shrinks_registry(self) -> None:
         gw.unregister_graph_wrapper(gw._default_context_limit)
-        assert gw._GRAPH_WRAPPER_FACTORIES == [gw._default_repetition_guard]
+        assert gw.get_graph_wrapper_registry().factories == (gw._default_repetition_guard,)
 
 
 class TestApplyDefaults:
@@ -141,6 +141,21 @@ class TestApplyDefaults:
         assert isinstance(result._inner, RepetitionGuardWrapper)
         assert result._inner._inner is inner
         assert result._inner._phantom_stream_guard is True
+
+
+class TestRegistryInjection:
+    def test_injected_registry_is_isolated_from_default(self) -> None:
+        isolated = gw.GraphWrapperRegistry()
+        calls: list[str] = []
+        gw.set_graph_wrapper_registry(isolated)
+        try:
+            gw.register_graph_wrapper(_recording_factory("isolated", calls))
+            assert gw.get_graph_wrapper_registry() is isolated
+            assert len(gw.get_graph_wrapper_registry().factories) == 3
+            assert len(gw._DEFAULT_GRAPH_WRAPPER_FACTORIES) == 2
+        finally:
+            gw.set_graph_wrapper_registry(None)
+        assert gw.get_graph_wrapper_registry().factories == gw._DEFAULT_GRAPH_WRAPPER_FACTORIES
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,7 @@ these tests parse back and assert on (same pattern as GET /model-config).
 """
 
 import json
+from collections.abc import Iterator
 from typing import cast
 
 import pytest
@@ -20,10 +21,11 @@ pytestmark = [pytest.mark.module]
 
 
 @pytest.fixture
-def lanes(monkeypatch: pytest.MonkeyPatch) -> LaneManager:
+def lanes() -> Iterator[LaneManager]:
     fresh = LaneManager()
-    monkeypatch.setattr(lane_core, "_manager", fresh)
-    return fresh
+    lane_core.set_lane_manager(fresh)
+    yield fresh
+    lane_core.set_lane_manager(None)
 
 
 async def _snapshot() -> dict:

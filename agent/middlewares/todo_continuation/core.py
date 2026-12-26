@@ -64,6 +64,7 @@ from agent.tools.taskflow.progress_push import steps_of
 from agent.tools.taskflow.tools._shared import steps_summary
 from config.features import TODOLIST_INFRA
 from runtime import hooks
+from runtime.session.scope import SessionScope
 
 __all__ = ["PlanContinuationEnforcer", "TodoContinuationEnforcer"]
 
@@ -268,7 +269,7 @@ first and note it in the verify evidence.
 
 #: Process-local reminder throttle: session_id -> fingerprint of the completed
 #: plan that already received the reminder. A changed plan gets a new reminder.
-_reminded_plans: dict[str, str] = {}
+_reminded_plans: SessionScope[str] = SessionScope("todo_continuation.reminded_plans")
 
 
 def clear_session_state(session_id: str) -> bool:

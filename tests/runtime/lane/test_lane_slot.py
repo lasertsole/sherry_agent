@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from collections.abc import Iterator
 
 import pytest
 
@@ -28,10 +29,11 @@ def _reset_drain_check():
 
 
 @pytest.fixture
-def manager(monkeypatch: pytest.MonkeyPatch) -> LaneManager:
+def manager() -> Iterator[LaneManager]:
     fresh = LaneManager()
-    monkeypatch.setattr(lane_core, "_manager", fresh)
-    return fresh
+    lane_core.set_lane_manager(fresh)
+    yield fresh
+    lane_core.set_lane_manager(None)
 
 
 class TestLaneSlot:

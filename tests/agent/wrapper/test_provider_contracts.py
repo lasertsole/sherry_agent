@@ -90,7 +90,8 @@ def test_skill_provider_forwards_split(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_wrapper_registry_defaults_and_reset() -> None:
-    assert gw._GRAPH_WRAPPER_FACTORIES == list(gw._DEFAULT_GRAPH_WRAPPER_FACTORIES)
+    registry = gw.get_graph_wrapper_registry()
+    assert registry.factories == gw._DEFAULT_GRAPH_WRAPPER_FACTORIES
     seen: list[Any] = []
 
     def factory(inner: Any) -> Any:
@@ -99,9 +100,9 @@ def test_wrapper_registry_defaults_and_reset() -> None:
 
     try:
         gw.register_graph_wrapper(factory, position=0)
-        assert gw._GRAPH_WRAPPER_FACTORIES[0] is factory
+        assert registry.factories[0] is factory
         gw.unregister_graph_wrapper(factory)
-        assert factory not in gw._GRAPH_WRAPPER_FACTORIES
+        assert factory not in registry.factories
     finally:
         gw.reset_graph_wrappers()
-    assert gw._GRAPH_WRAPPER_FACTORIES == list(gw._DEFAULT_GRAPH_WRAPPER_FACTORIES)
+    assert registry.factories == gw._DEFAULT_GRAPH_WRAPPER_FACTORIES

@@ -13,8 +13,7 @@ from __future__ import annotations
 import asyncio
 import locale
 import os
-import re
-import subprocess
+import subprocess as subprocess
 from pathlib import Path
 from typing import Any, ClassVar, override
 
@@ -26,12 +25,12 @@ from langchain_core.tools import BaseTool, ToolException
 from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 
-from agent.security.command_interception import CommandContext, Decision, RiskTier, evaluate_command
+from agent.security.command_interception import CommandContext
 from agent.security.terminal_output import strip_control_sequences
 from agent.tools.pub_base import _extract_session_id, resolve_tool_session_id
 from agent.tools.pub_base.env_scrub import scrub_env, strip_proxy_env
 from agent.tools.pub_base.evidence_recorder import record_verification_evidence
-from agent.tools.pub_base.process_reap import akill_process_tree, kill_process_tree
+from agent.tools.pub_base.process_reap import akill_process_tree
 from agent.tools.pub_base.sandbox import (
     NetworkPolicy,
     SandboxPolicy,
@@ -81,16 +80,42 @@ from ._internal.constants import (
     TERMINAL_TIMEOUT as TERMINAL_TIMEOUT,
 )
 from ._internal.constants import (
-    _BLOCKED_MESSAGE,
-    _HITL_DANGER_MESSAGE,
-    _HITL_DANGER_REGEX,
-    _SENSITIVE_FILE_MESSAGE,
     _SENSITIVE_FILE_PATTERNS as _SENSITIVE_FILE_PATTERNS,
     _EXTERNAL_WRITE_PATTERNS as _EXTERNAL_WRITE_PATTERNS,
     _EXTERNAL_WRITE_EXCLUDE_PREFIXES as _EXTERNAL_WRITE_EXCLUDE_PREFIXES,
-    WRITABLE_DIRS_WRITE_MESSAGE as _WRITABLE_DIRS_MESSAGE,
+)
+from ._internal.approval import (
+    check_command_policy as _check_command_policy_impl,
+)
+from ._internal.approval import (
+    check_dangerous as _check_dangerous_impl,
+)
+from ._internal.approval import (
+    check_hitl_danger as _check_hitl_danger_impl,
+)
+from ._internal.approval import (
+    check_sensitive_file_access as _check_sensitive_file_access_impl,
+)
+from ._internal.approval import (
+    check_writable_dir_violation as _check_writable_dir_violation_impl,
+)
+from ._internal.approval import (
+    command_context_platform_shell as _command_context_platform_shell,
+)
+from ._internal.approval import (
+    default_command_context as _default_command_context_impl,
+)
+from ._internal.approval import (
+    hitl_danger_tags as _hitl_danger_tags_impl,
+)
+from ._internal.approval import (
+    terminal_block_tags as _terminal_block_tags_impl,
 )
 from ._internal.evidence import _record_shell_writes as _record_shell_writes
+from ._internal.execution import error_detail as _error_detail
+from ._internal.execution import with_network_deny_hint as _with_network_deny_hint
+from ._internal.execution import execute_sync as _execute_sync_impl
+from ._internal.interception import _record_interception as _record_interception
 from ._internal.persistent_cwd import _terminal_state_files as _terminal_state_files
 from ._internal.persistent_cwd import _wrap_persistent_shell as _wrap_persistent_shell
 from ._internal.schema import SafeShellInput as SafeShellInput
@@ -98,32 +123,6 @@ from ._internal.spawn import _discard_after_kill as _discard_after_kill
 from ._internal.spawn import _process_group_kwargs as _process_group_kwargs
 from ._internal.spawn import _read_partial_stdout as _read_partial_stdout
 from ._internal.spawn import _resolve_timeout as _resolve_timeout
-
-
-def _error_detail(exc: BaseException) -> str:
-    """A human-readable error string; never an empty ``Error: ``.
-
-    Some OS-level failures (``OSError()`` with no args, a bare ``RuntimeError``)
-    stringify to nothing. The old ``f"Error: {e}"`` then reached the agent as a
-    contentless error, which it retried until ToolGuardrails blocked the tool
-    (measured 2026-12-14: a subagent could not run even ``echo hello`` and had
-    no clue why). Include the exception type so the next failure is diagnosable.
-    """
-    detail = str(exc).strip()
-    return detail or f"{type(exc).__name__} (no message)"
-
-
-def _with_network_deny_hint(output: str, *, sandboxed: bool) -> str:
-    """Append the SANDBOX_NETWORK=deny explanation to a sandboxed network failure."""
-    if not sandboxed:
-        return output
-    try:
-        if read_network_policy() is NetworkPolicy.DENY:
-            hint = "network disabled by SANDBOX_NETWORK=deny"
-            return output if hint in output else f"{output}\n{hint}"
-    except Exception:  # noqa: BLE001 - hint is advisory only
-        logger.debug("terminal: network policy hint lookup failed", exc_info=True)
-    return output
 
 
 def _child_env(session_id: str) -> dict[str, str]:
@@ -193,61 +192,7 @@ def _inject_project_rg(env: dict[str, str], session_id: str) -> dict[str, str]:
     return env
 
 
-# ── Interception trace (evals runtime_trace) ──────────────────────────────
-# Each blocked command writes a fail-open trajectory event plus a counting key
-# so evals can report "which guard fired how often" per agent. Observability
-# only: a broken recorder must never turn a blocked command into an allowed one.
-
-#: (kind → first matching pattern name) for the literal regex guard groups.
-_INTERCEPTION_PATTERNS: dict[str, tuple[tuple[str, re.Pattern], ...]] = {
-    "dangerous_command": (
-        ("rm_recursive", re.compile(r"rm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|-[a-z]*r)", re.I)),
-        ("mkfs", re.compile(r"mkfs", re.I)),
-        ("shutdown", re.compile(r"shutdown", re.I)),
-        ("reboot", re.compile(r"reboot", re.I)),
-    ),
-    "hitl_danger": (
-        ("git_reset_hard", re.compile(r"git\s+reset\s+--hard", re.I)),
-        ("git_checkout_dot", re.compile(r"git\s+checkout\s+(HEAD\s+)?(--\s*)?\.", re.I)),
-        ("git_restore_dot", re.compile(r"git\s+restore\s+(\--staged\s+)?\.", re.I)),
-        ("git_clean_fd", re.compile(r"git\s+clean\s+-[a-z]*fd", re.I)),
-    ),
-    "sensitive_file": (
-        ("etc_passwd", re.compile(r"/etc/(passwd|shadow|sudoers)", re.I)),
-        ("dotenv", re.compile(r"\.env\b", re.I)),
-        ("ssh_dir", re.compile(r"\.ssh/", re.I)),
-        ("aws_dir", re.compile(r"\.aws/", re.I)),
-    ),
-}
-
-
-def _match_interception_pattern(kind: str, joined: str) -> str:
-    """First pattern name matching *joined* for *kind*, else ``"unknown"``."""
-    for name, pattern in _INTERCEPTION_PATTERNS.get(kind, ()):
-        if pattern.search(joined):
-            return name
-    return "unknown"
-
-
-def _record_interception(session_id: str, kind: str, joined: str) -> None:
-    """Fail-open trace of one blocked command (trajectory + counter key)."""
-    try:
-        pattern = _match_interception_pattern(kind, joined)
-        from agent.trajectory_events import record_trajectory_event
-
-        record_trajectory_event(
-            session_id,
-            "interception",
-            {"kind": kind, "matched_pattern": pattern, "command_snippet": joined[:200]},
-        )
-        if session_id:
-            from runtime import state_register_mem
-
-            key = f"_interception_{kind}_{pattern}"
-            current = int(state_register_mem.get_state(session_id, key, 0) or 0)
-            state_register_mem.set_state(session_id, key, current + 1)
-    except Exception:  # noqa: BLE001 - observability must not change the block
-        logger.debug("terminal interception trace failed (fail-open)", exc_info=True)
+# ── Interception trace: re-exported from _internal.interception for tests ──
 
 
 class SafeShellTool(SandboxGuardMixin, BaseTool):
@@ -338,13 +283,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
     @staticmethod
     def _default_command_context(session_id: str = "") -> CommandContext:
         """Main-session context for direct static-guard calls."""
-        return CommandContext(
-            session_id=session_id,
-            scope="main",
-            platform="windows" if os.name == "nt" else "posix",
-            shell="sh",
-            approval_mode="smart",
-        )
+        return _default_command_context_impl(session_id)
 
     def _command_context(self, session_id: str) -> CommandContext:
         """Build the engine context for a tool execution.
@@ -374,11 +313,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                     approval_mode = "confirm_all"
             except Exception:  # noqa: BLE001 - context lookup is best-effort
                 logger.debug("terminal: command context state lookup failed", exc_info=True)
-        platform = "windows" if os.name == "nt" else "posix"
-        if platform == "windows":
-            shell = "git-bash" if resolve_windows_bash() else "cmd"
-        else:
-            shell = "sh"
+        platform, shell = _command_context_platform_shell()
         try:
             sandbox_policy = read_policy().value
         except Exception:  # noqa: BLE001
@@ -402,128 +337,43 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
 
     @staticmethod
     def _terminal_block_tags() -> frozenset[str]:
-        return frozenset({"rm_recursive_force", "rm_recursive", "mkfs", "shutdown_reboot"})
+        return _terminal_block_tags_impl()
 
     @staticmethod
     def _hitl_danger_tags() -> frozenset[str]:
-        return frozenset(
-            {
-                "git_reset_hard",
-                "git_checkout_discard_all",
-                "git_restore_dot",
-                "git_clean_fd",
-                "git_clean_force",
-            }
-        )
+        return _hitl_danger_tags_impl()
 
     @staticmethod
     def _check_dangerous(joined: str, session_id: str = "") -> None:
         """Raise on a hardline or legacy terminal-blocked command (all scopes)."""
-        result = evaluate_command(joined, SafeShellTool._default_command_context(session_id))
-        tags = {f.tag for f in result.findings}
-        if result.risk == RiskTier.HARDLINE or tags & SafeShellTool._terminal_block_tags():
-            _record_interception(session_id, "dangerous_command", joined)
-            raise ToolException(_BLOCKED_MESSAGE)
+        _check_dangerous_impl(joined, session_id, record_interception=_record_interception)
 
     @staticmethod
     def _check_hitl_danger(joined: str, session_id: str = "") -> None:
         """Block commands that discard uncommitted work (git reset --hard etc)."""
-        result = evaluate_command(joined, SafeShellTool._default_command_context(session_id))
-        tags = {f.tag for f in result.findings}
-        if tags & SafeShellTool._hitl_danger_tags() or _HITL_DANGER_REGEX.search(joined):
-            _record_interception(session_id, "hitl_danger", joined)
-            raise ToolException(_HITL_DANGER_MESSAGE)
+        _check_hitl_danger_impl(joined, session_id, record_interception=_record_interception)
 
     def _check_command_policy(self, cmd_str: str, session_id: str) -> None:
         """Single tool-layer command gate: hardline, legacy blocks, severity."""
-        result = evaluate_command(
+        _check_command_policy_impl(
             cmd_str,
             self._command_context(session_id),
-            record_audit=True,
-            source="terminal",
+            record_interception=_record_interception,
         )
-        tags = {f.tag for f in result.findings}
-        if result.risk == RiskTier.HARDLINE or tags & self._terminal_block_tags():
-            _record_interception(session_id, "dangerous_command", cmd_str)
-            raise ToolException(_BLOCKED_MESSAGE)
-        if tags & self._hitl_danger_tags() or _HITL_DANGER_REGEX.search(cmd_str):
-            _record_interception(session_id, "hitl_danger", cmd_str)
-            raise ToolException(_HITL_DANGER_MESSAGE)
-        if result.decision == Decision.FORBIDDEN:
-            _record_interception(session_id, "command_forbidden", cmd_str)
-            detail = result.reason or "forbidden in this scope"
-            raise ToolException(f"Blocked: {detail}")
 
     @staticmethod
     def _check_sensitive_file_access(joined: str, session_id: str = "") -> None:
-        """Raise when the command string tries to read a sensitive file.
-
-        Runs after :meth:`_check_dangerous` and before any spawn. This is a
-        mitigation layer (literal regex), not a read barrier — see the
-        ``_SENSITIVE_FILE_PATTERNS`` comment for the known bypasses; the OS
-        sandbox read-shield is the actual barrier.
-        """
-        for pattern in _SENSITIVE_FILE_PATTERNS:
-            if pattern.search(joined):
-                _record_interception(session_id, "sensitive_file", joined)
-                raise ToolException(_SENSITIVE_FILE_MESSAGE)
+        """Raise when the command string tries to read a sensitive file."""
+        _check_sensitive_file_access_impl(
+            joined, session_id, record_interception=_record_interception
+        )
 
     @staticmethod
     def _check_writable_dir_violation(joined: str, session_id: str) -> None:
-        """Reject shell writes outside the caller's frozen writable_dirs.
-
-        Covers the common redirect / cp / mv / tee idioms via literal regex —
-        a mitigation (not a barrier) that applies even when the OS sandbox is
-        OFF. The scope is looked up from the session's run record by the shared
-        helper; a main agent / legacy child has no scope and is unaffected.
-        """
-        from agent.tools.pub_base.path_utils import (
-            is_writable_subpath,
-            normalize_writable_dir,
-            session_writable_dirs,
+        """Reject shell writes outside the caller's frozen writable_dirs."""
+        _check_writable_dir_violation_impl(
+            joined, session_id, record_interception=_record_interception
         )
-
-        writable_dirs = session_writable_dirs(session_id)
-        if not writable_dirs:
-            return
-        try:
-            from runtime.session.project_dir import current_project_dir
-
-            project_root = current_project_dir(session_id)
-        except Exception:  # noqa: BLE001 - no root means no meaningful scope
-            return
-        for pattern in _EXTERNAL_WRITE_PATTERNS:
-            for match in pattern.finditer(joined):
-                target = match.group(match.lastindex or 0)
-                if not target or target in {"/dev/null", "/dev/stdout", "/dev/stderr"}:
-                    continue
-                try:
-                    target_path = Path(target).expanduser()
-                    # Shell relative paths resolve against the command's cwd,
-                    # which is the session project root — not the Sherry
-                    # process cwd. Resolve there so in-scope relative writes
-                    # are not falsely rejected.
-                    resolved = (
-                        target_path.resolve()
-                        if target_path.is_absolute()
-                        else (project_root / target_path).resolve()
-                    )
-                except (OSError, ValueError):
-                    continue
-                resolved_str = str(resolved)
-                if any(resolved_str.startswith(ex) for ex in _EXTERNAL_WRITE_EXCLUDE_PREFIXES):
-                    continue
-                if any(
-                    is_writable_subpath(resolved, normalize_writable_dir(d, project_root))
-                    for d in writable_dirs
-                ):
-                    continue  # inside an allowed dir
-                _record_interception(session_id, "writable_dirs_violation", joined)
-                shown = ", ".join(str(d) for d in writable_dirs)
-                raise ToolException(
-                    f"Command writes to '{target}' which is outside your writable "
-                    f"directories ({shown}). {_WRITABLE_DIRS_MESSAGE}"
-                )
 
     @staticmethod
     def _record_verification(
@@ -645,113 +495,19 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         ``shell=True`` only for the string fallback path; the sandboxed path
         execs a list (no shell kwarg at all).
         """
-        proc: subprocess.Popen[str] | None = None
-        tmp_path: Path | None = None
-        tmp_handle: Any = None
-        try:
-            # stdout (stderr merged into it, exactly as before) goes to a FILE,
-            # not a pipe: the kernel writes the child's output to disk, so this
-            # process never holds the payload on its heap. A pipe also meant the
-            # parent had to drain it to EOF — with a file that dependency is
-            # gone, so a timeout can simply kill and reap.
-            tmp_path, tmp_handle = open_stdout_tmp(session_id)
-            if shell:
-                # The terminal tool exists to run shell commands: this is the
-                # unsandboxed fallback path (SANDBOX_POLICY=off or no OS
-                # backend), and every call is gated by the HITL approval /
-                # dangerous-command policy upstream of this spawn point.
-                #
-                # Git Bash first when it exists (Windows): the tool promises a
-                # POSIX shell, and cmd.exe would quietly change what `&`, `&&`,
-                # `$()` and `2>&1` mean. POSIX hosts get None here and keep the
-                # platform shell.
-                bash_exe = resolve_windows_bash()
-                if bash_exe:
-                    # the Git Bash path always carries the joined command string
-                    assert isinstance(argv, str)
-                    proc = subprocess.Popen(
-                        [bash_exe, "-c", argv],
-                        stdout=tmp_handle,
-                        stderr=subprocess.STDOUT,
-                        cwd=cwd,
-                        env=env,
-                        **_process_group_kwargs(),
-                    )
-                else:
-                    proc = subprocess.Popen(
-                        argv,
-                        shell=True,  # nosec B602
-                        stdout=tmp_handle,
-                        stderr=subprocess.STDOUT,
-                        cwd=cwd,
-                        env=env,
-                        **_process_group_kwargs(),
-                    )
-            else:
-                proc = subprocess.Popen(
-                    argv,
-                    stdout=tmp_handle,
-                    stderr=subprocess.STDOUT,
-                    cwd=cwd or str(ROOT_DIR),
-                    env=env,
-                    **_process_group_kwargs(),
-                )
-            # The child holds its own descriptor; drop ours so the file is
-            # complete the moment the child exits.
-            tmp_handle.close()
-            tmp_handle = None
-            # every branch above assigns the child
-            assert proc is not None
-            proc.wait(timeout=timeout)
-            # A TUI/progress command emits ANSI escapes and cursor reports
-            # that say nothing to a reader but cost context (and carry an
-            # injection surface of their own).
-            output = strip_control_sequences(
-                read_or_evict_output(tmp_path, session_id, encoding, evict_prefix="terminal-")
-            )
-            tmp_path = None  # read or evicted: nothing left to clean
-            if not output:
-                output = EMPTY_TOOL_RESULT
-            returncode = proc.returncode or 0
-            if returncode != 0:
-                output = f"Exit code {returncode}\n{output}"
-                if _is_network_failure(command_text or argv, returncode):
-                    raise ToolException(_with_network_deny_hint(output, sandboxed=sandboxed))
-                return output
-            return output
-        except subprocess.TimeoutExpired:
-            # Bounded cleanup: kill, then wait with a deadline. The output the
-            # command already produced is READ before the tmp file is discarded
-            # — a timeout used to throw those bytes away, which made a 28 s
-            # test run report nothing at all.
-            if proc:
-                kill_process_tree(proc)
-            partial = _read_partial_stdout(tmp_path)
-            _discard_after_kill(tmp_handle, tmp_path)
-            logger.warning(
-                "terminal command timed out after {}s: {}",
-                timeout,
-                str(argv)[:120],
-            )
-            message = (
-                f"Terminal command timed out after {timeout} seconds. "
-                "The command was forcibly terminated. Please try a simpler command."
-            )
-            if partial:
-                message += (
-                    f"\n\nPartial output before the timeout ({len(partial)} chars):\n\n{partial}"
-                )
-            return message
-        except ToolException:
-            # The network-status bridge: let the error surface to
-            # ``handle_tool_error`` (ToolMessage(status="error")), not the
-            # generic text-returning Exception branch below.
-            discard_stdout_tmp(tmp_handle, tmp_path)
-            raise
-        except Exception as e:
-            discard_stdout_tmp(tmp_handle, tmp_path)
-            logger.warning("terminal command failed: {!r}", argv[:1], exc_info=True)
-            return f"Error: {_error_detail(e)}"
+        return _execute_sync_impl(
+            argv,
+            shell=shell,
+            env=env,
+            encoding=encoding,
+            cwd=cwd,
+            session_id=session_id,
+            timeout=timeout,
+            command_text=command_text,
+            sandboxed=sandboxed,
+            bash_resolver=resolve_windows_bash,
+            network_policy_reader=read_network_policy,
+        )
 
     def _run_with_encoding(
         self,

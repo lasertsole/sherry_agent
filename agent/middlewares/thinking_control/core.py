@@ -63,6 +63,7 @@ from langchain.agents.middleware import AgentMiddleware
 from loguru import logger
 
 from models.LLMs.reasoning_payload import is_thinking_disable_rejection
+from runtime.session.scope import SessionScope
 from runtime.session.state_keys import StateKey
 
 
@@ -88,7 +89,9 @@ THINKING_LEVEL_TOKEN_SET = _thinking_level_tokens()
 #: captured instance can outlive its transport pool; the review builds a fresh
 #: instance from this and serialises the identical body. A miss (no turn yet in
 #: this process) simply means the review builds the env-default model.
-_applied_model_configs: dict[str, dict[str, Any]] = {}
+_applied_model_configs: SessionScope[dict[str, Any]] = SessionScope(
+    "thinking_control.applied_model_configs"
+)
 
 
 #: The last (thinking key, profile fingerprint, custom-mapping fingerprint)
@@ -97,7 +100,9 @@ _applied_model_configs: dict[str, dict[str, Any]] = {}
 #: a middleware instance never survives to see the previous turn and could not
 #: detect a switch. ``off_floor`` is normalized to ``off`` — it is the learned
 #: fallback for the same request choice, not a second user-visible switch.
-_last_applied: dict[str, tuple[str | None, str, str]] = {}
+_last_applied: SessionScope[tuple[str | None, str, str]] = SessionScope(
+    "thinking_control.last_applied"
+)
 
 
 def clear_session_state(session_id: str) -> bool:

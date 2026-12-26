@@ -172,30 +172,22 @@ async def _purge_session_runtime_resources(session_id: str) -> None:
     except Exception as e:  # pragma: no cover - cleanup must never break the turn
         logger.warning(f"Failed to close browser pages for {session_id}: {e}")
 
-    # (3.6) Module-level per-session dicts (audit M18): guardrail / interaction
-    # locks and the shadow-git turn bookkeeping are keyed by session id and had
-    # no other pruning path; a long-lived server would retain one entry per
-    # session ever used. Fail-open per module.
+    # (3.6) Module-level per-session dicts (audits M18 / D9): middleware and tool
+    # holders now register through runtime.session.scope.SessionScope, so one
+    # fail-open sweep tears down every registered ``{session_id: state}`` mapping
+    # (reminder_catalog, tool_result_enrichment, thinking_control,
+    # tool_guardrails, todo_continuation, ...) instead of importing each module
+    # by hand. shadow_git and tool_resource_lock still need composite cleanup.
     try:
-        from agent.middlewares.thinking_control.core import (
-            clear_session_state as clear_thinking_control_state,
-        )
-        from agent.middlewares.todo_continuation.core import (
-            clear_session_state as clear_todo_continuation_state,
-        )
-        from agent.middlewares.tool_guardrails.core import (
-            clear_session_state as clear_guardrail_locks,
-        )
         from agent.middlewares.tool_resource_lock import clear_session_locks
         from agent.tools.pub_base.shadow_git import (
             clear_session_state as clear_shadow_git_state,
         )
+        from runtime.session.scope import clear_session_scopes
 
-        clear_guardrail_locks(session_id)
+        clear_session_scopes(session_id)
         clear_session_locks(session_id)
         clear_shadow_git_state(session_id)
-        clear_thinking_control_state(session_id)
-        clear_todo_continuation_state(session_id)
     except Exception as e:
         logger.warning(f"Failed to clear module-level session state for {session_id}: {e}")
 

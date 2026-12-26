@@ -35,7 +35,10 @@ class SessionRegister(ABC):
 
 
 def clear_all_register_sessions(session_id: str, clear_persistent_states: bool = False) -> None:
+    from runtime.session.scope import clear_session_scopes
+
     SessionRegister.clear_all_register_sessions(session_id)
+    clear_session_scopes(session_id)
 
     if clear_persistent_states:
         from runtime import state_register_db

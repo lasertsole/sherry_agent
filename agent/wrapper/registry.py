@@ -50,51 +50,105 @@ _DEFAULT_GRAPH_WRAPPER_FACTORIES: tuple[GraphWrapperFactory, ...] = (
     _default_context_limit,
 )
 
-_GRAPH_WRAPPER_FACTORIES: list[GraphWrapperFactory] = list(_DEFAULT_GRAPH_WRAPPER_FACTORIES)
+
+class GraphWrapperRegistry:
+    """Ordered factory chain with immutable snapshots (no shared mutable list).
+
+    Each mutation publishes a fresh ``tuple``, so a caller iterating a snapshot
+    while another thread registers a wrapper never observes a torn list. The
+    module-level functions delegate to an injectable instance, letting tests
+    isolate the chain without mutating process-global state.
+    """
+
+    def __init__(
+        self, defaults: tuple[GraphWrapperFactory, ...] = _DEFAULT_GRAPH_WRAPPER_FACTORIES
+    ) -> None:
+        self._defaults = defaults
+        self._factories = defaults
+
+    @property
+    def factories(self) -> tuple[GraphWrapperFactory, ...]:
+        """Current ordered factory chain (innermost first)."""
+        return self._factories
+
+    def register(self, factory: GraphWrapperFactory, position: int | None = None) -> None:
+        """Register ``factory`` (append when ``position`` is ``None``).
+
+        An integer follows ``list.insert`` semantics (``0`` = innermost, wrapping
+        the raw compiled graph directly).
+        """
+        if position is None:
+            self._factories = (*self._factories, factory)
+            return
+        factories = list(self._factories)
+        factories.insert(position, factory)
+        self._factories = tuple(factories)
+
+    def unregister(self, factory: GraphWrapperFactory) -> None:
+        """Remove the first identity match; a non-registered factory is a no-op."""
+        factories = list(self._factories)
+        for index, registered in enumerate(factories):
+            if registered is factory:
+                del factories[index]
+                self._factories = tuple(factories)
+                return
+
+    def apply(self, inner: CompiledStateGraph) -> CompiledStateGraph:
+        """Wrap ``inner`` with every registered factory, innermost first."""
+        wrapped = inner
+        for factory in self._factories:
+            wrapped = factory(wrapped)
+        return wrapped
+
+    def reset(self) -> None:
+        """Restore the default factories (test isolation / explicit opt-out)."""
+        self._factories = self._defaults
+
+
+_default_registry = GraphWrapperRegistry(_DEFAULT_GRAPH_WRAPPER_FACTORIES)
+
+
+def get_graph_wrapper_registry() -> GraphWrapperRegistry:
+    """Return the active registry (injectable via :func:`set_graph_wrapper_registry`)."""
+    return _default_registry
+
+
+def set_graph_wrapper_registry(registry: GraphWrapperRegistry | None) -> None:
+    """Inject an isolated registry, or restore the default one when ``None``."""
+    global _default_registry
+    _default_registry = registry if registry is not None else GraphWrapperRegistry()
 
 
 def register_graph_wrapper(factory: GraphWrapperFactory, position: int | None = None) -> None:
-    """Register ``factory`` in the chain.
-
-    ``position=None`` appends, so the new wrapper becomes the outermost one.
-    An integer follows ``list.insert`` semantics (``0`` = innermost, wrapping
-    the raw compiled graph directly).
-    """
-    if position is None:
-        _GRAPH_WRAPPER_FACTORIES.append(factory)
-        return
-    _GRAPH_WRAPPER_FACTORIES.insert(position, factory)
+    """Register ``factory`` in the active chain (see :meth:`GraphWrapperRegistry.register`)."""
+    get_graph_wrapper_registry().register(factory, position)
 
 
 def unregister_graph_wrapper(factory: GraphWrapperFactory) -> None:
     """Remove ``factory`` by identity; a non-registered factory is a no-op."""
-    for index, registered in enumerate(_GRAPH_WRAPPER_FACTORIES):
-        if registered is factory:
-            del _GRAPH_WRAPPER_FACTORIES[index]
-            return
+    get_graph_wrapper_registry().unregister(factory)
 
 
 def apply_graph_wrappers(inner: CompiledStateGraph) -> CompiledStateGraph:
     """Wrap ``inner`` with every registered factory, innermost first."""
-    wrapped = inner
-    for factory in _GRAPH_WRAPPER_FACTORIES:
-        wrapped = factory(wrapped)
-    return wrapped
+    return get_graph_wrapper_registry().apply(inner)
 
 
 def reset_graph_wrappers() -> None:
     """Restore the default factories (test isolation / explicit opt-out)."""
-    _GRAPH_WRAPPER_FACTORIES[:] = _DEFAULT_GRAPH_WRAPPER_FACTORIES
+    get_graph_wrapper_registry().reset()
 
 
 __all__ = [
     "GraphWrapperFactory",
+    "GraphWrapperRegistry",
     "_DEFAULT_GRAPH_WRAPPER_FACTORIES",
-    "_GRAPH_WRAPPER_FACTORIES",
     "_default_context_limit",
     "_default_repetition_guard",
     "apply_graph_wrappers",
+    "get_graph_wrapper_registry",
     "register_graph_wrapper",
     "reset_graph_wrappers",
+    "set_graph_wrapper_registry",
     "unregister_graph_wrapper",
 ]

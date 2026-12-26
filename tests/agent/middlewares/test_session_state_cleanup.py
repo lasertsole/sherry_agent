@@ -51,21 +51,22 @@ def test_interaction_locks_are_dropped_on_every_loop():
 
 
 def test_shadow_git_bookkeeping_is_dropped():
-    with shadow_git._floors_lock:
-        shadow_git._turn_counts[SESSION] = 3
-        shadow_git._dedup.add((SESSION, "root-key"))
-        shadow_git._dedup.add(("other", "root-key"))
-        shadow_git._floors[("root-key", SESSION)] = {"turn": 3, "tip": "abc"}
-        shadow_git._floors[("root-key", "other")] = {"turn": 1, "tip": "def"}
+    state = shadow_git.get_shadow_git().state
+    with state.floors_lock:
+        state.turn_counts[SESSION] = 3
+        state.dedup.add((SESSION, "root-key"))
+        state.dedup.add(("other", "root-key"))
+        state.floors[("root-key", SESSION)] = {"turn": 3, "tip": "abc"}
+        state.floors[("root-key", "other")] = {"turn": 1, "tip": "def"}
 
     assert shadow_git.clear_session_state(SESSION) == 3
 
-    assert SESSION not in shadow_git._turn_counts
-    assert (SESSION, "root-key") not in shadow_git._dedup
-    assert ("root-key", SESSION) not in shadow_git._floors
+    assert SESSION not in state.turn_counts
+    assert (SESSION, "root-key") not in state.dedup
+    assert ("root-key", SESSION) not in state.floors
     # Another session's entries are untouched.
-    assert ("other", "root-key") in shadow_git._dedup
-    assert ("root-key", "other") in shadow_git._floors
+    assert ("other", "root-key") in state.dedup
+    assert ("root-key", "other") in state.floors
 
 
 def test_thinking_control_caches_are_dropped():

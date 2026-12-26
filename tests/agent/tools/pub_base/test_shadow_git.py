@@ -19,12 +19,7 @@ def _isolated_shared_store(tmp_path, monkeypatch):
     from config.features import SHADOW_GIT
 
     monkeypatch.setitem(SHADOW_GIT, "store_dir", str(tmp_path / "shared-store"))
-    monkeypatch.setattr(shadow_git, "_dedup", set())
-    monkeypatch.setattr(shadow_git, "_turn_counts", {})
-    monkeypatch.setattr(shadow_git, "_floors", {})
-    monkeypatch.setattr(shadow_git, "_floors_loaded", set())
-    monkeypatch.setattr(shadow_git, "_frozen", set())
-    monkeypatch.setattr(shadow_git, "_active_writers", {})
+    shadow_git.get_shadow_git().state.reset()
 
 
 @pytest.fixture
@@ -100,7 +95,7 @@ def test_a_broken_store_is_fail_open(project, monkeypatch):
     def _boom(*_args, **_kwargs):
         raise RuntimeError("git exploded")
 
-    monkeypatch.setattr(shadow_git, "take_snapshot", _boom)
+    monkeypatch.setattr(shadow_git.get_shadow_git(), "take_snapshot", _boom)
     shadow_git.new_turn("s")
     assert shadow_git.ensure_checkpoint("s", reason="before_write:write_file:a.txt") is False
 
@@ -149,7 +144,7 @@ def test_freeze_blocks_new_snapshots_and_wait_for_idle_tracks_writers(project, m
         release.wait(5)
         return "sha"
 
-    monkeypatch.setattr(shadow_git, "_take_snapshot_locked", _slow)
+    monkeypatch.setattr(shadow_git.get_shadow_git(), "_take_snapshot_locked", _slow)
     thread = threading.Thread(
         target=shadow_git.take_snapshot, args=(project, "manual:slow"), daemon=True
     )
@@ -223,12 +218,9 @@ class TestTurnFloors:
 
     @pytest.fixture(autouse=True)
     def _isolated_floor_state(self, monkeypatch):
-        # The module keeps process-level state; every test starts from a clean
+        # The engine keeps process-level state; every test starts from a clean
         # slate so session ids may be reused.
-        monkeypatch.setattr(shadow_git, "_dedup", set())
-        monkeypatch.setattr(shadow_git, "_turn_counts", {})
-        monkeypatch.setattr(shadow_git, "_floors", {})
-        monkeypatch.setattr(shadow_git, "_floors_loaded", set())
+        shadow_git.get_shadow_git().state.reset()
 
     def test_the_first_snapshot_of_a_turn_records_the_previous_tip(self, project):
         base = shadow_git.take_snapshot(project, "manual:base")
@@ -312,10 +304,7 @@ class TestRestoreToTurn:
 
     @pytest.fixture(autouse=True)
     def _isolated_floor_state(self, monkeypatch):
-        monkeypatch.setattr(shadow_git, "_dedup", set())
-        monkeypatch.setattr(shadow_git, "_turn_counts", {})
-        monkeypatch.setattr(shadow_git, "_floors", {})
-        monkeypatch.setattr(shadow_git, "_floors_loaded", set())
+        shadow_git.get_shadow_git().state.reset()
 
     def test_reverts_the_turn_and_deletes_files_created_in_it(self, project):
         assert shadow_git.take_snapshot(project, "manual:base")
@@ -368,10 +357,9 @@ class TestRestoreToTurn:
         # A restart: new boot id, empty in-memory counters. Turn numbers are
         # process-relative, so a collision (both processes at turn 1) must NOT
         # hand back the old boundary — that would roll back an older turn.
-        monkeypatch.setattr(shadow_git, "_BOOT_ID", "another-boot")
-        monkeypatch.setattr(shadow_git, "_floors", {})
-        monkeypatch.setattr(shadow_git, "_floors_loaded", set())
-        monkeypatch.setattr(shadow_git, "_turn_counts", {})
+        state = shadow_git.get_shadow_git().state
+        state.reset()
+        state.boot_id = "another-boot"
 
         assert shadow_git.floor_for("s", project_root=project) is None
         assert shadow_git.restore_to_turn("s", 1, project_root=project) == {

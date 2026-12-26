@@ -18,6 +18,7 @@ from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 
 from runtime import StateKey, state_register_mem
+from runtime.session.scope import SessionScope
 from config.features import TOOL_GUARDRAILS
 from agent.middlewares.base import args_hash, require_session_id
 from agent.tools.pub_base.high_risk_gate import (
@@ -153,8 +154,9 @@ STALE_INTERCEPT_DECAY_GAP = 10
 NO_PROGRESS_BLOCK_MESSAGE = "This tool is blocked due to no progress. Please retry later."
 
 #: Per-session mutation locks for the guardrail state (see _state_lock).
-_STATE_LOCKS: dict[str, threading.Lock] = {}
-_STATE_LOCKS_GUARD = threading.Lock()
+_STATE_LOCKS: SessionScope[threading.Lock] = SessionScope("tool_guardrails.state_locks")
+#: Reentrant guard shared with the holder — one lock, not two ad-hoc globals.
+_STATE_LOCKS_GUARD = _STATE_LOCKS.lock
 _MAX_RECORDS = 200
 
 
@@ -605,7 +607,7 @@ class ToolGuardrails(AgentMiddleware):
             return False
         metadata = tool.metadata
         action_allowlist = metadata.get("idempotent_actions")
-        if isinstance(action_allowlist, (set, frozenset, list, tuple)):
+        if isinstance(action_allowlist, set | frozenset | list | tuple):
             action = tool_args.get("action") if isinstance(tool_args, dict) else None
             return isinstance(action, str) and action in action_allowlist
         if metadata.get("idempotent") is not None:

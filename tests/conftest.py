@@ -132,12 +132,7 @@ def _isolated_shadow_store(tmp_path, monkeypatch):
         yield None
         return
     monkeypatch.setitem(SHADOW_GIT, "store_dir", str(tmp_path / "shadow-store"))
-    monkeypatch.setattr(shadow_git, "_dedup", set())
-    monkeypatch.setattr(shadow_git, "_turn_counts", {})
-    monkeypatch.setattr(shadow_git, "_floors", {})
-    monkeypatch.setattr(shadow_git, "_floors_loaded", set())
-    monkeypatch.setattr(shadow_git, "_frozen", set())
-    monkeypatch.setattr(shadow_git, "_active_writers", {})
+    shadow_git.get_shadow_git().state.reset()
     yield shadow_git
 
 

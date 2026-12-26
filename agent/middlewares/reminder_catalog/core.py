@@ -32,6 +32,7 @@ from typing import Any
 from loguru import logger
 
 from config.features import REMINDER_CATALOG
+from runtime.session.scope import SessionScope
 
 __all__ = [
     "ReminderChannel",
@@ -121,7 +122,9 @@ _SOURCES: dict[str, ReminderSource] = {}
 #: ``{session_id: {source_id: {"turn": int, "hash": str}}}`` — the throttle and
 #: change-detection memory. Updated ONLY when a source's text is actually
 #: injected (a source dropped for budget must not be marked as shown).
-_THROTTLE_STATE: dict[str, dict[str, dict[str, int | str]]] = {}
+_THROTTLE_STATE: SessionScope[dict[str, dict[str, int | str]]] = SessionScope(
+    "reminder_catalog.throttle"
+)
 
 
 def register(source: ReminderSource) -> None:

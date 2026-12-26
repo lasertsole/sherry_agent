@@ -15,7 +15,9 @@ Two boundaries stay with the server on purpose:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -25,12 +27,15 @@ if TYPE_CHECKING:  # pragma: no cover - typing only, keeps the import light
     from langgraph.graph.state import CompiledStateGraph
 
 __all__ = [
+    "AgentCoreGraphLease",
+    "GraphLeasePort",
     "InterruptMarkerWrite",
     "heal_interrupted_turn",
     "heal_trailing_tool_calls",
     "read_interrupt",
     "read_messages",
     "restore_interrupt_marker",
+    "set_graph_lease_port",
     "truncate_messages_after_turn",
 ]
 
@@ -55,20 +60,49 @@ class InterruptMarkerWrite:
         self.turn_seq = turn_seq
 
 
-async def _resolve_graph(
-    graph: CompiledStateGraph[Any, Any, Any, Any] | None,
-) -> tuple[CompiledStateGraph[Any, Any, Any, Any], bool]:
-    """Return ``(graph, leased)`` — a fresh lease when the caller passed none."""
-    if graph is not None:
-        return graph, False
-    from agent import core as agent_core
+class GraphLeasePort(Protocol):
+    """Lease the compiled graph for one bounded state-port operation.
 
-    leased = await agent_core.built_agent()
-    # Lease it for this operation: a concurrent rebuild replaces the cached
-    # graph and closes the replaced one, which would pull the checkpointer out
-    # from under this read/write.
-    agent_core.hold_agent(leased)
-    return leased, True
+    This is the single seam through which the port reaches ``agent.core``:
+    injecting a fake lets tests drive the port without the process graph cache.
+    """
+
+    def lease(self) -> AbstractAsyncContextManager[CompiledStateGraph[Any, Any, Any, Any]]: ...
+
+
+class AgentCoreGraphLease:
+    """Default :class:`GraphLeasePort` backed by ``agent.core.agent_lease``."""
+
+    @asynccontextmanager
+    async def lease(self) -> AsyncIterator[CompiledStateGraph[Any, Any, Any, Any]]:
+        # One lazy import keeps ``state_port`` import-light and avoids a cycle
+        # with ``agent.core``; ``agent_lease`` holds and releases the graph so a
+        # concurrent rebuild cannot pull the checkpointer out from under us.
+        from agent import core as agent_core
+
+        async with agent_core.agent_lease() as leased:
+            yield leased
+
+
+_lease_port: GraphLeasePort = AgentCoreGraphLease()
+
+
+def set_graph_lease_port(port: GraphLeasePort | None) -> None:
+    """Inject (or restore) the graph lease port used by this module."""
+    global _lease_port
+    _lease_port = port if port is not None else AgentCoreGraphLease()
+
+
+@asynccontextmanager
+async def _graph_lease(
+    graph: CompiledStateGraph[Any, Any, Any, Any] | None,
+) -> AsyncIterator[CompiledStateGraph[Any, Any, Any, Any]]:
+    """Yield ``graph`` when injected, else lease one through the configured port."""
+    if graph is not None:
+        yield graph
+        return
+    async with _lease_port.lease() as leased:
+        yield leased
 
 
 async def read_messages(
@@ -81,14 +115,8 @@ async def read_messages(
     """
     from pub.func import build_agent_config
 
-    resolved, leased = await _resolve_graph(graph)
-    try:
+    async with _graph_lease(graph) as resolved:
         snapshot = await resolved.aget_state(config=build_agent_config(session_id))
-    finally:
-        if leased:
-            from agent import core as agent_core
-
-            agent_core.release_agent(resolved)
     return list((snapshot.values or {}).get("messages", []))
 
 
@@ -105,13 +133,8 @@ async def read_interrupt(
     """
     from pub.func import build_agent_config
 
-    if graph is None:
-        from agent import core as agent_core
-
-        async with agent_core.agent_lease() as leased:
-            state = await leased.aget_state(config=build_agent_config(session_id))
-    else:
-        state = await graph.aget_state(config=build_agent_config(session_id))
+    async with _graph_lease(graph) as resolved:
+        state = await resolved.aget_state(config=build_agent_config(session_id))
 
     for task in getattr(state, "tasks", []):
         if not (hasattr(task, "interrupts") and task.interrupts):
@@ -150,14 +173,8 @@ async def heal_interrupted_turn(
     (``interrupted-{thread_id}-{turn_seq}``), so the ``add_messages`` reducer
     upserts it — a retried write is an idempotent rewrite, never a duplicate.
     """
-    resolved, leased = await _resolve_graph(graph)
-    try:
+    async with _graph_lease(graph) as resolved:
         return await _heal_with_graph(resolved, session_id, config, partial_text, reason)
-    finally:
-        if leased:
-            from agent import core as agent_core
-
-            agent_core.release_agent(resolved)
 
 
 async def _heal_with_graph(
@@ -303,8 +320,7 @@ async def restore_interrupt_marker(
     the transcript on): the caller then refuses the continuation instead of
     appending text after an unrelated message.
     """
-    resolved, leased = await _resolve_graph(graph)
-    try:
+    async with _graph_lease(graph) as resolved:
         snapshot = await resolved.aget_state(config=config)
         messages: list[BaseMessage] = list((snapshot.values or {}).get("messages", []))
         if not any(getattr(m, "id", None) == marker_id for m in messages):
@@ -315,11 +331,6 @@ async def restore_interrupt_marker(
             as_node="model",
         )
         return True
-    finally:
-        if leased:
-            from agent import core as agent_core
-
-            agent_core.release_agent(resolved)
 
 
 async def truncate_messages_after_turn(
@@ -350,8 +361,7 @@ async def truncate_messages_after_turn(
     from langchain_core.messages import RemoveMessage
 
     runnable_config = config if config is not None else _config(session_id)
-    resolved, leased = await _resolve_graph(graph)
-    try:
+    async with _graph_lease(graph) as resolved:
         snapshot = await resolved.aget_state(config=runnable_config)
         messages: list[BaseMessage] = list((snapshot.values or {}).get("messages", []))
 
@@ -381,11 +391,6 @@ async def truncate_messages_after_turn(
             config=runnable_config, values={"messages": removals}, as_node="model"
         )
         return len(removals)
-    finally:
-        if leased:
-            from agent import core as agent_core
-
-            agent_core.release_agent(resolved)
 
 
 def _config(session_id: str) -> RunnableConfig:

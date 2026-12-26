@@ -18,6 +18,8 @@ from typing import Any
 from langchain_core.messages import ToolMessage
 from loguru import logger
 
+from runtime.session.scope import SessionScope
+
 __all__ = [
     "ToolResultInjector",
     "clear_session",
@@ -53,7 +55,9 @@ _INJECTORS: dict[str, ToolResultInjector] = {}
 
 #: ``{session_id: {injector_id: {tool_name: "hash"}}}`` — change-detection memory
 #: for ``only_if_changed`` injectors.
-_CHANGE_STATE: dict[str, dict[str, dict[str, str]]] = {}
+_CHANGE_STATE: SessionScope[dict[str, dict[str, str]]] = SessionScope(
+    "tool_result_enrichment.change"
+)
 
 
 def register(injector: ToolResultInjector) -> None:

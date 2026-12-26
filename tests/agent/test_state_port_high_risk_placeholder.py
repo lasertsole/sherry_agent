@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
 
-from agent.state_port import heal_trailing_tool_calls
+import pytest
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+
+from agent.state_port import heal_trailing_tool_calls, read_messages, set_graph_lease_port
 from pub.func.transcript_repair import MISSING_HIGH_RISK_TOOL_RESULT, MISSING_TOOL_RESULT
 
 pytestmark = [pytest.mark.unit]
@@ -58,3 +62,41 @@ def test_an_answered_call_is_not_healed_again():
     ]
 
     assert heal_trailing_tool_calls(messages, "m-2") == []
+
+
+class _FakeGraph:
+    def __init__(self, messages: list[BaseMessage]) -> None:
+        self._messages = messages
+        self.state_calls = 0
+
+    async def aget_state(self, config: Any) -> Any:
+        self.state_calls += 1
+        return type("Snapshot", (), {"values": {"messages": self._messages}})()
+
+
+class _FakeGraphLease:
+    def __init__(self, graph: _FakeGraph) -> None:
+        self._graph = graph
+        self.leases = 0
+
+    @asynccontextmanager
+    async def lease(self) -> AsyncIterator[Any]:
+        self.leases += 1
+        yield self._graph
+
+
+@pytest.mark.asyncio
+async def test_graph_lease_port_is_injectable_and_bypassed_for_explicit_graph():
+    leased_graph = _FakeGraph([HumanMessage("leased")])
+    port = _FakeGraphLease(leased_graph)
+    set_graph_lease_port(port)
+    try:
+        assert await read_messages("s1") == [HumanMessage("leased")]
+        assert port.leases == 1
+
+        explicit_graph = _FakeGraph([HumanMessage("explicit")])
+        assert await read_messages("s1", graph=explicit_graph) == [HumanMessage("explicit")]
+        assert port.leases == 1
+        assert explicit_graph.state_calls == 1
+    finally:
+        set_graph_lease_port(None)

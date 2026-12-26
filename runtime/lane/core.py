@@ -274,15 +274,28 @@ class LaneManager:
 
 
 _manager: LaneManager | None = None
-#: Guards the first construction (see get_lane_manager).
+#: Guards the first construction and explicit injection (see get_lane_manager).
 _MANAGER_LOCK = threading.Lock()
+
+
+def set_lane_manager(manager: LaneManager | None) -> None:
+    """Inject (or reset) the process-level lane manager.
+
+    Production relies on :func:`get_lane_manager`'s lazy singleton; tests inject
+    an isolated ``LaneManager`` through this seam instead of monkeypatching the
+    module global. Passing ``None`` restores lazy creation on the next call.
+    """
+    global _manager
+    with _MANAGER_LOCK:
+        _manager = manager
 
 
 def get_lane_manager() -> LaneManager:
     """Return the process-level lane manager, creating it on first use.
 
     Double-checked under a module lock: two threads racing the first call must
-    get the SAME manager (one shared set of lanes), not one each.
+    get the SAME manager (one shared set of lanes), not one each. Tests can
+    supply an isolated instance via :func:`set_lane_manager`.
     """
     global _manager
     if _manager is None:
