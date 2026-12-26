@@ -164,7 +164,15 @@ def test_the_write_and_output_boundary_table_matches_the_code():
 
 def test_every_mechanism_the_section_credits_is_actually_wired():
     """A module that is never called protects nothing — the failure mode this catches."""
-    terminal = pathlib.Path("agent/tools/terminal/core.py").read_text(encoding="utf-8")
+    # The sync spawn point lives in _internal/execution.py since the SafeShellTool
+    # split; the async decode site stays in core.py. Both must strip output.
+    terminal = "\n".join(
+        pathlib.Path(p).read_text(encoding="utf-8")
+        for p in (
+            "agent/tools/terminal/core.py",
+            "agent/tools/terminal/_internal/execution.py",
+        )
+    )
     assert terminal.count("strip_control_sequences(") == 2, (
         "the terminal output must be stripped at both decode sites (sync and async)"
     )
