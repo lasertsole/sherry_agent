@@ -81,15 +81,14 @@ const primevueStubs = {
 
 interface ConfigPanelVm {
   activeTab: number;
-  envGroups: EnvGroup[];
   envLoadError: string;
   handleSave: () => Promise<void>;
 }
 
 const MAIN_TOKEN_KEY = 'MAIN_LLM_MAX_TOKEN';
 
-function tokenEntry(vm: ConfigPanelVm) {
-  const entry = vm.envGroups.flatMap(group => group.entries).find(e => e.key === MAIN_TOKEN_KEY);
+function tokenEntry() {
+  const entry = envState.groups.flatMap(group => group.entries).find(e => e.key === MAIN_TOKEN_KEY);
   if (!entry) throw new Error(`${MAIN_TOKEN_KEY} entry not loaded`);
   return entry;
 }
@@ -106,7 +105,8 @@ async function mountWithEnvTab() {
   vm.activeTab = 1;
   await flushPromises();
 
-  expect(vm.envGroups).toHaveLength(1);
+  // Switching to the env tab must trigger the real loader path.
+  expect(readModelsConfigMock).toHaveBeenCalled();
   return { wrapper, vm };
 }
 
@@ -148,7 +148,7 @@ describe('ConfigPanel MAX_TOKEN guard', () => {
 
   it('rejects a sub-200K value with the key-specific error and writes nothing', async () => {
     const { vm } = await mountWithEnvTab();
-    tokenEntry(vm).value = '65536';
+    tokenEntry().value = '65536';
 
     await vm.handleSave();
 
@@ -159,7 +159,7 @@ describe('ConfigPanel MAX_TOKEN guard', () => {
 
   it('persists a valid value and invalidates the model-config cache', async () => {
     const { vm } = await mountWithEnvTab();
-    tokenEntry(vm).value = '262144';
+    tokenEntry().value = '262144';
 
     await vm.handleSave();
 
