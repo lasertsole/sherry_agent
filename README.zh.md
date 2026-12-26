@@ -81,6 +81,8 @@ Sherry 在本地运行。会话、记忆、学习到的技能、日志和配置�
 
 欢迎提交 Issue 和 Pull Request。想添加技能，可以在 `skills/builtin/`、`skills/auto/` 或 `skills/plugins/` 下创建带 `SKILL.md` 的文件夹；也可以让运行中的 Agent 用内置的 `skill_creator` 技能生成一个。第三方技能默认不启用，需要你明确开启。
 
+贡献者：[胡宇泽](https://github.com/lasertsole/sherry_agent/commit/3f672ff8191264d95ea99ab4c40e66526686fec1) — 前端聊天消息气泡与工作台设计系统。
+
 ## 📄 许可证
 
 MIT License。

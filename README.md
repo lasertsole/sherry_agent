@@ -81,6 +81,8 @@ This README is the user guide. The [Wiki](https://github.com/lasertsole/sherry_a
 
 Issues and pull requests are welcome. If you want to add a skill, create a folder with a `SKILL.md` under `skills/builtin/`, `skills/auto/` or `skills/plugins/`; the running agent can also generate one for you with its built-in `skill_creator` skill. Third-party skills stay inactive until you explicitly enable them.
 
+Contributors: [Hu Yuze](https://github.com/lasertsole/sherry_agent/commit/3f672ff8191264d95ea99ab4c40e66526686fec1) — frontend chat message bubbles and workbench design system.
+
 ## 📄 License
 
 MIT License.

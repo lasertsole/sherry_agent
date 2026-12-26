@@ -81,6 +81,8 @@ Sherry はローカルで動作します。セッション、記憶、学習し�
 
 Issue と Pull Request を歓迎します。スキルを追加するには、`skills/builtin/`、`skills/auto/`、`skills/plugins/` のいずれかに `SKILL.md` を含むフォルダーを作成します。実行中のエージェントに組み込みの `skill_creator` スキルで生成させることもできます。サードパーティ製スキルは明示的に有効化するまで無効です。
 
+コントリビューター: [Hu Yuze](https://github.com/lasertsole/sherry_agent/commit/3f672ff8191264d95ea99ab4c40e66526686fec1) — フロントエンドのチャットメッセージバブルとワークベンチデザインシステム。
+
 ## 📄 ライセンス
 
 MIT License。

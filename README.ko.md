@@ -81,6 +81,8 @@ Sherry는 로컬에서 실행됩니다. 세션, 기억, 학습한 스킬, 로그
 
 Issue와 Pull Request를 환영합니다. 스킬을 추가하려면 `skills/builtin/`, `skills/auto/`, `skills/plugins/` 아래에 `SKILL.md`가 있는 폴더를 만드세요. 실행 중인 에이전트에게 내장 `skill_creator` 스킬로 생성을 요청할 수도 있습니다. 서드파티 스킬은 직접 활성화하기 전까지 비활성 상태로 유지됩니다.
 
+기여자: [Hu Yuze](https://github.com/lasertsole/sherry_agent/commit/3f672ff8191264d95ea99ab4c40e66526686fec1) — 프론트엔드 채팅 메시지 버블 및 워크벤치 디자인 시스템.
+
 ## 📄 라이선스
 
 MIT License.
