@@ -108,7 +108,7 @@ def function_keys(tree: ast.Module) -> dict[str, int]:
                 walk(child, f"{prefix}{child.name}.")
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 qualname = f"{prefix}{child.name}"
-                found.append((qualname, child.end_lineno - child.lineno + 1))
+                found.append((qualname, (child.end_lineno or child.lineno) - child.lineno + 1))
                 walk(child, f"{qualname}.")
 
     walk(tree, "")
