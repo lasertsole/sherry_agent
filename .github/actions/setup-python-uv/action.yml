@@ -1,10 +1,8 @@
 name: Setup Python and locked dependencies
-description: Checkout, install uv + Python 3.13 and sync locked dependencies without heavy local-inference packages.
+description: Install uv + Python 3.13 and sync locked dependencies without heavy local-inference packages (caller checks out first).
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@v4
-
     - name: Install uv + Python 3.13
       uses: astral-sh/setup-uv@v6
       with:
