@@ -92,11 +92,11 @@ class BaseSQLiteRepository(ABC):
     # -- typed namespace accessors (reads only; writes stay on self._ns) ----
 
     @property
-    def _db_path(self) -> str:
+    def _ns_db_path(self) -> str:
         return cast(str, self._get("_DB_PATH"))
 
     @property
-    def _db_dir(self) -> Path:
+    def _ns_db_dir(self) -> Path:
         return cast(Path, self._get("_DB_DIR"))
 
     @property
@@ -150,7 +150,7 @@ class BaseSQLiteRepository(ABC):
     @asynccontextmanager
     async def connect(self) -> AsyncGenerator[aiosqlite.Connection]:
         """Open a short-lived connection; busy_timeout is always the FIRST statement."""
-        db = await aiosqlite.connect(self._db_path)
+        db = await aiosqlite.connect(self._ns_db_path)
         try:
             await db.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
             yield db
@@ -199,7 +199,7 @@ class BaseSQLiteRepository(ABC):
 
     async def _init_db(self) -> None:
         """One-time schema setup; safe to run concurrently (busy_timeout + IF NOT EXISTS)."""
-        db_dir: Path = self._db_dir
+        db_dir: Path = self._ns_db_dir
         db_dir.mkdir(parents=True, exist_ok=True)
         async with self.connect() as db:
             await self.switch_to_wal_if_needed(db)
@@ -269,9 +269,9 @@ class BaseSQLiteRepository(ABC):
         with ns["_sync_init_lock"]:
             if self._sync_tables_ready_flag:
                 return
-            db_dir: Path = self._db_dir
+            db_dir: Path = self._ns_db_dir
             db_dir.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(str(self._db_path), timeout=self._busy_timeout_s)
+            conn = sqlite3.connect(str(self._ns_db_path), timeout=self._busy_timeout_s)
             try:
                 for ddl in self._sync_table_ddls():
                     conn.execute(ddl)
