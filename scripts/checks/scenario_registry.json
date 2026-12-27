@@ -1,0 +1,961 @@
+{
+  "cells": {
+    "DOM-F1": {
+      "domain": "F1",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Message persistence"
+    },
+    "DOM-F10": {
+      "domain": "F10",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Iteration budget"
+    },
+    "DOM-F11": {
+      "domain": "F11",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Tool guardrails"
+    },
+    "DOM-F12": {
+      "domain": "F12",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Repetition guard"
+    },
+    "DOM-F13": {
+      "domain": "F13",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Heartbeat watchdog"
+    },
+    "DOM-F14": {
+      "domain": "F14",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Message bus"
+    },
+    "DOM-F15": {
+      "domain": "F15",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "State registry"
+    },
+    "DOM-F16": {
+      "domain": "F16",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Skill loading"
+    },
+    "DOM-F17": {
+      "domain": "F17",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Model shared utilities"
+    },
+    "DOM-F18": {
+      "domain": "F18",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "quarantine": {
+        "expires": "2027-12-31",
+        "reason": "Covered by manual packaged E2E only; REGRESSION_PLAN section 2 maps no backend UC/EC cell to this domain."
+      },
+      "required_runner": "any",
+      "title": "Robyn service"
+    },
+    "DOM-F2": {
+      "domain": "F2",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "History retrieval"
+    },
+    "DOM-F3": {
+      "domain": "F3",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Session list"
+    },
+    "DOM-F4": {
+      "domain": "F4",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Session clear"
+    },
+    "DOM-F5": {
+      "domain": "F5",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "FTS5 search"
+    },
+    "DOM-F6": {
+      "domain": "F6",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Timestamp collision"
+    },
+    "DOM-F7": {
+      "domain": "F7",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Cron scheduling"
+    },
+    "DOM-F8": {
+      "domain": "F8",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "HITL approval"
+    },
+    "DOM-F9": {
+      "domain": "F9",
+      "kind": "domain",
+      "owner": "regression-backend",
+      "required_runner": "any",
+      "title": "Multimodal input"
+    },
+    "EC-01": {
+      "domain": "F1",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "add_messages([]) / None"
+    },
+    "EC-02": {
+      "domain": "F1",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Unknown message role"
+    },
+    "EC-03": {
+      "domain": "F2",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "History page out of range / turn_page_num=0"
+    },
+    "EC-04": {
+      "domain": "F5",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "FTS5 empty / special-char / unclosed-quote / wildcard queries"
+    },
+    "EC-05": {
+      "domain": "F15",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "State register blank id / missing key / clear_all"
+    },
+    "EC-06": {
+      "domain": "F7",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "cron every_ms=0 / expired at"
+    },
+    "EC-07": {
+      "domain": "F7",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "breaker: degrade on five failures, disable on ten, reset on success"
+    },
+    "EC-08": {
+      "domain": "F10",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "budget exactly exhausted vs one call over"
+    },
+    "EC-09": {
+      "domain": "F14",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "bus maxsize=0"
+    },
+    "EC-10": {
+      "domain": "F11",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "guardrail idempotent / ping-pong / argument-variant jitters"
+    },
+    "EC-11": {
+      "domain": "F1",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "same-millisecond timestamps / 14-digit garbage backfill"
+    },
+    "EC-12": {
+      "domain": "F16",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "skill lookalike path / corrupt state JSON"
+    },
+    "EC-13": {
+      "domain": "F17",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": ".env empty value / export prefix / quote stripping"
+    },
+    "EC-14": {
+      "domain": "F16",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "missing snapshot -> None / corrupt JSON"
+    },
+    "EC-15": {
+      "domain": "F8",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "HITL deny_rules glob match"
+    },
+    "EC-16": {
+      "domain": "F9",
+      "kind": "ec",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "multimodal non-numeric filename / 7-day expiry cleanup"
+    },
+    "F01": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Send message via button"
+    },
+    "F02": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Send message via Enter"
+    },
+    "F03": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Streaming assistant reply"
+    },
+    "F04": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Tool call card and result"
+    },
+    "F05": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "HITL approval resumes the turn"
+    },
+    "F06": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Provider error surfaces in chat"
+    },
+    "F07": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Stop generation"
+    },
+    "F08": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Create a new session"
+    },
+    "F09": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Switch between sessions"
+    },
+    "F10": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Delete a session"
+    },
+    "F11": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Settings menu grid"
+    },
+    "F12": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Open System Config"
+    },
+    "F13": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Session model picker"
+    },
+    "F14": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Composer upload entry points"
+    },
+    "F15": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Backend connection health"
+    },
+    "F16": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Rename a session inline"
+    },
+    "F17": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Session filter search"
+    },
+    "F18": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Batch delete sessions"
+    },
+    "F19": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Session row context menu"
+    },
+    "F20": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Collapse and expand the left sidebar"
+    },
+    "F21": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Project files body and file tree"
+    },
+    "F22": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Copy an AI message"
+    },
+    "F23": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "In-conversation find bar"
+    },
+    "F24": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Command palette (Ctrl+K)"
+    },
+    "F25": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Settled turn history fold"
+    },
+    "F26": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Reasoning block renders"
+    },
+    "F27": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Token usage meta under a bubble"
+    },
+    "F28": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Edit-message banner cancel path"
+    },
+    "F29": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Fork a completed turn"
+    },
+    "F30": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Queued message while busy"
+    },
+    "F31": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Transcript persists across turns"
+    },
+    "F32": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Skill trigger panel ($)"
+    },
+    "F33": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Command trigger panel (/)"
+    },
+    "F34": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "File mention trigger (@)"
+    },
+    "F35": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Access mode switch"
+    },
+    "F36": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Voice button graceful path"
+    },
+    "F37": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Notifications tab"
+    },
+    "F38": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Session preset view"
+    },
+    "F39": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Logs panel"
+    },
+    "F40": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Token statistics panel"
+    },
+    "F41": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Knowledge graph panel"
+    },
+    "F42": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Memory panel"
+    },
+    "F43": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Skills manager panel"
+    },
+    "F44": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Heartbeat panel"
+    },
+    "F45": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Cron tasks panel"
+    },
+    "F46": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Extend panel (channels/MCP)"
+    },
+    "F47": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Web search backends panel"
+    },
+    "F48": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Persona / role editor panel"
+    },
+    "F49": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Account panel"
+    },
+    "F50": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Meeting list and meeting page"
+    },
+    "F51": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Language switch in System Config"
+    },
+    "F52": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Shortcuts settings tab"
+    },
+    "F53": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Live safety tab"
+    },
+    "F54": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "App Config tab entries"
+    },
+    "F55": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Model Config tab groups"
+    },
+    "F56": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Operator terminal runs echo"
+    },
+    "F57": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Whiteboard draw and clear"
+    },
+    "F58": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Browser panel renders"
+    },
+    "F59": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Tasks popover sections"
+    },
+    "F60": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Context usage ring panel"
+    },
+    "F61": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Standalone cell hides tenant switcher"
+    },
+    "F62": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Desktop title bar renders"
+    },
+    "F63": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Git graph panel on the seeded repo"
+    },
+    "F64": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Expert list and editor panel"
+    },
+    "F65": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Session activity and taskflow board"
+    },
+    "F66": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "High-risk guard panel"
+    },
+    "F67": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Meeting create dialog cancel path"
+    },
+    "F68": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Super-Agent run history and chat drill-down"
+    },
+    "F69": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Meeting expert rail and drill-down drawer"
+    },
+    "F70": {
+      "domain": "packaged_e2e",
+      "kind": "feature",
+      "owner": "desktop-e2e",
+      "required_runner": "packaged_e2e",
+      "title": "Expert card to expert session panel"
+    },
+    "LLM-01": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_approval_persistence_e2e.py"
+    },
+    "LLM-02": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_background_review_cadence_e2e.py"
+    },
+    "LLM-03": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_context_governance_e2e.py"
+    },
+    "LLM-04": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_curator_lifecycle_e2e.py"
+    },
+    "LLM-05": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_ldw_real_plan_e2e.py"
+    },
+    "LLM-06": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_ldw_replay_e2e.py"
+    },
+    "LLM-07": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_main_agent_e2e.py"
+    },
+    "LLM-08": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_session_isolation_e2e.py"
+    },
+    "LLM-09": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_skill_review_module_notes_e2e.py"
+    },
+    "LLM-10": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_summary_routing_e2e.py"
+    },
+    "LLM-11": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_taskflow_closure_e2e.py"
+    },
+    "LLM-12": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_taskflow_plan_auto_dispatch_e2e.py"
+    },
+    "LLM-13": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_taskflow_update_steps_e2e.py"
+    },
+    "LLM-14": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_tool_output_redaction_e2e.py"
+    },
+    "LLM-15": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/full/test_untrusted_output_wrapping_e2e.py"
+    },
+    "LLM-16": {
+      "domain": "llm_e2e",
+      "kind": "llm_e2e",
+      "owner": "llm-e2e",
+      "required_runner": "llm_e2e",
+      "title": "tests/agent/tools/subagent/test_real_e2e.py"
+    },
+    "UC-01": {
+      "domain": "F1",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Send message, receive reply, reload history"
+    },
+    "UC-02": {
+      "domain": "F3",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Open the session list"
+    },
+    "UC-03": {
+      "domain": "F4",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Clear the current session"
+    },
+    "UC-04": {
+      "domain": "F2",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Page through history"
+    },
+    "UC-05": {
+      "domain": "F5",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Full-text search history"
+    },
+    "UC-06": {
+      "domain": "F8",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "HITL command approval"
+    },
+    "UC-07": {
+      "domain": "F7",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Create a cron job"
+    },
+    "UC-08": {
+      "domain": "F7",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Batch-fire due cron jobs"
+    },
+    "UC-09": {
+      "domain": "F9",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Upload image or voice"
+    },
+    "UC-10": {
+      "domain": "F14",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Channel message send and receive"
+    },
+    "UC-11": {
+      "domain": "F10",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Terminated on budget exhaustion"
+    },
+    "UC-12": {
+      "domain": "F11",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Consecutive tool failures blocked"
+    },
+    "UC-13": {
+      "domain": "F12",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Repetitive output cut off"
+    },
+    "UC-14": {
+      "domain": "F13",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Stalled turn killed by heartbeat"
+    },
+    "UC-15": {
+      "domain": "F6",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Same-second session ordering"
+    },
+    "UC-16": {
+      "domain": "F14",
+      "kind": "uc",
+      "owner": "regression-backend",
+      "required_runner": "pytest_backend",
+      "title": "Channel backpressure"
+    }
+  },
+  "schema": 1
+}

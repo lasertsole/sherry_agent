@@ -1,0 +1,5 @@
+# Reviewed allowlist for .github/scripts/check_blob_size.py.
+# One exact repository-relative path per line; do not use globs.
+uv.lock
+client/public/avatar/user.jpg
+client/pnpm-lock.yaml

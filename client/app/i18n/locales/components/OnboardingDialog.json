@@ -1,0 +1,78 @@
+{
+  "zh": {
+    "onboarding": {
+      "welcomeTitle": "欢迎使用 Sherry",
+      "welcomeDesc": "一个带长期记忆与任务编排的 AI 助手。用一分钟完成初始设置。",
+      "guideTitle": "核心操作",
+      "guideSend": "发送消息",
+      "guideSendDesc": "输入框输入后按 Enter 发送；运行中继续输入会排队。",
+      "guideToolbar": "工具栏",
+      "guideToolbarDesc": "输入框上方可切换多媒体、访问模式、模型、思考等级与项目目录。",
+      "guideFold": "Turn 折叠",
+      "guideFoldDesc": "执行过程默认折叠，点击摘要可展开工具调用与思考。",
+      "ready": "一切就绪，开始对话吧",
+      "prev": "上一步",
+      "next": "下一步",
+      "skip": "跳过",
+      "start": "开始使用",
+      "createFailed": "创建会话失败"
+    }
+  },
+  "en": {
+    "onboarding": {
+      "welcomeTitle": "Welcome to Sherry",
+      "welcomeDesc": "An AI assistant with long-term memory and task orchestration. One minute of setup.",
+      "guideTitle": "The essentials",
+      "guideSend": "Send a message",
+      "guideSendDesc": "Type and press Enter; typing during a running turn queues the message.",
+      "guideToolbar": "Toolbar",
+      "guideToolbarDesc": "Above the input: media, access mode, model, thinking level and project directory.",
+      "guideFold": "Turn folding",
+      "guideFoldDesc": "Execution is folded by default; click the summary to expand tool calls and thinking.",
+      "ready": "All set — start chatting",
+      "prev": "Back",
+      "next": "Next",
+      "skip": "Skip",
+      "start": "Start",
+      "createFailed": "Could not create the session"
+    }
+  },
+  "ja": {
+    "onboarding": {
+      "welcomeTitle": "Sherry へようこそ",
+      "welcomeDesc": "長期記憶とタスク編成を備えた AI アシスタントです。1 分で初期設定を終えましょう。",
+      "guideTitle": "基本操作",
+      "guideSend": "メッセージ送信",
+      "guideSendDesc": "入力して Enter で送信。実行中に入力するとキューに入ります。",
+      "guideToolbar": "ツールバー",
+      "guideToolbarDesc": "入力欄の上でメディア、アクセス モード、モデル、思考レベル、プロジェクト ディレクトリを切り替えます。",
+      "guideFold": "ターンの折りたたみ",
+      "guideFoldDesc": "実行過程は既定で折りたたまれます。概要をクリックするとツール呼び出しと思考が開きます。",
+      "ready": "準備完了。会話を始めましょう",
+      "prev": "戻る",
+      "next": "次へ",
+      "skip": "スキップ",
+      "start": "開始",
+      "createFailed": "セッションを作成できませんでした"
+    }
+  },
+  "ko": {
+    "onboarding": {
+      "welcomeTitle": "Sherry에 오신 것을 환영합니다",
+      "welcomeDesc": "장기 기억과 작업 오케스트레이션을 갖춘 AI 비서입니다. 1분이면 초기 설정을 끝낼 수 있습니다.",
+      "guideTitle": "핵심 조작",
+      "guideSend": "메시지 보내기",
+      "guideSendDesc": "입력 후 Enter로 전송하며, 실행 중에 입력하면 대기열에 쌓입니다.",
+      "guideToolbar": "툴바",
+      "guideToolbarDesc": "입력창 위에서 미디어, 접근 모드, 모델, 사고 수준, 프로젝트 디렉터리를 바꿉니다.",
+      "guideFold": "턴 접기",
+      "guideFoldDesc": "실행 과정은 기본으로 접혀 있으며 요약을 누르면 도구 호출과 사고가 펼쳐집니다.",
+      "ready": "준비 완료 — 대화를 시작하세요",
+      "prev": "이전",
+      "next": "다음",
+      "skip": "건너뛰기",
+      "start": "시작",
+      "createFailed": "세션을 만들지 못했습니다"
+    }
+  }
+}
