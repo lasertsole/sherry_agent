@@ -115,6 +115,51 @@ def loop_env(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_concurrent_reviews_share_one_pass(loop_env, monkeypatch):
+    """A second trigger waits for the in-flight pass instead of racing it."""
+    import asyncio
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = 0
+
+    async def _fork(**kwargs):
+        nonlocal calls
+        calls += 1
+        started.set()
+        await release.wait()
+        return ForkResult(
+            session_id=str(kwargs["session_id"]),
+            result_text='{"status":"no_op","reason":"nothing new"}',
+            fork_mode="light",
+        )
+
+    monkeypatch.setattr(reviews, "fork_agent", _fork)
+    loop_env["judgements"].append(
+        SkillJudgement(
+            passed=True,
+            verdict="pass",
+            grounded_in_run=True,
+            reusable=True,
+            trigger_quality=8,
+            quality=8,
+            no_op_justified=True,
+            feedback="",
+        )
+    )
+
+    first = asyncio.create_task(reviews._run_skill_review("s-concurrent"))
+    await started.wait()
+    second = asyncio.create_task(reviews._run_skill_review("s-concurrent"))
+    await asyncio.sleep(0.05)
+    assert calls == 1, "the second trigger must wait, not start a second review"
+    release.set()
+    await asyncio.gather(first, second)
+
+    assert calls == 1
+
+
+@pytest.mark.asyncio
 async def test_a_judge_approved_no_op_marks_the_plan_extracted(loop_env):
     loop_env["payloads"].append('{"status":"no_op","reason":"config-only change"}')
     loop_env["judgements"].append(

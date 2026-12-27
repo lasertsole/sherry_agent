@@ -16,6 +16,7 @@ from config.features import BACKGROUND_REVIEW_CONFIG
 from runtime import StateKey, state_register_db, state_register_mem
 from runtime.lane import LaneType, lane_slot
 from runtime.session.extraction import effective_extraction_config
+from runtime.session.scope import SessionScope
 from runtime.session.skill_notice import queue_skill_notice
 from .skill_review import (
     _strip_json,
@@ -172,6 +173,39 @@ _SKILL_REVIEW_FAILED_AT_KEY = StateKey.SKILL_REVIEW_FAILED_AT
 
 
 _SKILL_REVIEW_ENABLED = BACKGROUND_REVIEW_CONFIG["skill_review_enabled"]
+
+#: Per-session in-flight review task: a concurrent second trigger (plan hook +
+#: eval force, or two callers) awaits the first pass instead of running duplicate
+#: reviews / racing skill writes.
+_SKILL_REVIEW_INFLIGHT: SessionScope[asyncio.Task[Any]] = SessionScope("skill_review.inflight")
+
+
+async def _claim_skill_review(session_id: str) -> bool:
+    """Claim the per-session review slot; wait for an in-flight pass instead of duplicating it."""
+    current = asyncio.current_task()
+    inflight = _SKILL_REVIEW_INFLIGHT.get(session_id)
+    if inflight is not None and inflight is not current and not inflight.done():
+        logger.debug("skill review: waiting for the in-flight pass for {}", session_id)
+        try:
+            await asyncio.shield(inflight)
+        except Exception:  # noqa: BLE001 - waiting must not fail the second caller
+            logger.debug("skill review: in-flight pass raised for {}", session_id, exc_info=True)
+        return False
+    if state_register_mem.get_state(session_id, _SKILL_REVIEW_LOCK_KEY, False):
+        logger.debug("skill review: lock already held for {}; skipping duplicate", session_id)
+        return False
+    if current is not None:
+        _SKILL_REVIEW_INFLIGHT[session_id] = current
+    state_register_mem.set_state(session_id, _SKILL_REVIEW_LOCK_KEY, True)
+    return True
+
+
+def _release_skill_review(session_id: str) -> None:
+    """Release the review slot for the current task."""
+    state_register_mem.set_state(session_id, _SKILL_REVIEW_LOCK_KEY, False)
+    current = asyncio.current_task()
+    if current is not None and _SKILL_REVIEW_INFLIGHT.get(session_id) is current:
+        _SKILL_REVIEW_INFLIGHT.pop(session_id, None)
 
 
 def _plan_snapshot_hash(todos: list[dict]) -> str:
@@ -415,9 +449,8 @@ async def _run_skill_review(session_id: str) -> None:
     restored and retried with the judge's feedback. Exhaustion records a failure
     marker and leaves the plan eligible for a later retry after the cooldown.
     """
-    state_register_mem.set_state(session_id, _SKILL_REVIEW_LOCK_KEY, True)
-    # Terminal outcome for eval telemetry. Every exit path overwrites it; the
-    # finally block persists whatever was reached (never a gate).
+    if not await _claim_skill_review(session_id):
+        return
     outcome = "failed"
     try:
         from agent.middlewares.system_prompt.core import _get_and_reload_system_prompt
@@ -577,7 +610,7 @@ async def _run_skill_review(session_id: str) -> None:
             state_register_db.set_state(session_id, StateKey.SKILL_REVIEW_OUTCOME, outcome)
         except Exception:  # noqa: BLE001 - telemetry must never mask the pass
             logger.debug("skill review: outcome write failed for {}", session_id)
-        state_register_mem.set_state(session_id, _SKILL_REVIEW_LOCK_KEY, False)
+        _release_skill_review(session_id)
 
 
 async def maybe_trigger_skill_review(session_id: str) -> None:

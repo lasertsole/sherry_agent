@@ -760,6 +760,29 @@ class TestSpawnSubagentDirect:
             check_writable_dir(Path("/etc/evil"), result.child_session_key, "write file")
 
     @pytest.mark.asyncio
+    async def test_writable_dirs_default_to_bound_project_dir_for_prefixed_key(self, tmp_path):
+        """The requester key is prefixed; its bound PROJECT_DIR must still be found."""
+        from agent.tools.subagent.registry import get_run
+        from agent.tools.subagent.spawn.core import spawn_subagent_direct
+        from runtime import StateKey, state_register_mem
+
+        bare = "bound-parent-session"
+        state_register_mem.set_state(bare, StateKey.PROJECT_DIR, str(tmp_path))
+        try:
+            result = await spawn_subagent_direct(
+                task="Fix src/auth/login.py",
+                requester_session_key=f"agent:main:session:{bare}",
+            )
+            assert result.status == "accepted"
+            assert result.run_id is not None
+            run = get_run(result.run_id)
+            assert run is not None
+            assert run.writable_dirs == [str(tmp_path)]
+            assert run.spawned_cwd == str(tmp_path)
+        finally:
+            state_register_mem.delete_state(bare, StateKey.PROJECT_DIR)
+
+    @pytest.mark.asyncio
     async def test_explicit_writable_dirs_not_overridden(self, tmp_path):
         from agent.tools.subagent.registry import get_run
         from agent.tools.subagent.spawn.core import spawn_subagent_direct

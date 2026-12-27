@@ -43,6 +43,7 @@ from ..roles import load_role_definition
 from ..registry import register_run as register_run
 from ..registry import get_run as get_run
 from ..registry import mark_run_running as mark_run_running
+from ..registry.session_keys import normalize_session_key
 from runtime.session.project_dir import current_project_dir
 from ..registry.reconciliation import resolve_run_orphan_reason
 from ..capabilities import resolve_subagent_capabilities
@@ -666,9 +667,7 @@ async def _admit_spawn(state: _SpawnState) -> SpawnResult | None:
         return refusal
 
     # --- Phase 2.5: writable_dirs admission gate ---
-    # The requester's frozen scope defines what a descendant may narrow. No run
-    # record for the requester = main agent (unrestricted, but external dirs
-    # need an operator confirmation below).
+    # The requester's frozen scope bounds descendants; no run record = main agent.
     from ..registry import get_run_by_child_session_key as _get_requester_run
 
     requester_run = _get_requester_run(requester_session_key)
@@ -676,7 +675,7 @@ async def _admit_spawn(state: _SpawnState) -> SpawnResult | None:
     requester_writable_dirs = (
         list(getattr(requester_run, "writable_dirs", None) or []) if requester_run else []
     )
-    project_root = cwd or current_project_dir(requester_session_key)
+    project_root = cwd or current_project_dir(normalize_session_key(requester_session_key))
     if not writable_dirs:
         # Default to the requester's frozen scope (or the project root for the
         # main agent) so check_writable_dir is active even when the caller

@@ -124,13 +124,11 @@ async def force_experience_extraction(session_id: str) -> dict[str, object]:
     except Exception:  # noqa: BLE001 - telemetry only
         before = None
     try:
-        from agent.middlewares.summarization.background_reviews import _SKILL_REVIEW_LOCK_KEY
         from agent.middlewares.summarization.skill_review_runner import _run_skill_review
-        from runtime import state_register_db, state_register_mem
+        from runtime import state_register_db
         from runtime.session.state_keys import StateKey
 
         state_register_db.set_state(session_id, StateKey.SKILL_REVIEW_FIRED, True)
-        state_register_mem.set_state(session_id, _SKILL_REVIEW_LOCK_KEY, False)
         await _run_skill_review(session_id)
     except Exception:  # noqa: BLE001 - an eval-forced pass must never fail the run
         logger.exception("forced experience extraction failed for %s", session_id)

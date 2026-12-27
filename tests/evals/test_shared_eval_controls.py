@@ -235,7 +235,7 @@ def test_force_experience_extraction_runs_product_pass_and_marks_fired(monkeypat
         "produced_paths": [],
     }
     assert db.values[str(StateKey.SKILL_REVIEW_FIRED)] is True
-    assert mem.values[str(background_reviews._SKILL_REVIEW_LOCK_KEY)] is False
+    assert mem.values.get(str(background_reviews._SKILL_REVIEW_LOCK_KEY)) is not True
 
 
 def test_force_experience_extraction_fails_open(monkeypatch):
