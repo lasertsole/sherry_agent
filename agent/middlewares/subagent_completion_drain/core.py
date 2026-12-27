@@ -45,7 +45,7 @@ from langchain_core.messages import HumanMessage
 from loguru import logger
 from pub.func.run_async import run_async
 
-__all__ = ["SubagentCompletionDrainMiddleware"]
+__all__ = ["SubagentCompletionDrainMiddleware", "is_internal_completion"]
 
 # Always-on programmatic gate: appended to the drained batch when the session has
 # no passing verification evidence, so the parent must verify before completing.
@@ -82,7 +82,7 @@ def _completion_gate_violated(session_key: str) -> bool:
     return state.is_blocking()
 
 
-def _is_internal_completion(msg: Any) -> bool:
+def is_internal_completion(msg: Any) -> bool:
     """True when ``msg`` carries the frozen task-4 completion metadata contract.
 
     Contract (completion_message.py): messages carry
@@ -93,6 +93,13 @@ def _is_internal_completion(msg: Any) -> bool:
     """
     meta = getattr(msg, "metadata", None) or {}
     return bool(meta.get("internal")) and meta.get("provenance") == "subagent_completion"
+
+
+#: Backward-compatible private alias (D19 step 1): ``iteration_budget`` used to
+#: import the private name across middleware boundaries. New consumers import
+#: :func:`is_internal_completion`; this alias keeps any existing private-name
+#: references and monkeypatches working unchanged.
+_is_internal_completion = is_internal_completion
 
 
 def _drained_flow_ids(items: list[Any]) -> list[str]:

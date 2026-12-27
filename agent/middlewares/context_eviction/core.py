@@ -93,7 +93,7 @@ from pub.func.message.eviction import (
 from agent.middlewares.base import require_session_id
 from pub.security.redact import redact_sensitive_text
 from agent.security.untrusted_wrapper import wrap_tool_message
-from agent.middlewares.message_persistence.prepare import _watermark_key
+from agent.middlewares.message_persistence.prepare import watermark_key
 
 __all__ = ["ContextEvictionMiddleware"]
 
@@ -420,7 +420,7 @@ class ContextEvictionMiddleware(AgentMiddleware):
         if replacement is original or not is_message_persisted(original):
             return replacement
         try:
-            mark_message_ids_persisted(session_id, [_watermark_key(replacement)])
+            mark_message_ids_persisted(session_id, [watermark_key(replacement)])
         except Exception:
             logger.exception("tool result eviction: watermark update failed (fail-open)")
         return replacement

@@ -59,8 +59,8 @@ from .prepare import (
     _dedup_tool_results,
     _is_persistable,
     _reconcile_denials_for_persistence,
-    _watermark_key,
     _watermark_lookup_keys,
+    watermark_key,
 )
 
 __all__ = ["MessagePersistenceMiddleware"]
@@ -196,9 +196,7 @@ class MessagePersistenceMiddleware(AgentMiddleware):
             if not prepared:
                 return
             add_messages_sync(session_id, prepared)
-            mark_message_ids_persisted(
-                session_id, [_watermark_key(message) for message, _ in batch]
-            )
+            mark_message_ids_persisted(session_id, [watermark_key(message) for message, _ in batch])
             logger.debug(
                 "message persistence: wrote {} messages at {} for {}",
                 len(prepared),
@@ -229,7 +227,7 @@ class MessagePersistenceMiddleware(AgentMiddleware):
             await asyncio.to_thread(
                 mark_message_ids_persisted,
                 session_id,
-                [_watermark_key(message) for message, _ in batch],
+                [watermark_key(message) for message, _ in batch],
             )
             logger.debug(
                 "message persistence: wrote {} messages at {} for {}",

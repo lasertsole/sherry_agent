@@ -5,7 +5,7 @@ graph-state messages before it is handed to the MesMemory writer.
 
 - :func:`_is_persistable` — role filter (human/ai/tool only), minus messages
   already flushed in this process and minus compression artifacts.
-- :func:`_watermark_key` — the stable per-message watermark key: the LangGraph
+- :func:`watermark_key` — the stable per-message watermark key: the LangGraph
   message id, or a content triple hash when a message carries no id.
 - :func:`_reconcile_denials_for_persistence` — re-attaches HITL-denied tool
   calls (stripped by ``HumanInTheLoop.after_model``) so the denial ToolMessage
@@ -147,12 +147,19 @@ def _fingerprint_key(message: BaseMessage) -> str:
     return "sha1:" + hashlib.sha1(payload.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
-def _watermark_key(message: BaseMessage) -> str:
+def watermark_key(message: BaseMessage) -> str:
     """Primary watermark key: the LangGraph message id, or the fingerprint."""
     message_id = getattr(message, "id", None)
     if isinstance(message_id, str) and message_id:
         return message_id
     return _fingerprint_key(message)
+
+
+#: Backward-compatible private alias (D19 step 1): ``context_eviction`` used to
+#: import the private name across middleware boundaries. New consumers import
+#: :func:`watermark_key`; this alias keeps any existing private-name references
+#: and monkeypatches working unchanged.
+_watermark_key = watermark_key
 
 
 def _watermark_lookup_keys(message: BaseMessage) -> list[str]:
@@ -165,7 +172,7 @@ def _watermark_lookup_keys(message: BaseMessage) -> list[str]:
     would re-persist the row. Checking both keys closes that hole while
     marking still records the primary one.
     """
-    primary = _watermark_key(message)
+    primary = watermark_key(message)
     fingerprint = _fingerprint_key(message)
     if primary == fingerprint:
         return [primary]
@@ -202,4 +209,5 @@ __all__ = [
     "_reconcile_denials_for_persistence",
     "_watermark_key",
     "_watermark_lookup_keys",
+    "watermark_key",
 ]

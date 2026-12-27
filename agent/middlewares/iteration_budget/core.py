@@ -35,7 +35,7 @@ from runtime import StateKey, state_register_mem
 from config.features import ITERATION_BUDGET
 
 from agent.middlewares.base import BeforeAgentHooksMixin, require_session_id
-from agent.middlewares.subagent_completion_drain.core import _is_internal_completion
+from agent.middlewares.subagent_completion_drain.core import is_internal_completion
 
 # Keep the original alias so try_continuation_boost can honor either a
 # core-module monkeypatch or a runtime-module monkeypatch (goal-loop tests).
@@ -203,7 +203,7 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
     ) -> AIMessage | None:
         """Check budget and return terminal AIMessage if exhausted, or None to proceed."""
         # internal completion-notification turns are not paid iterations.
-        if _is_internal_completion((request.state.get("messages") or [None])[-1]):
+        if is_internal_completion((request.state.get("messages") or [None])[-1]):
             return None
         session_id = self._get_session_id(request.state)
 
