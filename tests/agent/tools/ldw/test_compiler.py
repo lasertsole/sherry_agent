@@ -37,6 +37,32 @@ def test_compile_keeps_dag_and_step_identity() -> None:
     assert meta["steps"][0]["task_template"] == "do a"
 
 
+def test_build_step_prompt_prepends_bound_skills(monkeypatch) -> None:
+    from agent.tools.ldw.compiler import build_step_prompt
+
+    calls: list[tuple[str, list[str], str | None]] = []
+
+    def _prepend(task: str, skills: list[str], expert_id: str | None = None) -> str:
+        calls.append((task, list(skills), expert_id))
+        return f"[skill-bound]{task}"
+
+    monkeypatch.setattr("agent.tools.taskflow.tools._skill_prepend.prepend_skills", _prepend)
+    prompt = build_step_prompt(
+        {
+            "task_template": "do a",
+            "skills": ["browser"],
+            "expert_id": "expert-x",
+            "deps": [],
+        },
+        {},
+        "variant",
+        set(),
+    )
+
+    assert calls == [("do a", ["browser"], "expert-x")]
+    assert prompt.startswith("[skill-bound]do a")
+
+
 @pytest.mark.asyncio
 async def test_orchestrate_passes_variant_and_upstream_results() -> None:
     meta = compile_plan_to_workflow(_knowledge())

@@ -629,17 +629,19 @@ target `SKILL.md` directly.
   role name; the loader's all-invalid fallback reads as absent (fail-open
   visibility — the write path is the strict gate).
 - The role reaches the tools through the spawn tool policy:
-  `apply_tool_policy(..., caller_role=...)` stamps `metadata["caller_role"]`
-  next to `caller_scope`; `_assemble_child_tools` passes the child's resolved
-  mode (`executor` / `explore`). `skill_list` / `skill_view`
-  pass the stamp to `skill_visible_to(skill, caller_scope, caller_role)`;
-  `skill_view`'s not-found hints and the delegate `load_skills` validation use
-  the same filter. `agent.tools.pub_base.skill_utils.skill_visible_to` and the
-  loader's duplicated `_skill_visible_to` are kept in lockstep.
-- Builtins tagged today: `multimodal_rag` and `llm_wiki`
-  (`[explore]` — the read-only mode), `bugfix-contract` (`[executor]`). The multimedia chain
-  and `code_wiki` stay untagged (all-visible) on purpose. The skill-review
-  prompt tells new skills to declare `roles` when the procedure is role-specific.
+  `apply_tool_policy(..., caller_role=...)` can stamp `metadata["caller_role"]`
+  next to `caller_scope`, and `skill_list` / `skill_view` pass that stamp to
+  `skill_visible_to(skill, caller_scope, caller_role)`. **Merged modes share
+  one skill face**: `_assemble_child_tools` deliberately passes
+  `caller_role=None` for both `executor` and `explore`, so child skill tools
+  expose every non-`main_only` skill while the shared prompt/prefix stays
+  identical; the role gate still applies to direct callers and the delegate
+  `load_skills` validation. `agent.tools.pub_base.skill_utils.skill_visible_to`
+  and the loader's duplicated `_skill_visible_to` are kept in lockstep.
+- Builtins tagged today: `multimodal_rag` and `llm_wiki` normalize to both
+  modes, `bugfix-contract` is `[executor]`, and the multimedia chain +
+  `code_wiki` stay untagged on purpose. Because spawned children currently pass
+  no `caller_role`, those tags do not hide skills from either merged mode today.
 - `scope` is assigned DELIBERATELY by that same review prompt: omitted by
   default (visible to main + subagents), `main_only` only for procedures that
   depend on main-agent-only capabilities, `subagent_only` only for a pure

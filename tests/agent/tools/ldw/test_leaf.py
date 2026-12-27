@@ -52,6 +52,29 @@ def test_all_modes_inherit_the_shared_tool_face(monkeypatch) -> None:
         assert captured["role"].value == expected
 
 
+def test_leaf_system_prompt_uses_shared_leaf_safe_sections() -> None:
+    prompt = leaf_mod._system_prompt(
+        {
+            "functional_role": "executor",
+            "response_schema": {
+                "type": "object",
+                "properties": {"answer": {"type": "string"}},
+                "required": ["answer"],
+            },
+        }
+    )
+
+    assert "## Your Role" in prompt
+    assert "## Role Instructions" in prompt
+    assert "## Rules" in prompt
+    assert "## Notes" in prompt
+    assert "## File Editing" in prompt
+    assert "## Output Format" not in prompt
+    assert '"handoff"' not in prompt
+    assert "ONE step of a previously verified plan" in prompt
+    assert "answer" in prompt
+
+
 def test_schema_step_registers_a_builder(monkeypatch) -> None:
     schema = {
         "type": "object",

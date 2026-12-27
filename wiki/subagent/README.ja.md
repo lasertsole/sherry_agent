@@ -99,7 +99,7 @@
 
 **圧縮。** 要約ミドルウェアはロール切替メッセージ（内部制御信号）を要約から除外し、その `run_mode` メタデータはモード遷移の追跡にのみ使い、現在 run のモードを完全に要約し、別モードの AIMessage ツール呼び出しを `[MODE executed: names — details omitted]` に畳み、別モードの ToolMessage をスキップします。これにより同一セッションを共有する EXPLORE ステップに書き込みツールのノイズが再注入されません。
 
-**スキル可視性。** 子ツールには `caller_scope` の隣に `metadata["caller_role"]`（`executor` / `explore`）が付きます。`skill_list` と `skill_view` は frontmatter の `roles: [...]` にそのモードが含まれないスキルを隠します。`roles` のないスキルは全モードに可視で、メインエージェントはチェックを省略します。`roles:` 内の旧名は正規化されます（`general` → `executor`、`researcher` / `librarian` → `explore`）。`skill_view` は対象の SKILL.md を直接読むため同じゲートを適用し、delegate の `load_skills` 検証も同一フィルタを使います。組み込みのタグ：`multimodal_rag` / `llm_wiki` は executor から隠れ（`explore` には可視）、`bugfix-contract` は executor のみ、マルチメディア連鎖と `code_wiki` は全可視のままです。
+**スキル可視性。** 両モードは同じスキル面を共有します：`_assemble_child_tools` は `caller_role=None` を渡すため、子ツールは `caller_scope="subagent"` を持ちますがロール印はなく、`skill_list` / `skill_view` は両モードにすべての非 `main_only` スキルを見せます（統合後の prompt/プレフィックスは同一のまま）。frontmatter の `roles: [...]` は引き続き正規化され（`general` → `executor`、`researcher` / `librarian` → `explore`）、呼び出し側が `caller_role` を明示した場合に適用されます（直接ツール利用や delegate 検証など）。メインエージェントはロールチェックを省略します。組み込みタグ：`multimodal_rag` / `llm_wiki` は両モードに正規化され、`bugfix-contract` は `executor` タグ、マルチメディア連鎖と `code_wiki` は未タグです。
 
 ## 🔒 spawn 権限ガード
 

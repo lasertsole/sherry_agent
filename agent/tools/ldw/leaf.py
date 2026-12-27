@@ -28,7 +28,7 @@ def _role(step: dict[str, Any]) -> FunctionalRole:
 
 
 def _leaf_tools(step: dict[str, Any], session_id: str) -> list:
-    """The exact child tool face: role policy + code-intel/PTC/ast-grep injection."""
+    """The exact child tool face: role policy + PTC + private notes."""
     from agent.tools.subagent.spawn.core import _assemble_child_tools
 
     role = _role(step)
@@ -56,15 +56,30 @@ def _leaf_model(step: dict[str, Any], *, structured: bool):
 
 
 def _system_prompt(step: dict[str, Any]) -> str:
+    from agent.tools.subagent.spawn.system_prompt import (
+        SubagentPromptContext,
+        build_subagent_system_prompt_from_context,
+    )
     from agent.tools.subagent.structured_output import build_structured_output_prompt
 
-    role_def = load_role_definition(_role(step))
+    role = _role(step)
+    role_def = load_role_definition(role)
+    prompt = build_subagent_system_prompt_from_context(
+        SubagentPromptContext(
+            role=SubagentSessionRole.LEAF,
+            task="",  # task rides in the LDW step HumanMessage, not the system prompt
+            functional_role=role,
+            role_description=role_def.description if role_def is not None else "",
+            role_prompt_body=role_def.prompt_body if role_def is not None else "",
+            can_spawn=False,
+            handoff_output=False,
+        )
+    )
     parts = [
+        prompt,
         "You are executing ONE step of a previously verified plan. "
-        "Complete the task directly; do not spawn subagents or start a new TaskFlow."
+        "Complete the task directly; do not spawn subagents or start a new TaskFlow.",
     ]
-    if role_def is not None and role_def.prompt_body:
-        parts.append(role_def.prompt_body)
     schema = step.get("response_schema")
     if isinstance(schema, dict):
         schema_prompt = build_structured_output_prompt(schema)

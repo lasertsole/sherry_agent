@@ -99,7 +99,7 @@
 
 **压缩。** 摘要中间件把角色切换消息从摘要中过滤掉（它们是内部控制信号），只用其 `run_mode` 元数据跟踪模式切换，完整摘要当前 run 的模式，并把跨模式 AIMessage 工具调用折叠为 `[MODE executed: names — details omitted]`、跳过跨模式 ToolMessage，避免共享会话的 EXPLORE 步骤重新注入写工具噪声。
 
-**技能可见性。** 子代理工具会在 `caller_scope` 旁盖上 `metadata["caller_role"]`（`executor` / `explore`）。`skill_list` 与 `skill_view` 会隐藏 frontmatter `roles: [...]` 不含当前模式的技能；未标 `roles` 的技能对所有模式可见，主代理跳过该检查。`roles:` 中的旧名会归一化（`general` → `executor`，`researcher` / `librarian` → `explore`）。`skill_view` 直接读取目标 SKILL.md，所以同一 `roles` 门也应用在那里；delegate 的 `load_skills` 校验使用同一过滤器。内置标记：`multimodal_rag` / `llm_wiki` 对 executor 隐藏（`explore` 可见），`bugfix-contract` 仅 executor，多媒体链与 `code_wiki` 保持全可见。
+**技能可见性。** 两种模式共享同一技能面：`_assemble_child_tools` 传入 `caller_role=None`，因此子代理工具带 `caller_scope="subagent"` 但没有角色戳，`skill_list` / `skill_view` 对两种模式都展示所有非 `main_only` 技能（合并后的 prompt/前缀保持一致）。frontmatter 的 `roles: [...]` 仍会归一化（`general` → `executor`，`researcher` / `librarian` → `explore`），并在调用方显式提供 `caller_role` 时生效（例如直接工具调用或 delegate 校验）；主代理跳过角色检查。内置标记：`multimodal_rag` / `llm_wiki` 归一化为两种模式均可见，`bugfix-contract` 标为 `executor`，多媒体链与 `code_wiki` 保持无标记。
 
 ## 🔒 spawn 权限守卫
 

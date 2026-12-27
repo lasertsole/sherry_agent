@@ -99,7 +99,7 @@
 
 **압축.** 요약 미들웨어는 역할 전환 메시지(내부 제어 신호)를 요약에서 제외하고 그 `run_mode` 메타데이터는 모드 전환 추적에만 사용하며, 현재 run 모드의 전체 내용을 요약하고 다른 모드 AIMessage 도구 호출은 `[MODE executed: names — details omitted]`로 접고 다른 모드 ToolMessage는 건너뜁니다. 따라서 같은 세션을 공유하는 EXPLORE 단계에 쓰기 도구 노이즈가 재주입되지 않습니다.
 
-**스킬 가시성.** 자식 도구에는 `caller_scope` 옆에 `metadata["caller_role"]`(`executor` / `explore`)이 찍힙니다. `skill_list`와 `skill_view`는 frontmatter `roles: [...]`에 해당 모드가 없는 스킬을 숨깁니다. `roles`가 없는 스킬은 모든 모드에 보이고 메인 에이전트는 검사를 건너뜁니다. `roles:`의 이전 이름은 정규화됩니다(`general` → `executor`, `researcher` / `librarian` → `explore`). `skill_view`는 대상 SKILL.md를 직접 읽으므로 같은 게이트를 적용하고 delegate의 `load_skills` 검증도 동일한 필터를 씁니다. 내장 태그: `multimodal_rag` / `llm_wiki`는 executor에서 숨겨지고(`explore`에는 보임), `bugfix-contract`는 executor 전용이며, 멀티미디어 체인과 `code_wiki`는 전체 공개를 유지합니다.
+**스킬 가시성.** 두 모드는 같은 스킬 면을 공유합니다: `_assemble_child_tools`가 `caller_role=None`을 넘기므로 자식 도구는 `caller_scope="subagent"`를 가지지만 역할 표시는 없고, `skill_list`/`skill_view`는 두 모드 모두에 모든 비-`main_only` 스킬을 보여 줍니다(병합된 prompt/접두사는 그대로 동일). frontmatter `roles: [...]`는 계속 정규화되며(`general` → `executor`, `researcher` / `librarian` → `explore`) 호출자가 `caller_role`을 명시할 때 적용됩니다(직접 도구 사용이나 delegate 검증 등). 메인 에이전트는 역할 검사를 건너뜁니다. 내장 태그: `multimodal_rag` / `llm_wiki`는 두 모드로 정규화되고, `bugfix-contract`는 `executor` 태그이며, 멀티미디어 체인과 `code_wiki`는 태그가 없습니다.
 
 ## 🔒 spawn 권한 가드
 

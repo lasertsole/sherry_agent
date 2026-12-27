@@ -15,6 +15,39 @@ __all__ = [
 ]
 
 
+_SUBAGENT_OUTPUT_FORMAT = (
+    "## Output Format\n"
+    "Your final output is a single JSON object (enforced by the system). Include:\n"
+    '- "status": "completed" | "failed" | "partial" | "blocked"\n'
+    '- "summary": one or two sentences — what was done\n'
+    '- "details": ["specific actions with file paths and outcomes"]\n'
+    '- "errors": ["exact error messages, if any"]\n'
+    '- "next_steps": ["remaining work, if any"]\n'
+    '- "handoff": {\n'
+    '    "task_understanding": "<your own restatement of the task>",\n'
+    '    "discovered_hard_constraints": ["<hard constraint YOU found>"],\n'
+    '    "locked_decisions": [{"decision": "<what you locked in>", '
+    '"reason": "<why>"}],\n'
+    '    "failed_branches": [{"branch": "<what you tried>", '
+    '"failure_reason": "<why it failed>"}],\n'
+    '    "success_steps": [{"step": "<a step that produced a concrete result>", '
+    '"tool": "<tool used, if any>", "params": "<key parameters>", '
+    '"outcome": "<what it produced>"}]\n'
+    "  }\n"
+    "If a JSON schema is provided in the task message, include its fields too.\n"
+    "Handoff rules: fill only what YOU encountered in THIS layer — do NOT include "
+    "child subagents' data. Empty lists stay empty (``[]``). `failed_branches` "
+    "lists abandoned approaches/directions, including writes rejected for being "
+    "outside your writable directories; `success_steps` lists every step that "
+    "produced a concrete result — reads, writes, tests and analysis. Include "
+    "exploration that produced understanding. Exclude only abandoned approaches "
+    "(those go in `failed_branches`). It is NOT empty when the task failed: even "
+    "a failed run has steps the next agent can skip. Do NOT add "
+    "depth/agent_label/children/outcome: the system injects those.\n"
+    "Do NOT write a separate prose summary — the JSON IS the result."
+)
+
+
 @dataclass(frozen=True)
 class SubagentPromptContext:
     """Everything the prompt sections read, in one immutable object (M1).
@@ -56,6 +89,10 @@ class SubagentPromptContext:
     #: (``scope=both`` plus role allow-lists). A future tool-denied caller can
     #: set this to False to suppress the checklist guidance.
     has_todo_tool: bool = True
+    #: Include the subagent JSON handoff envelope contract. Real announce-driven
+    #: children need it; LDW leaves return the step result directly and set this
+    #: False so the shared prompt stays compatible with the journal/step result.
+    handoff_output: bool = True
 
 
 def _render_environment_section(environment: dict[str, Any] | None) -> str:
@@ -229,39 +266,10 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
         )
     sections.append("## Rules\n" + "\n".join(f"{i + 1}. {r}" for i, r in enumerate(rules)))
 
-    # Section 3: Output Format
-    output_format = (
-        "## Output Format\n"
-        "Your final output is a single JSON object (enforced by the system). Include:\n"
-        '- "status": "completed" | "failed" | "partial" | "blocked"\n'
-        '- "summary": one or two sentences — what was done\n'
-        '- "details": ["specific actions with file paths and outcomes"]\n'
-        '- "errors": ["exact error messages, if any"]\n'
-        '- "next_steps": ["remaining work, if any"]\n'
-        '- "handoff": {\n'
-        '    "task_understanding": "<your own restatement of the task>",\n'
-        '    "discovered_hard_constraints": ["<hard constraint YOU found>"],\n'
-        '    "locked_decisions": [{"decision": "<what you locked in>", '
-        '"reason": "<why>"}],\n'
-        '    "failed_branches": [{"branch": "<what you tried>", '
-        '"failure_reason": "<why it failed>"}],\n'
-        '    "success_steps": [{"step": "<a step that produced a concrete result>", '
-        '"tool": "<tool used, if any>", "params": "<key parameters>", '
-        '"outcome": "<what it produced>"}]\n'
-        "  }\n"
-        "If a JSON schema is provided in the task message, include its fields too.\n"
-        "Handoff rules: fill only what YOU encountered in THIS layer — do NOT include "
-        "child subagents' data. Empty lists stay empty (``[]``). `failed_branches` "
-        "lists abandoned approaches/directions, including writes rejected for being "
-        "outside your writable directories; `success_steps` lists every step that "
-        "produced a concrete result — reads, writes, tests and analysis. Include "
-        "exploration that produced understanding. Exclude only abandoned approaches "
-        "(those go in `failed_branches`). It is NOT empty when the task failed: even "
-        "a failed run has steps the next agent can skip. Do NOT add "
-        "depth/agent_label/children/outcome: the system injects those.\n"
-        "Do NOT write a separate prose summary — the JSON IS the result."
-    )
-    sections.append(output_format)
+    # Section 3: Output Format. LDW leaves deliver their result directly (or
+    # through structured output), so they opt out of the announce handoff envelope.
+    if ctx.handoff_output:
+        sections.append(_SUBAGENT_OUTPUT_FORMAT)
 
     # Section 3.5: File Editing — terminal edits bypass revision tracking,
     # evidence collection, read-before-write licenses and writable-dir checks.

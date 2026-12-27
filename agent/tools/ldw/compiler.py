@@ -141,7 +141,13 @@ def build_step_prompt(
     structured_ids: set[str],
 ) -> str:
     """One leaf prompt; the single source shared with the TaskFlow adapter."""
-    prompt = f"{step.get('task_template') or ''}\n[Current task input]\n{variant_input}"
+    task = str(step.get("task_template") or "")
+    skills = step.get("skills")
+    if isinstance(skills, list) and skills:
+        from agent.tools.taskflow.tools._skill_prepend import prepend_skills
+
+        task = prepend_skills(task, [str(name) for name in skills], expert_id=step.get("expert_id"))
+    prompt = f"{task}\n[Current task input]\n{variant_input}"
     constraints = step.get("hard_constraints") or []
     if constraints:
         prompt += "\n[Hard constraints]\n" + "\n".join(f"- {item}" for item in constraints)

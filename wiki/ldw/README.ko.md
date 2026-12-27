@@ -65,7 +65,7 @@ LDW 스크립트는 `PLAN_KEY`, `REQUIRED_AGENT_TYPES`, `WORKFLOW_META`를 Pytho
 ## ⚙️ 런타임과 Journal
 
 - `register_roster(meta, session_id)`는 **step마다 builder 하나**를 등록합니다. builder는 LDW가 schema에 묶인 runnable을 요청하게 하고, `agent_type`의 step 접미사는 journal과 PTC 조회를 step 단위로 유지합니다.
-- leaf는 실제 child 계약을 재사용합니다. `_assemble_child_tools`가 역할 allow-list를 적용하고 code intelligence, ast-grep, executor 전용 PTC를 주입합니다. session id는 runnable config를 통해 전달되며 공유 그래프에 구워지지 않습니다.
+- leaf는 실제 child 계약을 재사용합니다. `_assemble_child_tools`가 역할 allow-list를 적용하고 executor 전용 PTC와 비공개 notes를 추가합니다(검색 면은 `search_files`/rg). 시스템 프롬프트는 공유 서브에이전트 빌더로 생성하되 leaf 안전 섹션(rules, notes, file editing)만 쓰고 announce의 handoff JSON 계약은 생략합니다. step에 바인딩된 `skills`는 `prepend_skills`로 task prompt 앞에 붙습니다. session id는 runnable config를 통해 전달되며 공유 그래프에 구워지지 않습니다.
 - leaf 그래프에는 **미들웨어 체인이 없습니다**. 그 도구 면은 `guarded_face.guarded_tool_face`로 감싸져 모든 호출이 실행 전에 `ToolGuardrails`와 같은 고위험 판정 표(작업 원장, 키워드 레지스트리, 기록된 승인)를 통과하고, 성공한 원장 대상 호출은 기록됩니다. 래퍼는 각 도구의 `name` / `description` / `args_schema` / `metadata`를 그대로 보존하므로 역할 정책, 구조화 출력, PTC 도구 맵은 바뀌지 않습니다. 일반 도구는 메타데이터에서 단락됩니다. 거부는 도구 결과 텍스트로 반환되어 해당 step이 실패하고 기존 auto-degrade가 TaskFlow로 넘깁니다 — 거기서는 일반 자식이 전체 승인 흐름을 가집니다. `HIGH_RISK_GUARD["replay_path_gate_enabled"]`(기본 true)로 래퍼를 끌 수 있습니다. PTC 프리런은 **원시** 도구 목록을 받는다는 점에 유의하세요: 그 내부 호출은 PTC RPC 디스패치에서 게이트됩니다.
 - leaf 모델은 역할 tier와 `step_model` 재정의를 따릅니다. schema가 있는 leaf는 thinking을 강제로 끄며, child agent의 구조화 출력 마지막 단계와 맞춥니다.
 - journal miss에서 executor leaf는 먼저 `run_ptc`로 해당 step의 PTC 스크립트를 실행할 수 있습니다. PTC 실패는 `[PTC Pre-run Progress]`를 덧붙이고 ReAct로 계속합니다. PTC의 schema miss는 실패이며 성공이 아닙니다.
