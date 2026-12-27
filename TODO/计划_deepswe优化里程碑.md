@@ -1,4 +1,4 @@
-# 计划：降低子代理冷启动与总模型调用成本
+# DeepSWE 优化里程碑
 
 - 日期：2026-12-20
 - 状态：已实现的降本方法已移出本文（角色合并、链复用、P1/P2/P3、boost 等均已有独立计划）；本文保留基线与目标
@@ -23,6 +23,7 @@
 | 第 14 题 boa-eval-cancel | 17/17 resolved | 5（报告 6 条重复） | 14/338/352（报告 14/437/451） | 82.03M（输入 81.56M / 输出 0.47M） | 98.21% | $3.543 | 持久化 notes + thread hint；6 step 全自动串行；main `wait_all` 600s 自循环已修(`dbb2da40`/`da5171c8`) |
 | 第 15 题 cattrs-partial | 69/69 resolved | 4（6 run；链复用 2 次） | 11/251/262（成本口径；diagnostics 88/613/701） | 31.14M（输入 31.14M / 输出 0.31M） | 97.06% | $0.4145 | 硬约束传播 + 链复用 + 否定约束误判修复(`22ad3edb`)；首次运行因 planner 非 JSON 返回失败；cleanup 延迟修复(`221aba52`) |
 | 第 16 题 clack-async-autocomplete | 81/82 F2P、643/643 P2P；未 resolved | 2（5 step；链复用 2 会话） | 52/34/86 | 12.48M（输入 12.48M / 输出 0.142M） | 94.69%（子代理 93.62%） | $0.2202（main $0.0247 / 子代理 $0.1955） | 结构化证据门(`8a573dd9`) + creator flow 盖章(`71478fb6`)；两次重跑 F2P 78/82→80/82→81/82；证据门已通过，剩余 1 个 F2P 为模型补丁 AbortController 语义、finish 停在 Phase2 的 commit 指令冲突 |
+| 第 17 题 claude-code-by-agents | 2/7 F2P、31/31 P2P；未 resolved | 1（2 step；链复用 1 会话 / 2 run） | 29/53/82（成本口径；diagnostics 100/190/290） | 11.66M（输入 11.66M / 输出 0.106M） | 97.5%（子代理 97.01%） | $0.1415（main $0.0267 / 子代理 $0.1148） | task-anchor 状态快照写入/清理生效，重建分支未触发；2 步线性无 join（`join_handoff=0`）；失败为模型补丁缺 context 与 unknown-agent 早停 |
 
 关键事实：
 
@@ -30,7 +31,7 @@
 - 输出 token 约占账单 35–38%；cache hit 只占 23–34%；单纯压缩上下文（破坏 prefix cache）不是优先项。
 - code-intel 工具在所有题中 0 次调用（独立计划 `计划_CodeIntel使用率提升` 处理）。
 - task10 是目前最优 case（$0.309，completion coalescing 生效，child 调用降 40%）；但仍未达 ≤$0.30 目标。
-- 第 13/14/15 题均已 resolved；第 16 题最新重跑 81/82 F2P（P2P 643/643）、成本 $0.2202、未 resolved（剩余为模型补丁语义与 eval commit 指令冲突，非成本/证据门问题）；第 13/14 轮 cost 口径仍有 `subagents_usd=0` 和链复用重复 run 汇总 bug，表中 main/sub/total 与 token 已按 unique session 去重（括号内为报告原始口径）。第 14 题 $3.543 / 82.03M token 明显偏高，主因是 main 在 `wait_all(timeout_seconds=600)` 之间反复用 terminal 自验证（190 条 AI 消息、168 次 terminal、约 17.1M input token、17 WARN/7 BLOCK/1 HALT），已由 `dbb2da40` + `da5171c8` 修复：`wait_all` 默认按最大 spawn 深度关键路径计算且为上限，显式内部 timeout 夹在 depth-1 关键路径下限与默认上限之间。
+- 第 13/14/15 题均已 resolved；第 16 题最新重跑 81/82 F2P（P2P 643/643）、成本 $0.2202、未 resolved（剩余为模型补丁语义与 eval commit 指令冲突，非成本/证据门问题）；第 17 题（`claude-code-by-agents-recursive-delegation`，`20261227_112729`，dev `a7a4b15a`）2/7 F2P、31/31 P2P、未 resolved，耗时 927.2s，成本 $0.1415（当前最低；main $0.0267 / 子代理 $0.1148，子代理占 81.1%），token 11.66M（输入 11.66M / 输出 0.106M），cache hit 97.5%（子代理 97.01%），探索率 59.6%，子代理 todo 1/1，patch 22,593 B（5 文件）。flow 为 2 step 线性链（链复用同一 child session `f00a779c…`，run `7d9ebfbb…` → `27058d33…`；无 join，`join_handoff events=0`，汇聚效果仍未实测）。task-anchor 状态快照 `subagent_current_task` 在两个 step 均写入并在结束清理，checkpoint 两条任务消息分别带 `task_run_id`/`task_step_id` 元数据；5 次 T2 `compact_only` 压缩中当前 anchor 一直在保留窗口内，走的是“已存在不重复注入”分支，`task_snapshot=True` 重建分支本次未触发。5 个 F2P 失败均来自模型补丁两处实现错误（续跑缺 `ProviderChatRequest.context` 4 个、unknown-agent 提前 return 1 个），修复补丁后本地完整 verifier 7/7 F2P + 31/31 P2P、resolved=True，非 Sherry 产品问题；首跑 `20261227_105751` 因 `/tmp` 7.7G tmpfs ENOSPC 失败，改用大盘 workroot 重跑成功。第 13/14 轮 cost 口径仍有 `subagents_usd=0` 和链复用重复 run 汇总 bug，表中 main/sub/total 与 token 已按 unique session 去重（括号内为报告原始口径）。第 14 题 $3.543 / 82.03M token 明显偏高，主因是 main 在 `wait_all(timeout_seconds=600)` 之间反复用 terminal 自验证（190 条 AI 消息、168 次 terminal、约 17.1M input token、17 WARN/7 BLOCK/1 HALT），已由 `dbb2da40` + `da5171c8` 修复：`wait_all` 默认按最大 spawn 深度关键路径计算且为上限，显式内部 timeout 夹在 depth-1 关键路径下限与默认上限之间。
 
 ## 1. 目标
 

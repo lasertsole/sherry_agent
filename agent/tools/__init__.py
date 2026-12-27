@@ -30,6 +30,7 @@ from .memory import build_memory_tool, memory_store as memory_store
 from .message_search import build_message_search_tool
 from .taskflow import build_taskflow_tools
 from .todolist import build_todolist_tools
+from .board.tools import build_board_tools
 from .ldw.tool import build_workflow_replay_tool
 
 
@@ -70,6 +71,7 @@ _MAIN_TOOLS_BUILDERS: list[Callable[[], BaseTool | list[BaseTool]]] = [
     build_subagent_runtime_tools,
     build_taskflow_tools,
     build_todolist_tools,
+    build_board_tools,
     build_question_tool,
     build_high_risk_guard_tool,
     build_plan_mode_tools,

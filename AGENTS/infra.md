@@ -871,9 +871,9 @@ Four process-level lanes, each an `asyncio.Semaphore` + active/queued counters, 
 
 | File                          | Contents                                                                                                                                                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config/features/agent_side/` | 62 per-object TypedDicts (summarization, guardrails, tool_result_eviction, iteration, execution_advisor, taskflow_infra, todolist_infra, tools_timeouts, completion_judge, evidence_ledger, evidence_cross_session, evidence_regression_gate, subagent_isolation, tool_parallel, image_gen, high_risk_guard, worktree_drift, ...) |
+| `config/features/agent_side/` | 63 per-object TypedDicts (summarization, guardrails, tool_result_eviction, iteration, execution_advisor, taskflow_infra, todolist_infra, tools_timeouts, completion_judge, evidence_ledger, evidence_cross_session, evidence_regression_gate, subagent_isolation, tool_parallel, image_gen, high_risk_guard, worktree_drift, ...) |
 | `config/features/infra_side/` | 33 per-object TypedDicts (gateway, auth, bus, http_upload, retry_backoff, server_http, ws_stream, input_queue, heartbeat, cron, skill_scanner, mes_memory, curator, web_search, model_pricing, model_downloads, local_daemons, ...)                         |
-| `config/features/__init__.py` | Aggregator — all 95 TypedDicts + instances re-exported                                                                                                                                                                      |
+| `config/features/__init__.py` | Aggregator — all 96 TypedDicts + instances re-exported                                                                                                                                                                      |
 | `config/path.py`              | All filesystem paths (ROOT_DIR, SKILLS_DIR, WORKSPACE_DIR, ...)                                                                                                                                                             |
 | `config/schema.py`            | Pydantic Config (SHERRY_ env prefix, mostly unused at runtime)                                                                                                                                                              |
 | `config/sherry_settings.py`   | sherry.jsonc loader (TOOL_CALL_TIMEOUT_MINUTES, LOG_LEVEL, curator._; LangSmith moved to `.network` / `config/network_settings.py`)                                                                                                                                          |
@@ -1082,7 +1082,7 @@ terminal tool.
 - `tests/agent/tools/subagent/conftest.py` pollutes `sys.modules` globally — use stub-tolerant imports in cross-suite tests
 - `agent/core.py::init()` imports `skills` lazily and calls `build_skills_snapshot()` at assembly time (server boot); a process that never calls `init()` still gets a live disk scan from `scan_skills(use_cache=True)`
 - `Summarization` has both sync (`_apply_compression`) and async (`_aapply_compression`) paths — changes must cover both
-- the subagent registry, TaskFlow, todolist and evidence ledger share ONE SQLite file (`src/data/registry.db`, tables `subagent_runs`/`task_flows`/`todos`/`evidence_events`); `server/service/session/registry_migration.py` copies the legacy per-store DBs into it at boot (column-intersection, type-checked, `*.bak` backup, idempotent). Tests isolate through each store's `_DB_PATH`/`EvidenceLedger.LEDGER_PATH`
+- the subagent registry, TaskFlow, todolist, evidence ledger and board queue share ONE SQLite file (`src/data/registry.db`, tables `subagent_runs`/`task_flows`/`todos`/`evidence_events`/`kanban_*`/`task_attachments`); `server/service/session/registry_migration.py` copies the legacy per-store DBs into it at boot (column-intersection, type-checked, `*.bak` backup, idempotent). Tests isolate through each store's `_DB_PATH`/`EvidenceLedger.LEDGER_PATH`
 - the background-review jobs are split into `summarization/{memory_review,session_end_salvage,handoff_tree,skill_review_runner,ptc_compile,compression_todo}.py` with shared `background_scaffold.py` / `_common.py` and the `skill_review.py` gate; `background_reviews.py` is a re-export facade whose module proxy forwards attribute writes to those modules, preserving the historical test monkeypatch seams
 - `taskflow(action="resume")` and `taskflow(action="run_task")` both dispatch via `_dispatch.dispatch_child` — the seam is monkeypatchable
 - after_agent hooks run in REVERSE list order — first registered = last executed
@@ -1239,6 +1239,15 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   expresses write intent. Both
   switches off ⇒ `build_main_tools()`, the child tool face and
   `GET /agent/catalog` are byte-identical to a build without the feature.
+- **Cross-card board comments are separate from project coordination**
+  (`agent/tools/board/`, `wiki/multi-agent-board/README.md`): `board_comment`
+  appends a card-scoped event in `registry.db` and `board_show` reads a card
+  in the same board; the persistent board queue shares `registry.db` with
+  `subagent_runs` / `task_flows` / `todos` / `evidence_events`, but neither
+  board comments nor attachments sync with `<project>/.sherry/coordination.db`.
+  The dispatcher only reuses the existing `spawn_subagent_direct` path and
+  `LaneManager` / load gate; board context is injected into the worker task
+  prompt (never the system prompt) with water-filled caps.
 - **The SUBAGENT lane sits behind a load gate**
   (`agent/tools/pub_base/load_gate.py`, `LANE_SYSTEM["load_gate_*"]`). The lane
   is COUNTING backpressure ("are all 8 slots busy"); the gate is the

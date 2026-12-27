@@ -12,6 +12,7 @@ from runtime.event_wait import WakeSubscription
 from ..config import get_config
 from ..types.registry import ExecutionStatus
 from .completion_events import subscribe_run_terminal, unsubscribe_run_terminal
+from .sweep_hooks import sweep_board_queue, sweep_taskflow_watchdog
 
 _backoff: PeriodicBackoff | None = None
 
@@ -267,17 +268,7 @@ async def _do_sweep() -> None:
     if stale_waiting > 0:
         logger.warning("Sweeper: {} TaskFlow(s) in stale WAITING state", stale_waiting)
 
-    # Task-level watchdog: NOTICE-only detection of stale heartbeats and retry
-    # deadlocks. Unlike the liveness pass above it never fails a flow — it only
-    # raises a warning notice so the agent/user can decide to cancel or continue.
-    try:
-        from agent.tools.taskflow.watchdog import sweep_and_notify
-
-        watchdog = await sweep_and_notify()
-        if watchdog.get("alerts"):
-            logger.info("Sweeper: TaskFlow watchdog {}", watchdog)
-    except Exception:  # noqa: BLE001 - watchdog is best-effort, never blocks a sweep
-        logger.debug("TaskFlow watchdog sweep skipped", exc_info=True)
+    await sweep_taskflow_watchdog()
 
     await run_with_work_admission(_persist_async(), label="sweeper-persist")
 
@@ -289,6 +280,8 @@ async def _do_sweep() -> None:
     stale_workspaces = sweep_stale_isolated_workspaces()
     if stale_workspaces > 0:
         logger.info("Sweeper cleaned {} stale isolated workspace(s)", stale_workspaces)
+
+    await sweep_board_queue()
 
 
 async def _fail_dead_dispatched_steps() -> int:

@@ -83,6 +83,9 @@ class SpawnRequest:
     #: TaskFlow chain metadata stamped on the run record for cleanup/evidence.
     chain_id: str | None = None
     chain_position: str | None = None
+    #: Board queue binding (optional; inherited from the requester run when omitted).
+    board_id: str | None = None
+    board_task_id: str | None = None
 
     @classmethod
     def from_legacy(cls, **kwargs: Any) -> SpawnRequest:
