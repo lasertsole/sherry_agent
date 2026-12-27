@@ -188,6 +188,20 @@ def test_plan_knowledge_from_flow_reads_taskflow_steps(monkeypatch) -> None:
     assert step["judge_criteria"] == "must pass"
 
 
+def test_find_flow_id_falls_back_to_session_flow(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "agent.tools.todolist.registry.store_sqlite.get_todos_sync", lambda _sid: []
+    )
+    monkeypatch.setattr(
+        "agent.tools.taskflow.registry.store_sqlite.get_all_flows_sync",
+        lambda _sid, _filter="active": [
+            {"flow_id": "flow-superseded", "superseded_by": "flow-new"},
+            {"flow_id": "flow-new", "superseded_by": None},
+        ],
+    )
+    assert replay_mod._find_flow_id("sess") == "flow-new"
+
+
 def test_plan_knowledge_from_flow_keys_by_goal(monkeypatch) -> None:
     """Two tasks sharing one plan file must not share the LDW replay key."""
     flows = {

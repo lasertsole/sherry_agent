@@ -91,6 +91,20 @@ def _find_flow_id(session_id: str) -> str:
                 return flow_id
     except Exception:
         logger.debug("LDW replay: no flow id from todos for {}", session_id, exc_info=True)
+    try:
+        # No todo row can exist for standalone/legacy/test flows; fall back to
+        # the session's newest non-superseded TaskFlow so workflow_replay does
+        # not answer "no plan identity" when a flow clearly exists.
+        from agent.tools.taskflow.registry.store_sqlite import get_all_flows_sync
+
+        for flow in get_all_flows_sync(session_id, "all"):
+            if flow.get("superseded_by"):
+                continue
+            flow_id = str(flow.get("flow_id") or "").strip()
+            if flow_id:
+                return flow_id
+    except Exception:
+        logger.debug("LDW replay: flow fallback lookup failed for {}", session_id, exc_info=True)
     return ""
 
 
