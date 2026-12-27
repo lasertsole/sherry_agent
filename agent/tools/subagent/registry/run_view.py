@@ -22,19 +22,52 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..types.registry import SubagentRunRecord
-from . import generation, memory, session_state, task_refs, yield_events
+from ..types.registry import DeliveryStatus, ExecutionStatus, SubagentRunRecord
+from . import delivery_state, generation, helpers, memory, session_state, task_refs, yield_events
 
 
 @dataclass(frozen=True)
 class SubagentRunView:
-    """Point-in-time read-only aggregation of one run across registry modules."""
+    """Point-in-time read-only aggregation of one run across registry modules.
+
+    The five stored fields are resolved once at aggregation time (cross-module
+    state). The properties below are derived purely from ``self.run`` via the
+    existing pure helpers, so callers can read a run's lifecycle/delivery status
+    from the same entry point without remembering which helper owns each check.
+    They add no state, acquire no locks, and do not change the constructor
+    signature.
+    """
 
     run: SubagentRunRecord
     has_live_task: bool
     has_yield_event: bool
     is_hitl_pending: bool
     is_superseded: bool
+
+    @property
+    def execution_status(self) -> ExecutionStatus:
+        """Lifecycle status of the run (PENDING/RUNNING/INTERRUPTED/TERMINAL)."""
+        return self.run.execution.status
+
+    @property
+    def delivery_status(self) -> DeliveryStatus:
+        """Completion-delivery status of the run."""
+        return self.run.delivery.status
+
+    @property
+    def is_live(self) -> bool:
+        """Whether the run is PENDING/RUNNING/INTERRUPTED (not yet terminal)."""
+        return helpers.is_live_unended_run(self.run)
+
+    @property
+    def has_ended(self) -> bool:
+        """Whether the run reached TERMINAL status."""
+        return helpers.has_run_ended(self.run)
+
+    @property
+    def is_delivery_terminal(self) -> bool:
+        """Whether delivery is DELIVERED or DISCARDED."""
+        return delivery_state.is_delivery_terminal(self.run)
 
 
 def _aggregate(run: SubagentRunRecord) -> SubagentRunView:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from typing import cast
+
 import pytest
 
 from agent.tools.subagent.registry import (
@@ -12,9 +15,21 @@ from agent.tools.subagent.registry import (
     get_run_view_by_child_session_key,
     list_run_views,
 )
-from agent.tools.subagent.registry import session_state, task_refs, yield_events
+from agent.tools.subagent.registry import (
+    delivery_state,
+    helpers,
+    session_state,
+    task_refs,
+    yield_events,
+)
 from agent.tools.subagent.registry.memory import set_run
-from agent.tools.subagent.types.registry import SubagentRunRecord
+from agent.tools.subagent.types.registry import (
+    CompletionDeliveryState,
+    DeliveryStatus,
+    ExecutionState,
+    ExecutionStatus,
+    SubagentRunRecord,
+)
 
 pytestmark = [pytest.mark.unit]
 
@@ -61,8 +76,8 @@ def test_missing_run_returns_none():
 
 def test_aggregates_state_across_modules_without_mutation():
     run = _make_run("r1", generation=1)
-    task_refs._task_refs["r1"] = object()
-    yield_events._yield_events[run.child_session_key] = object()
+    task_refs._task_refs["r1"] = cast("asyncio.Task", object())
+    yield_events._yield_events[run.child_session_key] = cast("asyncio.Event", object())
     session_state.set_hitl_pending(run.child_session_key, True)
     before = (
         len(task_refs._task_refs),
@@ -89,8 +104,10 @@ def test_superseded_flag_reads_generation_module():
     _make_run("r1", generation=1, child_session_key="agent:main:subagent:shared")
     _make_run("r2", generation=2, child_session_key="agent:main:subagent:shared")
 
-    assert get_run_view("r1").is_superseded is True
-    assert get_run_view("r2").is_superseded is False
+    v1 = get_run_view("r1")
+    v2 = get_run_view("r2")
+    assert v1 is not None and v1.is_superseded is True
+    assert v2 is not None and v2.is_superseded is False
 
 
 def test_module_level_patch_contracts_remain_effective(monkeypatch: pytest.MonkeyPatch):
@@ -101,6 +118,7 @@ def test_module_level_patch_contracts_remain_effective(monkeypatch: pytest.Monke
 
     view = get_run_view("r1")
 
+    assert view is not None
     assert view.has_live_task is True
     assert view.has_yield_event is True
     assert view.is_hitl_pending is True
@@ -114,3 +132,38 @@ def test_lookup_by_child_session_key_and_listing():
     assert by_key is not None
     assert by_key.run.run_id == "r2"
     assert {view.run.run_id for view in list_run_views()} == {"r1", "r2"}
+
+
+def test_derived_properties_match_pure_helpers():
+    run = _make_run("r1")
+    view = get_run_view("r1")
+    assert view is not None
+
+    assert view.execution_status == ExecutionStatus.RUNNING
+    assert view.delivery_status == DeliveryStatus.NOT_REQUIRED
+    assert view.is_live == helpers.is_live_unended_run(run) is True
+    assert view.has_ended == helpers.has_run_ended(run) is False
+    assert view.is_delivery_terminal == delivery_state.is_delivery_terminal(run) is False
+
+
+@pytest.mark.parametrize("status", list(ExecutionStatus))
+def test_derived_execution_flags_cover_every_execution_status(status: ExecutionStatus):
+    run = _make_run("r1")
+    set_run(run.model_copy(update={"execution": ExecutionState(status=status)}))
+
+    view = get_run_view("r1")
+    assert view is not None
+    assert view.execution_status == status
+    assert view.is_live == helpers.is_live_unended_run(view.run)
+    assert view.has_ended == helpers.has_run_ended(view.run)
+
+
+@pytest.mark.parametrize("status", list(DeliveryStatus))
+def test_derived_delivery_terminal_covers_every_delivery_status(status: DeliveryStatus):
+    run = _make_run("r1")
+    set_run(run.model_copy(update={"delivery": CompletionDeliveryState(status=status)}))
+
+    view = get_run_view("r1")
+    assert view is not None
+    assert view.delivery_status == status
+    assert view.is_delivery_terminal == delivery_state.is_delivery_terminal(view.run)
