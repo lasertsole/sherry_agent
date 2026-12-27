@@ -26,13 +26,13 @@
 | 第 17 题 claude-code-by-agents | 2/7 F2P、31/31 P2P；未 resolved | 1（2 step；链复用 1 会话 / 2 run） | 29/53/82（成本口径；diagnostics 100/190/290） | 11.66M（输入 11.66M / 输出 0.106M） | 97.5%（子代理 97.01%） | $0.1415（main $0.0267 / 子代理 $0.1148） | task-anchor 状态快照写入/清理生效，重建分支未触发；2 步线性无 join（`join_handoff=0`）；失败为模型补丁缺 context 与 unknown-agent 早停 |
 | 第 18 题 cliffy-config | **37/37 F2P、451/451 P2P；resolved** | 2（2 step；step-2 rollover 新会话） | 55/75/130 | 20.61M（输入 20.61M / 输出 0.152M） | 97.09%（子代理 96.92%） | **$0.2409**（main $0.0243 / 子代理 $0.2165） | 线性链 `chain:step-1` + `chain_max_tokens` rollover；看板队列/跨卡共享未触发（0 次 board 工具，无 kanban 表） |
 | 第 19 题 csstree-shorthand | 78/79 F2P、16715/16715 P2P；未 resolved | 2（3 step；2 个 child session，step-2/3 复用） | 13/96/109 | 20.77M（输入 20.77M / 输出 0.211M） | 97.04%（子代理 96.39%） | $0.2793（main $0.0364 / 子代理 $0.2429） | 0 次 code-intel 调用（退役后实际子工具面 33 个）；3/3 step done 但 flow 留 running（main 自验证循环 HALT 两次）；唯一失败为 planner 写死 outline longhand 顺序 color/style/width（仓库 mdn-data 为 width/style/color），后续 `5e98ed8d` 已修 |
-| 第 20 题 dasel-html | **146/146 F2P、1012/1012 P2P；resolved** | 2（2 step；2 个 child session） | 1/34/35（成本口径；baseline AI 消息调用 89；diagnostics 110/546/656） | 25.38M（输入 25.38M / 输出 0.182M） | 96.12%（子代理 95.06%） | **$0.3305**（main $0.0491 / 子代理 $0.2815） | 一次性强制抽取产出 2 个技能（judge quality 9/10、grounded/reusable）；reuse arm AI 调用 89→51、工具 94→58、1400→451.8s（省 38 轮/36 工具/948.2s），但 144/146 F2P（nested list implicit li 2 项失败）；PTC prefill 打开但编译跳过（子代理写盘路径 bug），LDW 0 次触发；运行后修复 `b207979d`（project_dir 归一化 + 技能回顾并发串行）、`af2f1d2a`（LDW flow 回退） |
+| 第 20 题 dasel-html | **146/146 F2P、1012/1012 P2P；resolved** | 2（2 step；2 个 child session） | 89/34/123（main AI 消息 / 子代理 iterations；成本报告 main 口径 1/34/35 失真；diagnostics 110/546/656） | 25.38M（输入 25.38M / 输出 0.182M） | 96.12%（子代理 95.06%） | **$0.3305**（main $0.0491 / 子代理 $0.2815） | 一次性强制抽取产出 2 个技能（judge quality 9/10、grounded/reusable）；reuse arm AI 调用 89→51、工具 94→58、1400→451.8s（省 38 轮/36 工具/948.2s），但 144/146 F2P（nested list implicit li 2 项失败）；PTC prefill 打开但编译跳过（子代理写盘路径 bug），LDW 0 次触发；运行后修复 `b207979d`（project_dir 归一化 + 技能回顾并发串行）、`af2f1d2a`（LDW flow 回退） |
 
 关键事实：
 
 - 子代理成本占比 54–87%（除 task10 外均 >70%）；子代理贡献绝大部分 cache miss。
 - 输出 token 约占账单 35–38%；cache hit 只占 23–34%；单纯压缩上下文（破坏 prefix cache）不是优先项。
-- code-intel 工具在所有题中 0 次调用（独立计划 `计划_CodeIntel使用率提升` 处理）。
+- code-intel 工具在所有题中 0 次调用；相关 agent 面工具已于 2026-12-27（`608ac225` / `68468690`）退役，仅保留 `CodeIndexer` 等库代码供 `code_wiki` / graph 与测试使用。
 - task10 是目前最优 case（$0.309，completion coalescing 生效，child 调用降 40%）；但仍未达 ≤$0.30 目标。
 - 第 13/14/15 题均已 resolved；第 16 题最新重跑 81/82 F2P（P2P 643/643）、成本 $0.2202、未 resolved（剩余为模型补丁语义与 eval commit 指令冲突，非成本/证据门问题）；第 17 题（`claude-code-by-agents-recursive-delegation`，`20261227_112729`，dev `a7a4b15a`）2/7 F2P、31/31 P2P、未 resolved，耗时 927.2s，成本 $0.1415（当前最低；main $0.0267 / 子代理 $0.1148，子代理占 81.1%），token 11.66M（输入 11.66M / 输出 0.106M），cache hit 97.5%（子代理 97.01%），探索率 59.6%，子代理 todo 1/1，patch 22,593 B（5 文件）。flow 为 2 step 线性链（链复用同一 child session `f00a779c…`，run `7d9ebfbb…` → `27058d33…`；无 join，`join_handoff events=0`，汇聚效果仍未实测）。task-anchor 状态快照 `subagent_current_task` 在两个 step 均写入并在结束清理，checkpoint 两条任务消息分别带 `task_run_id`/`task_step_id` 元数据；5 次 T2 `compact_only` 压缩中当前 anchor 一直在保留窗口内，走的是“已存在不重复注入”分支，`task_snapshot=True` 重建分支本次未触发。5 个 F2P 失败均来自模型补丁两处实现错误（续跑缺 `ProviderChatRequest.context` 4 个、unknown-agent 提前 return 1 个），修复补丁后本地完整 verifier 7/7 F2P + 31/31 P2P、resolved=True，非 Sherry 产品问题；首跑 `20261227_105751` 因 `/tmp` 7.7G tmpfs ENOSPC 失败，改用大盘 workroot 重跑成功。第 18 题（`cliffy-config-file-parsing`，`20261227_141215`，dev `eb7cda2f`）**resolved=True**，37/37 F2P、451/451 P2P，耗时 1123.1s，成本 $0.2409（main $0.0243 / 子代理 $0.2165），输入 20.61M / 输出 0.152M token，cache hit 97.09%（子代理 96.92%），prefix breaks 0，子代理 todo 2/2，experience extraction fired；2 步线性 flow `cliffy-config` 均 done：`step-1` 为 head，`step-2` 因 `chain_max_tokens=5M` 触发 rollover 新起 child session，原 head 会话进入 `chain_retired_session_keys`。新增看板队列/跨卡共享在本题未触发（main/child 均 0 次 `board_*` 调用，sandbox `registry.db` 无 `kanban_*`/`task_attachments` 表，run 的 `board_id`/`board_task_id` 为空），本题实际验证的是常规 TaskFlow + Todo + Subagent 路径。第 19 题（`csstree-shorthand-expansion-compression`，`20261227_150550`，dev `608ac225`）78/79 F2P、16715/16715 P2P、未 resolved，耗时 1316.5s（报告 aggregate 1330.4s），成本 $0.2793（main $0.0364 / 子代理 $0.2429，子代理占 87.0%），输入 20.77M / 输出 0.211M token，cache hit 97.04%（子代理 96.39%），prefix breaks 0，子代理 todo 2/2（7 次调用），patch 55,856 B（7 文件，含 2 个临时 `tmp_*.mjs`），延续链复用（2 个 child session，`32243cdb…` 执行 step-2/3），子工具面实际 33 个工具、0 次 code-intel 调用；本题无可比同题成本基线（旧 `20261125_222727` 为 0/79、14.6s 无效早退）。唯一 F2P 失败是 `Lexer#compressShorthand` 的 `outline` 压缩期望 `2px dashed blue`、实际 `blue dashed 2px`：planner 在 step-1 任务中写死 `outline -> color, style, width`，而仓库 `mdn-data/css/properties.json` 定义顺序为 width/style/color，executor 按错误任务完成；同时 main 在 `wait_all` 后用临时脚本自验证，因 `TerminalGate` 把 `node -e` 中的 `=>` 误判为输出重定向并反复重跑相同命令，触发 ToolGuardrails HALT 两次，3/3 step 虽 done 但未调 `taskflow_finish`，flow 留 `running`；每次 terminal 命令还重复写入 `stale` 证据行（`tmp_probe.mjs` 280 条），后台记忆回顾 fork 也多次尝试被禁工具。以上已由 `5e98ed8d` 修复：planner/replan 禁止臆造有序契约并要求按仓库 metadata/spec/tests 校验，TerminalGate 忽略 `=>`/`>=`，shell 写入证据按 stat 指纹去重，后台记忆回顾提示与拒绝信息限定 memory-only；待用更新后代码重跑第 19 题验证。 第 20 题（`dasel-html-document-format`，`20261227_190558`，dev `07dcd719`）**resolved=True**：146/146 F2P、1012/1012 P2P，耗时 1400.0s（A/B aggregate 1885.3s），成本 $0.3305（main $0.0491 / 子代理 $0.2815），输入 25.38M / 输出 0.182M token，cache hit 96.12%（子代理 95.06%），prefix breaks 0，2 个 child session、无链复用/跨卡/看板触发，patch 35,140 B（`cmd/dasel/main.go` + `parsing/html/{reader,writer}.go`）。本次在 WSL 临时绕过硬编码 generalizability 预检（仅本次、跑完已还原，不提交）强制抽取成功：产出 `dasel-parsing-format-notes` 与 `format-adapter-implementation` 两个可读技能，judge quality 9/10、grounded/reusable=true；`--skill-eval` reuse arm 被 `skill_view` 载入，AI 调用 89→51、工具 94→58、耗时 1400.0→451.8s（省 38 轮/36 工具/948.2s），但 reuse 仅 144/146 F2P（`TestHTMLComplexImplicitClosing` 的 nested list implicit `li` 2 项失败，resolved=False）。本次运行暴露并修复 3 个 bug：a) TaskFlow 子代理 `writable_dirs` 用带 `agent:main:session:` 前缀的 requester key 读不到 PROJECT_DIR，回退成仓库根导致 `write_file`/`patch_file` 被拒、子代理改走 `python_repl` 并连带使 PTC 编译跳过（`b207979d` 归一化读取 + 回归测试）；b) 计划完成 hook 与 eval force 并发触发 `_run_skill_review`，两份 review 同时改写技能树（`b207979d` 增加 per-session in-flight 串行并移除 force 的锁清除，回归测试覆盖）；c) `workflow_replay` 在 flow 存在但无 todo 绑定时报 `no plan identity`（`af2f1d2a` 回退到会话最新非 superseded flow）。修复后 WSL `tests/full/test_ptc_replay_e2e.py`、LDW 单测与真实 `tests/full/test_ldw_real_plan_e2e.py`（4/4，含真实 LDW 重放/零调用重复/降级/修复）全部通过。第 13/14 轮 cost 口径仍有 `subagents_usd=0` 和链复用重复 run 汇总 bug，表中 main/sub/total 与 token 已按 unique session 去重（括号内为报告原始口径）。第 14 题 $3.543 / 82.03M token 明显偏高，主因是 main 在 `wait_all(timeout_seconds=600)` 之间反复用 terminal 自验证（190 条 AI 消息、168 次 terminal、约 17.1M input token、17 WARN/7 BLOCK/1 HALT），已由 `dbb2da40` + `da5171c8` 修复：`wait_all` 默认按最大 spawn 深度关键路径计算且为上限，显式内部 timeout 夹在 depth-1 关键路径下限与默认上限之间。
 
@@ -297,3 +297,39 @@
 - **TaskFlow 线性链与 rollover 生效**：两个 step 共享 `chain_id=chain:step-1`（`step-1` head、`step-2` tail）；`step-2` 因累计 session 输入超过 `chain_max_tokens=5M` 走 rollover，新起 child session `140040a5…`，原 head session `436efb4a…` 记入 `chain_retired_session_keys`，flow 正常 `done`（`terminal_reason=completed`）。
 - **新增看板队列/跨卡共享未触发**：main 与 subagent 均无 `board_*` 工具调用；sandbox `stores/registry.db` 无 `kanban_tasks`/`kanban_events`/`kanban_dependencies`/`task_attachments` 表；两个 `subagent_runs` 的 `board_id`/`board_task_id` 均为 `None`。本题走常规 TaskFlow + Todo + Subagent 路径，不能用于评价 Board Dispatcher/跨卡功能；需要在显式创建并派发 board task 的单独场景中验证。
 - **其他运行事实**：`verify_phase1=0`、`taskflow_finish=0` 失败；main 端 0 次拦截，child 端有 `terminal_write_blocked`（echo/printf/rm）与 `grep_blocked` 拦截，最终仍 37/37 F2P；experience extraction 触发并产出 auto skill（`cliffy-command-notes`）。
+
+
+## 13. 第 20 题实测与一次性强制抽取质量（2026-12-27，dasel-html-document-format）
+
+在 dev `07dcd719`（含 LDW leaf prompt/技能前置适配）上运行 `20261227_190558`，开启 `--skill-eval`；抽取向 WSL 临时 patch 强制跳过 generalizability 预检（仅本次，运行结束已还原、未提交，不改变产品默认策略）。题目为 Go 项目新增 HTML reader/writer + CLI 接入。
+
+| 指标 | 值 |
+|---|---:|
+| 结果 | **146/146 F2P、1012/1012 P2P、resolved=True** |
+| 耗时 | 1400.0s（A/B aggregate 1885.3s） |
+| 模型调用（main AI / 子代理 iterations / 合计） | 89 / 34 / 123（成本汇总 main 口径 1/34/35 失真；diagnostics 110/546/656） |
+| 输入 / 输出 token | 25.38M / 0.182M |
+| cache hit / prefix breaks | 96.12%（子代理 95.06%）/ 0 |
+| 成本（main / 子代理） | **$0.3305**（$0.0491 / $0.2815，子代理 85.2%） |
+| 子代理 | 2 个 child session、2 step；todo 2/2；无链复用/跨卡/看板触发 |
+| 改动 / patch | 3 文件 / 35,140 B（`cmd/dasel/main.go`、`parsing/html/reader.go`、`parsing/html/writer.go`） |
+
+### 13.1 抽取产出与复用 A/B
+
+- 一次性强制抽取成功，产出 2 个技能：`dasel-parsing-format-notes`（63 行 / 4.9 KB，dasel 模块级 symptom→cause→avoidance 笔记）与 `format-adapter-implementation`（137 行 / 9.1 KB，通用格式适配流程）。accuracy judge：`quality=9/10`、`grounded_in_run=true`、`reusable=true`；内容结构清晰，包含 reader/writer 选项差异、registry/CLI 接线、实体转义、递归深度、独立 harness 验证与常见坑。
+- reuse arm（`--skill-eval`）：`skill_view` 实际加载技能，AI 调用 **89→51**、工具调用 **94→58**、耗时 **1400.0→451.8s**（省 38 轮 / 36 工具 / 948.2s）。
+- reuse 结果 **144/146 F2P、resolved=False**：2 项失败均为 `TestHTMLComplexImplicitClosing/nested_lists_with_implicit_li_closing`。对比 patch，baseline 的 `li` 关闭实现了 list scope boundary，而 reuse patch 退化为 flat `sameTypeSiblings` 同标签关闭；技能本身明确写了 “implement scope boundaries ... not a flat close same-tag check”，因此属于模型未按技能实现/采样差异，不是技能可读性或内容错误。
+
+### 13.2 本次发现并修复的 bug
+
+1. **`b207979d` — TaskFlow 子代理写盘 scope 错指仓库根**：`spawn/core.py` 用带 `agent:main:session:` 前缀的 requester key 查询 `PROJECT_DIR`，查不到后会话目录而回退到 `ROOT_DIR`，导致子代理 `write_file`/`patch_file` 被拒、只能改用 `python_repl`，并连带使 PTC 编译因证据无可用工具而跳过。已归一化 requester key，并加回归测试。
+2. **`b207979d` — 技能回顾并发重复执行**：计划完成 hook 与 eval 强制抽取并发触发 `_run_skill_review`，两份 review 同时改写技能树；同时 `force_experience_extraction` 预先清除锁。已加 per-session in-flight 串行等待（`_claim_skill_review` / `_release_skill_review`），移除 force 清锁，并加并发回归测试。
+3. **`af2f1d2a` — `workflow_replay` 找不到已存在 flow**：会话有 TaskFlow 但无 todo flow_id 绑定时返回 `no plan identity`。`_find_flow_id` 增加回退到会话最新非 superseded flow，并加单测。
+4. **`07dcd719` — LDW leaf 适配**：leaf system prompt 改用共享 leaf-safe 段落并跳过 announce handoff JSON 契约；`build_step_prompt` 前置绑定 `skills`。文档同步清理了共享技能面与 LDW code-intel 旧描述。
+
+### 13.3 修复后验证
+
+- WSL：`tests/full/test_ptc_replay_e2e.py` + spawn/skill/LDW 单测：**136 passed**。
+- WSL：真实 `tests/full/test_ldw_real_plan_e2e.py`（LDW 重放、同 variant 零调用、降级、修复重编译）：**4/4 passed**。
+- 本地：Ruff 0.16.6、basedpyright、import-linter、dead-config、structure/assertion/verify parity、docs gates 全部通过；最新 `dev` CI `52106510055` success、Coverage ratchets `52106510081` success。
+- 本次未用修复后代码重跑第 20 题；抽取质量/复用数据来自上述 `07dcd719` 运行，后续修复均已有定向单测与 PTC/LDW e2e 覆盖。
