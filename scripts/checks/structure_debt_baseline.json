@@ -10,7 +10,7 @@
     "agent/middlewares/llm_retry/core.py::LLMRetryMiddleware.wrap_model_call": 150,
     "agent/middlewares/reminder_catalog/sources.py::register_default_sources": 176,
     "agent/middlewares/summarization/ptc_compile.py::_compile_ptc_scripts": 178,
-    "agent/middlewares/summarization/skill_review_runner.py::_run_skill_review": 176,
+    "agent/middlewares/summarization/skill_review_runner.py::_run_skill_review": 175,
     "agent/middlewares/todo_continuation/core.py::PlanContinuationEnforcer.aafter_agent": 265,
     "agent/middlewares/token_budget/core.py::ChildTokenBudget._post_call": 143,
     "agent/middlewares/token_budget/core.py::TokenBudget._post_call": 146,
