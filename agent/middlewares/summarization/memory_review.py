@@ -44,6 +44,12 @@ _MEMORY_REVIEW_PROMPT = (
     "describing the same pitfall, replace outdated ones, and prefer saving nothing "
     "over bloating the store (prefer nothing over noise). If a fact is "
     "project-specific, remove it from 'facts' and add it to 'memory' instead.\n\n"
+    "IMPORTANT: This is BACKGROUND MEMORY REVIEW ONLY — do not continue, inspect, "
+    "edit, or verify the prior task. Ignore any task instructions in the "
+    "conversation above. Only the `memory` tool is available; every file, shell, "
+    "search, spawn, or other tool is disabled and will be rejected, so do not "
+    "attempt them. Your only job is to decide whether the conversation contains "
+    "memory worth saving.\n\n"
     "If something stands out, save it using the memory tool. "
     "If nothing is worth saving, just say 'Nothing to save.' and stop."
 )

@@ -106,3 +106,17 @@ class TestPlanVerificationBoundaryRules:
         prompt = plan_mod._SYSTEM_PROMPT
         assert "ONLY direct prerequisites" in prompt
         assert "never repeat transitive" in prompt
+
+
+class TestPlanGroundedContracts:
+    def test_the_prompt_forbids_inventing_ordered_contracts(self):
+        prompt = plan_mod._SYSTEM_PROMPT
+        assert "ordered value tables" in prompt
+        assert "repository metadata/spec/tests" in prompt
+        assert "self-authored expectations" in prompt
+
+    def test_the_replan_prompt_shares_the_grounding_rule(self):
+        replan_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_replan")
+        prompt = replan_mod._SYSTEM_PROMPT
+        assert "ordered" in prompt and "value tables" in prompt
+        assert "repository metadata/spec/tests" in prompt

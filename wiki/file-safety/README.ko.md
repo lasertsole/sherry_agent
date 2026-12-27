@@ -63,7 +63,7 @@
 
 사람을 놀라게 하는 규칙 하나: **잠금 파일은 결코 삭제하지 않습니다.** 잠금은 inode에 있으므로, sidecar를 `unlink`하면——낡아 보여도——다음 쓰는 자는 새 파일을 만들어 아무도 배제하지 않는 잠금을 잡습니다. 실측에서 두 보유자가 동시에 임계 구역에 들어갔습니다. 0바이트 sidecar는 불활성이고, 보유자가 죽으면 커널이 `flock`을 해제하므로 구현할 죽은 소유자 프로토콜은 없습니다.
 
-`terminal`, `python_repl`, ast-grep 재작성은 서브프로세스에서 돌아 어떤 잠금도 잡지 않습니다: 그것들을 붙잡는 것은 CAS이며, 이 경계는 의도적입니다.
+`terminal`, `python_repl`, 남은 라이브러리 ast-grep 재작성은 서브프로세스에서 돌아 어떤 잠금도 잡지 않습니다: 그것들을 붙잡는 것은 CAS이며, 이 경계는 의도적입니다.
 
 ### 4. 잔여 파일 청소
 
@@ -87,7 +87,7 @@ str_replace 모드는 그대로입니다(`patch`가 비어 있으면 기존 경�
 
 - **`read_file`의 GJC 줄 선택자**(`file_tools/line_selector.py`): `path:50-200`은 범위, `:50-200,960-973`은 여러 범위, `:42`은 한 줄, `:conflicts`는 git 충돌 블록, `:raw`는 줄 번호 없는 전체. 선택자는 offset/limit보다 우선합니다. 단일 범위는 기존 페이지 매기기로 변환되고(토큰 예산·스트리밍 유지, 완결된 단일 범위 읽기는 쓰기 라이선스 유지), 다중 범위/충돌 보기는 불연속(`...` 결합, `selected: true`), 최대 페이지의 2배를 상한으로 EOF 넘음은 클램프+힌트, **쓰기 라이선스는 절대 부여되지 않습니다**. 선택자는 마지막 콜론만, 그리고 접미사가 문법에 맞을 때만 인식됩니다 — `C:\file.py`는 경로 유지, `C:\file.py:50-200`은 정확히 분할 — 스키마의 바이너리 검사는 선택자를 먼저 떼므로 `archive.zip:10-20`도 거부됩니다.
 - **`search_files` 출력 모드**: `output_mode="count"`는 파일당 1개의 `{"path", "count"}`(페이지는 파일 단위 절단), `multiline=true`는 패턴의 다중 줄 일치를 허용하고(rg `-U`. walk는 `newline=""`으로 읽어 양쪽 엔진이 같은 바이트를 보고 시작 줄을 보고), `type=<언어>`는 언어 이름을 양쪽 엔진이 동일하게 적용하는 파일명 glob으로 바꿉니다(21개 언어. `file_glob`과 `type`은 합집합. 알 수 없는 언어는 목록과 함께 오류). count 집계는 평소의 `--json` match 프레임에서 수행되며 양쪽 엔진의 경로 표기도 같은 방식이라 답이 일치합니다.
-- **`write_file`의 쓰기 시 LSP 포맷**: `.py`가 아닌 덮어쓰기는 **이미 획득된** 언어 서버에 `textDocument/formatting`을 요청해 편집을 적용합니다(콜드 스타트 없음 — 쓰기가 서버 기동 비용을 지불하지 않도록). 서버 없음/미지원 메서드/초대형 파일/전송 실패 시 파일은 쓰인 그대로이며, 쓰기 라이선스 리비전은 패스 **이후**에 채택되어 포맷된 바이트를 가리킵니다. `.py`는 계속 autopep8.
+- **`write_file`의 쓰기 시 포맷**: `.py` 쓰기는 autopep8를 유지합니다. 쓰기 시 LSP 포맷은 CodeIntel/LSP 도구 퇴역과 함께 제거되어 쓰기가 언어 서버에 질의하지 않습니다.
 
 ## 🔒 Shadow git 체크포인트 (기존 git 준비 게이트 제거)
 
@@ -236,7 +236,7 @@ str_replace 모드는 그대로입니다(`patch`가 비어 있으면 기존 경�
 
 ## 🧪 테스트
 
-선택자/검색/포맷 커버리지: `test_line_selector.py`(파서+도구 통합, Windows 드라이브 문자, 라이선스), `test_search_modes.py`(양 엔진의 count/multiline/type), `test_lsp_write_format.py`(페일 오픈 매트릭스+라이선스 순서), `test_terminal_timeout_behavior.py`와 `test_terminal_persistent_cwd.py`(타임아웃 입양+cwd/env 지속).
+선택자/검색/포맷 커버리지: `test_line_selector.py`(파서+도구 통합, Windows 드라이브 문자, 라이선스), `test_search_modes.py`(양 엔진의 count/multiline/type), `test_terminal_timeout_behavior.py`와 `test_terminal_persistent_cwd.py`(타임아웃 입양+cwd/env 지속).
 
 patch 모드: `test_patch_parser.py`(헤더, hunk, 경로/상한 거부)와 `test_patch_file_patch_mode.py`(add/update/delete/move, 다중 hunk, 거부 시 무변경, 부분 커밋 중단, UTF-16, 훅).
 

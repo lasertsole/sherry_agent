@@ -14,7 +14,7 @@
 
 ## 3. 压缩时保留 reminder 快照（`agent/middlewares/reminder_catalog/dynamic.py`、`agent/middlewares/summarization/compression.py`）
 
-回合中途压缩会把整个 cutoff 窗口——包括其中每个 `<system-reminder>`——替换成摘要对，导致模型在剩余回合没有 todo/TaskFlow 锚点。压缩流水线现在在截断之后（recovery context 改写之前）调用 `capture_reminder_snapshot`，把结果插入摘要对与保留尾部之间：`[summary, snapshot, preserved…]`。快照是每个非 transient source 在**压缩时刻**最后一条 reminder 的版本——不是 live state——因此模型看到一条时间线：摘要 → 压缩时的状态 → 更新的 preserved reminder。transient source（current_time、lsp_diagnostics、project_instructions）从不捕获。对每个 source，若快照内容与 preserved 中**最旧**的 reminder 逐字节相同则丢弃（纯冗余）；比较最旧而非最新，避免状态变了又变回来时误删快照。快照采用懒加载导入，仅在确实构造了摘要对时运行，任何错误都 fail-open 为「无快照」。动态 reminder 中间件、其守卫与下一回合的注入都不受影响。
+回合中途压缩会把整个 cutoff 窗口——包括其中每个 `<system-reminder>`——替换成摘要对，导致模型在剩余回合没有 todo/TaskFlow 锚点。压缩流水线现在在截断之后（recovery context 改写之前）调用 `capture_reminder_snapshot`，把结果插入摘要对与保留尾部之间：`[summary, snapshot, preserved…]`。快照是每个非 transient source 在**压缩时刻**最后一条 reminder 的版本——不是 live state——因此模型看到一条时间线：摘要 → 压缩时的状态 → 更新的 preserved reminder。transient source（current_time、project_instructions）从不捕获。对每个 source，若快照内容与 preserved 中**最旧**的 reminder 逐字节相同则丢弃（纯冗余）；比较最旧而非最新，避免状态变了又变回来时误删快照。快照采用懒加载导入，仅在确实构造了摘要对时运行，任何错误都 fail-open 为「无快照」。动态 reminder 中间件、其守卫与下一回合的注入都不受影响。
 
 ## 4. 并行 tool 批次的聚合大小保护（`agent/safe_tool_node.py`、`pub/func/message/eviction.py`、`config/features/agent_side/tool_parallel.py`）
 

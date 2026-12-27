@@ -106,6 +106,8 @@ def test_blocks_terminal_file_writes(command: str, needle: str) -> None:
         "python test.py",
         "rg -n foo src/",
         "command >/dev/null",
+        'node -e "const f = (x) => x + 1; console.log(f(1))"',
+        'node -e "console.log(1 >= 1)"',
     ],
 )
 def test_allows_read_only_and_execution_commands(command: str) -> None:

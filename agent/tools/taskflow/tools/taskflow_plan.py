@@ -73,12 +73,18 @@ When a step extends an existing parser/grammar/AST/schema, instruct the \
 worker to reuse the repository's existing construct or helper for that \
 syntax instead of inventing a narrower token, field, or format.
 * Preserve the original request's LITERAL semantics: do NOT invent semantic \
-rules the request does not state. Follow the request's explicit wording even \
-when a shorter or broader interpretation seems convenient.
+rules, ordered value tables, field orders, defaults, or canonical orderings \
+the request does not state. If a value order or formatting contract is defined \
+by repository metadata/spec/tests, instruct the worker to derive it from that \
+source instead of writing an invented table into the task. Follow the request's \
+explicit wording even when a shorter or broader interpretation seems convenient.
 * When a task defines explicit ordering, precedence, or scope interactions \
 between operations, preserve the exact ordering and scope semantics stated by \
 the request. Require the verification step to exercise those interactions \
 under relevant restricted/partial inputs.
+* Verification must check any externally defined ordering, format, or value \
+contract against repository metadata/spec/tests, not only round-trip or \
+self-authored expectations.
 * If a step adds tests, tell the worker to prefix new test functions and helpers \
 with a unique task/agent-specific prefix (for example `TestAgent_` / `agent_`) so \
 they cannot collide with existing or downstream test suites.

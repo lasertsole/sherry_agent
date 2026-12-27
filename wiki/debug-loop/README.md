@@ -1,10 +1,10 @@
-# 🐞 Debug Loop: Browser Capture & LSP Edit-Time Diagnostics
+# 🐞 Debug Loop: Browser Capture & Retained LSP Library Diagnostics
 
 **English** · [中文](README.zh.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> Two closed loops for coding work. The browser records what the page actually did (console, uncaught exceptions, failed requests) so a reload can be diagnosed instead of guessed. The language-server layer keeps its view of a file equal to what the edit tools wrote, surfaces new errors on the next turn, and writes a diagnostics row the finish gate can replay.
+> The browser loop is active: it records what the page actually did (console, uncaught exceptions, failed requests) so a reload can be diagnosed instead of guessed. The LSP edit-time loop is no longer wired into the agent runtime: `write_file`/`patch_file` do not call `lsp_sync`, the `lsp_diagnostics` reminder source and write-time LSP formatting were removed, and CodeIntel/LSP tools are not injected. The LSP modules below remain library code for direct tests and retained library tools.
 
-**Source of truth:** `server/service/browser_manager/_debug_capture.py` (`_BrowserDebugCaptureMixin`), `agent/tools/browser/tools/browser_console.py`, `agent/tools/browser/tools/browser_network.py`, `agent/tools/browser/tools/browser_merged.py`, `agent/tools/code_intel/lsp/client.py`, `agent/tools/code_intel/lsp/manager.py`, `agent/tools/code_intel/lsp/diagnostics.py`, `agent/tools/pub_base/lsp_sync.py`, `agent/tools/pub_base/regression_gate.py`, `agent/middlewares/reminder_catalog/sources.py`, `config/features/infra_side/browser_agent.py`, `config/features/agent_side/lsp.py`.
+**Source of truth:** `server/service/browser_manager/_debug_capture.py` (`_BrowserDebugCaptureMixin`), `agent/tools/browser/tools/browser_console.py`, `agent/tools/browser/tools/browser_network.py`, `agent/tools/browser/tools/browser_merged.py`, `agent/tools/code_intel/lsp/client.py`, `agent/tools/code_intel/lsp/manager.py`, `agent/tools/code_intel/lsp/diagnostics.py`, `agent/tools/pub_base/lsp_sync.py`, `agent/tools/pub_base/regression_gate.py`, `config/features/infra_side/browser_agent.py`, `config/features/agent_side/lsp.py`.
 
 ## 🌐 Browser console & network capture
 
@@ -22,28 +22,26 @@ Headers, cookies and bodies are never read. Each page keeps at most `debug_buffe
 
 The model reads them through the merged tool: `browser(action="console", level="error")` returns console output plus uncaught exceptions, `browser(action="network", min_status=400, include_failures=true)` returns failed requests. `SHERRY_BROWSER_DEBUG_CAPTURE=0` disables the domains entirely; both actions then answer a disabled notice instead of pretending the page was quiet.
 
-## 🧠 LSP edit-time consistency
+## 🧠 Retained LSP library (not wired to the agent runtime)
 
-The old `lsp_diagnostics` opened a file once and then read the server's cache: after an agent edit the server still held the previous text. The loop is now closed in four steps:
+The old `lsp_diagnostics` opened a file once and then read the server's cache: after an edit the server still held the previous text. The retained library still contains the pieces that closed that gap:
 
-1. **Edit sync.** `LSPClient.sync_document` sends `textDocument/didOpen` (first sight) or `didChange` with the FULL text plus `didSave`. `patch_file`, `write_file`, `lsp_format(write=true)` and direct-file `ast_grep_rewrite` call `agent/tools/pub_base/lsp_sync.py`, which only pushes to an ALREADY-ACQUIRED server (`LspServerManager.peek`) — an edit never starts a language server on its own. Identical content is a no-op.
-2. **Fresh diagnostics.** `lsp_diagnostics` refreshes the server from disk and waits for a publish generation NEWER than the one it observed (`diagnostics_generation` / `wait_diagnostics_since`). If the file did not change and a cache exists, it answers immediately instead of waiting on a republish that will not come.
-3. **Passive injection.** `agent/tools/code_intel/lsp/diagnostics.py` aggregates `publishDiagnostics` per file and tracks delivery per session. The `lsp_diagnostics` reminder source (priority 84, transient, error severity only, 10 files / 20 errors) injects undelivered errors before the turn's first model call, once per diagnostic generation; a new publish reopens delivery.
-4. **Finish evidence.** The same edit path debounces (`AUTO_DIAGNOSTICS_DEBOUNCE_S`) a background pass per file and appends an evidence row (`kind="lsp_diagnostics"`, `auto=true`, pass/fail). `taskflow(action="finish")`'s regression gate replays those rows through the LSP client, not the shell allowlist: pass → `unmark`, fail → `broken`, no server/timeout → skipped. A type error introduced by an edit therefore surfaces as `[broken]` at finish.
+1. **Edit-sync helper.** `LSPClient.sync_document` sends `textDocument/didOpen` (first sight) or `didChange` with the FULL text plus `didSave`, and `agent/tools/pub_base/lsp_sync.py` pushes only to an ALREADY-ACQUIRED server (`LspServerManager.peek`) while its debounced auto-diagnostics helper can append `kind="lsp_diagnostics"` evidence rows. `write_file` and `patch_file` no longer call it; only retained library tools (`lsp_format`, direct-file `ast_grep_rewrite`) and tests do. Identical content is a no-op.
+2. **Fresh diagnostics.** The library-only `lsp_diagnostics` refreshes the server from disk and waits for a publish generation NEWER than the one it observed (`diagnostics_generation` / `wait_diagnostics_since`). If the file did not change and a cache exists, it answers immediately instead of waiting on a republish that will not come.
+3. **Diagnostic registry.** `agent/tools/code_intel/lsp/diagnostics.py` aggregates `publishDiagnostics` per file and can track delivery per session for tests. The `lsp_diagnostics` reminder source was removed from the reminder catalogue, so nothing is injected into agent turns.
+4. **Finish evidence replay.** Any `kind="lsp_diagnostics"` rows written by the retained helper (or directly by tests) are still replayed by `taskflow(action="finish")`'s regression gate through the LSP client, not the shell allowlist: pass → `unmark`, fail → `broken`, no server/timeout → skipped.
 
-The ninth LSP tool is `lsp_hover` (`textDocument/hover`, MarkupContent flattened to text). Robustness: a crashed server is restarted at most `lsp_max_restarts` (3) times before the tools degrade to tree-sitter / grep, and a `-32801` ContentModified answer is retried with 500/1000/2000 ms backoff.
+The ninth LSP tool is `lsp_hover` (`textDocument/hover`, MarkupContent flattened to text); it is not injected. Robustness: a crashed server is restarted at most `lsp_max_restarts` (3) times before the library tools degrade to tree-sitter / grep, and a `-32801` ContentModified answer is retried with 500/1000/2000 ms backoff.
 
 ## ⚙️ Configuration
 
 | Env var | Default | Effect |
 | :--- | :--- | :--- |
 | `SHERRY_BROWSER_DEBUG_CAPTURE` | 1 | enable console/network/log domains |
-| `AUTO_DIAGNOSTICS_ENABLED` | 1 | write auto-diagnostics evidence rows |
-| `AUTO_DIAGNOSTICS_MAX_FILES` | 20 | recent files auto-checked per session |
+| `AUTO_DIAGNOSTICS_ENABLED` | 1 | retained helper writes auto-diagnostics evidence rows |
+| `AUTO_DIAGNOSTICS_MAX_FILES` | 20 | recent files auto-checked per session by the retained helper |
 | `AUTO_DIAGNOSTICS_TIMEOUT_S` | 5 | one background diagnostics pass |
 | `AUTO_DIAGNOSTICS_DEBOUNCE_S` | 0.4 | coalesce rapid edits |
-| `LSP_DIAGNOSTICS_INJECT_MAX_FILES` | 10 | reminder files per turn |
-| `LSP_DIAGNOSTICS_INJECT_MAX_ERRORS` | 20 | reminder entries per turn |
 | `LSP_MAX_RESTARTS` | 3 | crash restarts before degrading |
 | `LSP_CONTENT_MODIFIED_MAX_RETRIES` | 3 | `-32801` retries |
 | `LSP_CONTENT_MODIFIED_BACKOFF_S` | 0.5 | first backoff (doubles) |
@@ -56,11 +54,10 @@ The ninth LSP tool is `lsp_hover` (`textDocument/hover`, MarkupContent flattened
 - `tests/agent/tools/code_intel/lsp/test_diagnostics_registry.py` — per-session delivery, change detection, root scoping, caps.
 - `tests/agent/tools/pub_base/test_lsp_sync.py` — edit sync, debounced evidence rows, fail-open.
 - `tests/agent/tools/pub_base/test_regression_gate.py` — LSP row replay (pass → unmark, fail → broken, skip on no server).
-- `tests/agent/middlewares/test_lsp_diagnostics_reminder.py` — reminder rendering and one-shot delivery.
 
 ## ⚠️ Limits
 
 - Console/network capture is per page and dies with it; a full reload clears the buffers by design (the diagnosis is "what happened since this load").
-- Only error-severity diagnostics are injected. Warnings stay available through `lsp_diagnostics`.
-- The auto-diagnostics pass runs only when a server is already acquired; a project that never used LSP pays nothing but also gets no background check.
-- `ast_grep_rewrite` syncs only direct file arguments: a directory apply does not report which files it touched.
+- Diagnostics are no longer injected into agent turns; the retained library `lsp_diagnostics` tool returns errors and warnings on demand and is not exposed to agents.
+- The retained auto-diagnostics helper runs only when a server is already acquired; `write_file`/`patch_file` no longer trigger it.
+- Retained library tools are not injected; `ast_grep_rewrite` syncs only direct file arguments, and a directory apply does not report which files it touched.

@@ -14,7 +14,7 @@
 
 ## 3. 압축 시 리마인더 스냅샷 보존 (`agent/middlewares/reminder_catalog/dynamic.py`, `agent/middlewares/summarization/compression.py`)
 
-턴 중간 압축은 cutoff 창 전체(내부의 모든 `<system-reminder>` 포함)를 요약 쌍으로 대체하여, 모델이 남은 턴을 todo/TaskFlow 앵커 없이 실행하게 했습니다. 압축 파이프라인은 이제 잘라내기 후(recovery context 재작성 전)에 `capture_reminder_snapshot`을 호출하고 결과를 요약 쌍과 보존된 테일 사이에 삽입합니다. `[summary, snapshot, preserved…]`입니다. 스냅샷은 source별 비-transient 마지막 리마인더의 **압축 시점** 버전이며 live state가 아닙니다. 따라서 모델은 타임라인을 봅니다. 요약 → 압축 시점 상태 → 더 새로운 preserved 리마인더. transient source(current_time, lsp_diagnostics, project_instructions)는 캡처하지 않습니다. source별로 스냅샷이 preserved의 **가장 오래된** 리마인더와 바이트 단위로 동일하면 삭제합니다(순수 중복). 최신이 아닌 최고와 비교하면 상태가 변했다가 되돌아갈 때 스냅샷을 잘못 삭제하는 것을 막습니다. 스냅샷은 지연 임포트이며 요약 쌍이 실제로 만들어진 경우에만 실행되고, 오류 시 "스냅샷 없음"으로 fail-open합니다. 동적 리마인더 미들웨어, 그 가드, 다음 턴 주입은 변경되지 않습니다.
+턴 중간 압축은 cutoff 창 전체(내부의 모든 `<system-reminder>` 포함)를 요약 쌍으로 대체하여, 모델이 남은 턴을 todo/TaskFlow 앵커 없이 실행하게 했습니다. 압축 파이프라인은 이제 잘라내기 후(recovery context 재작성 전)에 `capture_reminder_snapshot`을 호출하고 결과를 요약 쌍과 보존된 테일 사이에 삽입합니다. `[summary, snapshot, preserved…]`입니다. 스냅샷은 source별 비-transient 마지막 리마인더의 **압축 시점** 버전이며 live state가 아닙니다. 따라서 모델은 타임라인을 봅니다. 요약 → 압축 시점 상태 → 더 새로운 preserved 리마인더. transient source(current_time, project_instructions)는 캡처하지 않습니다. source별로 스냅샷이 preserved의 **가장 오래된** 리마인더와 바이트 단위로 동일하면 삭제합니다(순수 중복). 최신이 아닌 최고와 비교하면 상태가 변했다가 되돌아갈 때 스냅샷을 잘못 삭제하는 것을 막습니다. 스냅샷은 지연 임포트이며 요약 쌍이 실제로 만들어진 경우에만 실행되고, 오류 시 "스냅샷 없음"으로 fail-open합니다. 동적 리마인더 미들웨어, 그 가드, 다음 턴 주입은 변경되지 않습니다.
 
 ## 4. 병렬 툴 배치의 집계 크기 가드 (`agent/safe_tool_node.py`, `pub/func/message/eviction.py`, `config/features/agent_side/tool_parallel.py`)
 

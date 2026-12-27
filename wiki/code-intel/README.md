@@ -1,12 +1,11 @@
-# 🔎 Code Intel: Four-Layer Code Retrieval for Subagents
+# 🔎 Code Intel: Retained Four-Layer Code Retrieval Library
 
 **English** · [中文](README.zh.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> The design-level companion to the [Subagent System README](../../agent/tools/subagent/README.md) — the runtime and API reference for the spawn pipeline, role tool policy, and the `sessions_*` tools — and to the [Subagent Design page](../subagent/README.md) — the two-axis role model (depth role × functional role). This page documents the code retrieval framework those roles use: the tree-sitter symbol index, ast-grep structural search and rewrite, the LSP precise-retrieval tools, and the embedding-backed semantic code search.
+> The design-level companion to the [Subagent System README](../../agent/tools/subagent/README.md) — the runtime and API reference for the spawn pipeline, role tool policy, and the `sessions_*` tools — and to the [Subagent Design page](../subagent/README.md) — the two-axis role model (depth role × functional role). This page documents the code retrieval framework retained as library code: the tree-sitter symbol index, ast-grep structural search and rewrite, the LSP precise-retrieval tools, and the embedding-backed semantic code search.
 
 > **Runtime status (2026-12-27):** Agent-facing CodeIntel/LSP/ast-grep/semantic tools are no longer injected into child agents; `search_files` (ripgrep) + `read_file` is the default retrieval surface. Eval `prebuild_code_intel_index`, the `TerminalGate` rg nudge, write-time `lsp_sync`, and the auto-diagnostics reminder were removed. `CodeIndexer` and the other modules below remain as library/reference code for `code_wiki` / graph consumers and tests.
 
-Eval prebuild and the TerminalGate rg nudge were removed. Agent-facing CodeIntel tools are not injected; `search_files` / rg + `read_file` is the retrieval surface. `CodeIndexer` remains as library code for `code_wiki` / graph consumers.
 
 Source of truth: `agent/tools/code_intel/**`, `config/features/agent_side/code_intel.py`, `config/features/agent_side/code_intel_semantic.py`, `config/features/agent_side/ast_grep.py`, `config/features/agent_side/lsp.py`, `config/path.py`, `agent/tools/subagent/types/functional_role.py`, `agent/tools/subagent/spawn/core.py`, `agent/tools/subagent/spawn/system_prompt.py`, and `agent/tools/subagent/roles/definitions/executor/AGENTS.md`, and `agent/middlewares/subagent_tool_role_gate/core.py`. Every statement below was verified against that code.
 
@@ -28,9 +27,9 @@ Source of truth: `agent/tools/code_intel/**`, `config/features/agent_side/code_i
 
 ## 🎯 Overview
 
-Code Intel answers code-understanding questions with five retrieval engines, each aimed at a different question shape. Four of them are subagent-only; the keyword layer is the one the main agent shares:
+Code Intel answers code-understanding questions with five retrieval engines, each aimed at a different question shape. Only the keyword layer (`search_files`, ripgrep) is an agent-facing tool; the other four layers remain library code for `code_wiki` / graph consumers and tests:
 
-| Layer | Question it answers | Tools | Gate |
+| Layer | Question it answers | Tools | Agent-facing surface |
 |-------|--------------------|-------|------|
 | **Keyword search** | Where does this literal or regex appear — in contents or in file names? | `search_files` | main agent + `executor` / `explore` |
 | **Tree-sitter symbol index** | Where is a symbol defined, and what calls it? | `explore`, `callers`, `callees`, `impact`, `path` | not injected |
@@ -38,20 +37,21 @@ Code Intel answers code-understanding questions with five retrieval engines, eac
 | **LSP** | What does the type checker know about this position? | `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_hover`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` | not injected |
 | **Semantic search** | Which code implements this concept? | `semantic_code_search` | not injected |
 
-The engines compose into one workflow: `explore` locates a symbol and its call paths, `ast_grep_search` finds structural patterns across languages, the LSP tools resolve definitions and references with type awareness, and `semantic_code_search` retrieves by concept when no name matches. All four are built and injected at child-agent assembly time.
+The engines compose as library capabilities: `explore` locates a symbol and its call paths, `ast_grep_search` finds structural patterns across languages, the LSP tools resolve definitions and references with type awareness, and `semantic_code_search` retrieves by concept when no name matches. None of them are injected into child agents; child retrieval uses `search_files` (ripgrep) + `read_file`.
 
 ```text
 child agent assembly (spawn/child_agent_factory.py)
   base tools → shared child tool face (both executor and explore)
-    ├─ + explore/callers/callees/impact/path (+ semantic_code_search when enabled)
-    ├─ + the nine lsp_* tools (lsp_hover included)
-    └─ + ast_grep_search / ast_grep_rewrite (executor-only metadata enforced by SubagentToolRoleGate)
+    ├─ search_files / read_file / terminal / web / execute_code (PTC)
+    ├─ todo + private notes / notes_inspect
+    └─ spawn + opt-in coordination tools
+  CodeIntel/LSP/ast-grep/semantic builders are NOT added
 ```
 
 ## 🧱 Design Invariants
 
-1. **The main agent never sees these tools.** No code-intel or LSP builder is registered in `_MAIN_TOOLS_BUILDERS`; injection happens only inside `_build_child_agent`, after the role tool policy.
-2. **The tool face is shared; mutating tools are runtime-gated.** Both merged modes (`executor`, `explore`) receive the same registered suite: tree-sitter, all nine LSP tools, ast-grep, and semantic search. `SubagentToolRoleGate` uses `metadata["subagent_roles"]` to refuse `ast_grep_rewrite`, `lsp_rename(dry_run=False)`, and `lsp_format(write=True)` in EXPLORE mode; the defaults stay preview for both modes.
+1. **No agent receives these tools.** No code-intel, LSP, ast-grep, or semantic builder is registered in `_MAIN_TOOLS_BUILDERS`, and `_build_child_agent` injects none of them. `CodeIndexer` and the other modules remain library code for `code_wiki` / graph consumers and tests.
+2. **Retained tools still honor runtime role metadata when called directly.** `SubagentToolRoleGate` continues to enforce `metadata["subagent_roles"]` for any registered tool that carries it; the CodeIntel/LSP/ast-grep tools are not injected, so their `ast_grep_rewrite(dry_run=False)`, `lsp_rename(dry_run=False)`, and `lsp_format(write=True)` preview defaults apply only to direct library/test invocations.
 3. **Fail-open is the contract.** A missing binary, an unparseable file, an unavailable model, a timeout, or a refused request returns a JSON payload with an actionable message; no retrieval failure raises into the child turn.
 4. **Everything is bounded by construction.** File counts, per-file bytes, build time, batches, result counts, path counts, pattern size, and opened files all have caps; the LSP manager adds an LRU concurrency limit and idle reaping.
 5. **Writes are opt-in and containment-checked.** `ast_grep_rewrite` previews unless `dry_run=false`; `lsp_rename` and `lsp_format` preview unless called with the apply flag; every write path re-validates traversal and project-root containment before touching disk.
@@ -218,7 +218,7 @@ The LSP layer is `agent/tools/code_intel/lsp/`: `protocol.py` (URIs, 1-based to 
 | `lsp_call_hierarchy` | Incoming callers or outgoing callees | read-only |
 | `lsp_hover` | Type signature / docs at a position | read-only; MarkupContent flattened to text |
 | `lsp_rename` | Workspace rename | previews a `WorkspaceEdit`; applies only with `dry_run=false` |
-| `lsp_diagnostics` | Errors and warnings for a file | refreshes the server from disk, waits for a NEW `publishDiagnostics` generation (edit sync is automatic) and reports `timed_out` |
+| `lsp_diagnostics` | Errors and warnings for a file | refreshes the server from disk, waits for a NEW `publishDiagnostics` generation (sync runs through the retained `lsp_sync` helper, not write paths) and reports `timed_out` |
 | `lsp_format` | Whole-file or range formatting | previews; applies only with `write=true`; reports `supported=false` instead of faking success |
 | `lsp_status` | Honest availability of every configured server | starts nothing |
 
@@ -238,7 +238,7 @@ Availability is a three-state report: `available`, `not_installed` (configured b
 
 Semantic search embeds the Layer 1 symbol table instead of slicing arbitrary line windows, so each vector describes exactly one function, method, or class. `agent/tools/code_intel/semantic/chunker.py` builds a chunk from a header naming the symbol and its location plus the symbol body (falling back to the stored Layer 1 snippet); `agent/tools/code_intel/semantic/indexer.py` owns the `code_embeddings` table; `agent/tools/code_intel/semantic/search.py` ranks by cosine and optionally reranks.
 
-The index is incremental by construction: it refreshes the symbol index first, drops embeddings whose symbol no longer exists, and embeds only symbols without a vector. Rows are written in batches of 16 (configurable), and a build run embeds at most 1000 chunks, at most 60 per file, each at most 2000 characters. Vectors are packed as `array('d')` blobs in the `code_embeddings` table, which also stores the `model` name and `dim`; a stored model change or a stored dimension conflict purges the index and rebuilds it in the same call, and a partially embedded index is resumable because already-embedded symbols are skipped. The code-intel semantic layer is optional and code-embedder-only: it uses `jina-embeddings-v2-base-code` (ONNX, 768d, Apache-2.0) under `models/embed_model/code/`; BGE remains the text embedder (memory/RAG) and is never used here. `semantic_code_search` is registered only when `CODE_INTEL_SEMANTIC` enables a valid profile. It is OFF by default; the **Model Config** panel's download writes the opt-in marker and enables it (`/code-embedder/status`, `POST /code-embedder/download`, `DELETE /code-embedder` disables).
+The index is incremental by construction: it refreshes the symbol index first, drops embeddings whose symbol no longer exists, and embeds only symbols without a vector. Rows are written in batches of 16 (configurable), and a build run embeds at most 1000 chunks, at most 60 per file, each at most 2000 characters. Vectors are packed as `array('d')` blobs in the `code_embeddings` table, which also stores the `model` name and `dim`; a stored model change or a stored dimension conflict purges the index and rebuilds it in the same call, and a partially embedded index is resumable because already-embedded symbols are skipped. The code-intel semantic layer is optional and code-embedder-only: it uses `jina-embeddings-v2-base-code` (ONNX, 768d, Apache-2.0) under `models/embed_model/code/`; BGE remains the text embedder (memory/RAG) and is never used here. The `semantic_code_search` library builder requires a valid `CODE_INTEL_SEMANTIC` profile and is no longer injected into agents. It is OFF by default; the **Model Config** panel's download writes the opt-in marker and enables it (`/code-embedder/status`, `POST /code-embedder/download`, `DELETE /code-embedder` disables).
 
 Search self-heals the index, embeds the query, ranks every stored chunk by pure-Python cosine similarity, keeps a candidate pool of 40, and hands the top candidates to the existing `models.build_reranker_model` when one is configured. The final page is `code_intel_semantic_default_top_k` (5) by default, at most 20. Fail-open states are explicit in the payload: no indexed embeddings yields a message to build the index first; an unavailable query model yields a `degraded` message; an unconfigured reranker silently keeps cosine order with `reranked=false`; and an index or query dimension mismatch asks for a rebuild instead of scoring nonsense.
 
@@ -295,7 +295,7 @@ The other three engines on the same host:
 | ast-grep | available from the provisioned runtime tier (`ast-grep 0.43.0`) | a basic structural search returns real matches |
 | Semantic search | `jina-embeddings-v2-base-code` ONNX files present | the real-embedding smoke returns a relevant symbol for a concept query |
 
-Any machine that lacks these capabilities degrades instead of failing: an unresolved ast-grep triggers the verified auto-provision path, and an unavailable embedding backend makes `semantic_code_search` return a `degraded` message pointing back at `explore` and `terminal`.
+Any machine that lacks these capabilities degrades instead of failing: in the retained library, an unresolved ast-grep triggers the verified auto-provision path, and an unavailable embedding backend makes `semantic_code_search` return a `degraded` message. No agent tool depends on these paths because the tools are not injected.
 
 ## ⚠️ Limitations & Failure Modes
 
@@ -305,10 +305,10 @@ Any machine that lacks these capabilities degrades instead of failing: an unreso
 - **Embedding batches reload the model.** Each `embed_documents` call loads the backend (the local GGUF loader is invoked per batch), so batching trades load time against peak memory; the per-build and per-file caps keep this bounded.
 - **An unconfigured reranker only costs ranking quality.** Without one, results stay in cosine order and the payload says `reranked=false`; with one, a reranker failure also falls back to cosine order.
 - **ast-grep's first use downloads the binary.** The provision path is bounded by a 60 s timeout and refuses to install on a checksum mismatch; on an offline or asset-less platform the tool returns install hints instead.
-- **LSP servers are heavy.** The manager caps them at 2 concurrent, reaps after 300 s idle, and evicts the least-recently-used server; the first request for a language pays the server start, and `lsp_diagnostics` may return `timed_out` when a server publishes nothing within its window.
+- **LSP servers are heavy.** In the retained library the manager caps them at 3 concurrent, reaps after 300 s idle, and evicts the least-recently-used server; the first request for a language pays the server start, and `lsp_diagnostics` may return `timed_out` when a server publishes nothing within its window.
 - **This host's LSP coverage is partial.** Only `python` and `typescript` are discoverable; `rust` resolves but cannot start without its toolchain component; the other seven languages need an install. Auto-install is off by default, so a missing server never triggers a package-manager run.
-- **The keyword layer is budgeted, and its cost tracks the tree.** `search_files` stops at 5 s or 10 000 matches and says so; the limits are per call, so the scan budget is a property of the repository (a large `logs/` directory counts) rather than of the query. An `explore` child's face is `read_file` / `search_files` / `terminal` / `web` plus the shared code-intel suite at registration; the gate blocks writes — external-repo keyword retrieval can use either the structured tool or `terminal` (rg/grep).
-- **Writes are two-step by design.** `ast_grep_rewrite`, `lsp_rename`, and `lsp_format` only write when explicitly asked to; their previews are the safe default, and applied edits are still containment-checked.
+- **The keyword layer is budgeted, and its cost tracks the tree.** `search_files` stops at 5 s or 10 000 matches and says so; the limits are per call, so the scan budget is a property of the repository (a large `logs/` directory counts) rather than of the query. An `explore` child's face is `read_file` / `search_files` / `terminal` / `web`; CodeIntel/LSP/ast-grep/semantic tools are not injected, and the gate blocks writes — external-repo keyword retrieval uses `search_files` or `terminal` (rg).
+- **Retained library writes are two-step by design.** `ast_grep_rewrite`, `lsp_rename`, and `lsp_format` only write when explicitly asked to; their previews are the safe default, and applied edits are still containment-checked. They are not exposed to agents.
 
 ## 🗺️ Test Map
 

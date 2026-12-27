@@ -89,8 +89,8 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 | `python_repl` | エンベロープのファイル 2 つ（stdout 用 + stderr フォールバック） | `wait()` の後にファイルを読み戻す。殺された孫プロセスがパイプを握り続けることはもうない | ✅ fd 直書きに変更済み（一時ファイル 2 つ。タイムアウト経路は有界の `reap_process`） |
 | `execute_code`（PTC） | JSON エンベロープ 2 つ。実ツール呼び出しは loopback RPC ブリッジ | ファイルは `wait()` の後に読み戻す。親側の `_truncate(..., max_stdout)` は依然モデルが見る量を制限 | ✅ fd 直書きに変更（一時ファイル 2 つ。タイムアウトは `reap_process` でプロセスグループを kill） |
 | `search_files`（ripgrep） | 逐次到着するマッチ行をその場で解析 | 呼び出しごとの上限 + `ProcessWatchdog` による早期終了 | ❌ **後退**する: ファイルにすると上限で検索を止められず、rg は最後まで走る |
-| ast-grep | JSON レコード | `ast_grep_max_matches` / パス / パターンの上限（閾値よりはるかに小さい） | ❌ すでに有界 |
-| LSP クライアント | JSON-RPC フレーム | プロトコル自体 | ❌ テキストペイロードではない |
+| ast-grep（保留ライブラリ、注入なし） | JSON レコード | `ast_grep_max_matches` / パス / パターンの上限（閾値よりはるかに小さい） | ❌ すでに有界 |
+| LSP クライアント（保留ライブラリ、注入なし） | JSON-RPC フレーム | プロトコル自体 | ❌ テキストペイロードではない |
 | `web`（search）/ RAG | 結果ごとに整形した HTTP レスポンス | プロバイダ + 結果単位の上限 | ❌ 子プロセスなし |
 | ミドルウェア退避（P0-2 / P1-9 / P2-4） | すでにメモリ上のメッセージ | ミドルウェア自身の閾値 | ➖ 生産者ではない: ツールの**後**に、すでにヒープにあるデータを処理 |
 

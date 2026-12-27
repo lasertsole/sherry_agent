@@ -67,15 +67,15 @@
 
 | モード | 用途 | 有効 LLM ティア | 共有ツール面 / 強制 |
 |--------|------|------------------|------------------------|
-| `executor` | 既定 worker。書き込み可能な実装とコマンド実行。読み取り専用 `explore` 子を追加 spawn 可能 | `auxiliary` | 完全なツール面：`read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code`、`todo`、コードインテリジェンス/LSP、ast-grep、spawn、協調 |
-| `explore` | 読み取り専用のコードベース・Web 調査 | `auxiliary` | 同じ登録面。`SubagentToolRoleGate` が `write_file`、`patch_file`、`python_repl`、`execute_code`、書き込む `lsp_rename(dry_run=False)` / `lsp_format(write=True)` を拒否 |
+| `executor` | 既定 worker。書き込み可能な実装とコマンド実行。読み取り専用 `explore` 子を追加 spawn 可能 | `auxiliary` | 完全なツール面：`read_file`、`write_file`、`patch_file`、`search_files`、`terminal`、`python_repl`、`execute_code`、`todo`、`notes` / `notes_inspect`、spawn、協調 |
+| `explore` | 読み取り専用のコードベース・Web 調査 | `auxiliary` | 同じ登録面。`SubagentToolRoleGate` が `write_file`、`patch_file`、`python_repl`、`execute_code` を拒否 |
 
 旧名は入力境界で正規化されます：`general` → `executor`、`researcher` / `librarian` → `explore`。同梱定義は共有デュアルモードの `executor` 1 つ（`explore` は別名）で、`workspace/subagent_roles/<mode>/AGENTS.md` による上書きは可能です。
 
-**共有ツール面と実行時ゲート。** どちらのモードの子も ast-grep `ast_grep_search` / `ast_grep_rewrite`、tree-sitter コードインテリジェンス一式（`explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search`）、9 個の LSP ツール（`lsp_hover` 含む）、`execute_code`（PTC）、spawn ツール、opt-in 協調ツールを受け取ります。ツール metadata は `subagent_roles`（`["executor"]`、`["executor", "explore"]`、省略 = 両方）を宣言します。`SubagentToolRoleGate`（child binding 4、ToolGuardrails の前）が状態レジスタから現在モードを読み、拒否時に現在モードと対応ロールをエラーに含めます。両モードはプロンプトとモデル設定を共有してプレフィックスキャッシュを同一に保ち、各実行は独立したロール切替 HumanMessage で `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を載せ、タスクメッセージ内にはタグを入れません。
+**共有ツール面と実行時ゲート。** どちらのモードの子も `read_file`、`search_files`、`terminal`、`web`、`execute_code`（PTC）、spawn ツール、プライベートな `notes` / `notes_inspect`、opt-in 協調ツールを受け取ります。CodeIntel/LSP/ast-grep/semantic ツールは注入されません。`search_files`（ripgrep）+ `read_file` が既定の検索面です。ツール metadata は `subagent_roles`（`["executor"]`、`["executor", "explore"]`、省略 = 両方）を宣言します。`SubagentToolRoleGate`（child binding 4、ToolGuardrails の前）が状態レジスタから現在モードを読み、拒否時に現在モードと対応ロールをエラーに含めます。両モードはプロンプトとモデル設定を共有してプレフィックスキャッシュを同一に保ち、各実行は独立したロール切替 HumanMessage で `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を載せ、タスクメッセージ内にはタグを入れません。
 
 **LLM 族。** `SUBAGENT_LLM_*` が両モード共通の唯一のモデル族です。旧ロール別環境変数（`EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` / `EXPLORE_LLM_*`）は移行フォールバックとしてのみ読みます。
-共有ツール面には 9 個の LSP ツールすべてが含まれます：`lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status`、`lsp_hover`。
+残された CodeIntel/LSP/ast-grep/semantic モジュールはライブラリ専用です。エージェントの検索は `search_files`（rg）または `terminal`（`rg`）と `read_file` を使います。
 
 ### 🛡️ フェイルオープンローダー
 

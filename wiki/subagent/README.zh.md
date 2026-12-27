@@ -67,15 +67,15 @@
 
 | 模式 | 用途 | 生效 LLM 档位 | 共享工具面 / 强制方式 |
 |------|------|----------------|------------------------|
-| `executor` | 默认 worker；可写实现与命令执行；可额外派生只读 `explore` 子代理 | `auxiliary` | 完整子代理工具面：`read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code`、`todo`、代码智能/LSP、ast-grep、spawn、协调 |
-| `explore` | 只读的代码库与网络调研 | `auxiliary` | 同一注册工具面；`SubagentToolRoleGate` 拒绝 `write_file`、`patch_file`、`python_repl`、`execute_code` 以及会写入的 `lsp_rename(dry_run=False)` / `lsp_format(write=True)` |
+| `executor` | 默认 worker；可写实现与命令执行；可额外派生只读 `explore` 子代理 | `auxiliary` | 完整子代理工具面：`read_file`、`write_file`、`patch_file`、`search_files`、`terminal`、`python_repl`、`execute_code`、`todo`、`notes` / `notes_inspect`、spawn、协调 |
+| `explore` | 只读的代码库与网络调研 | `auxiliary` | 同一注册工具面；`SubagentToolRoleGate` 拒绝 `write_file`、`patch_file`、`python_repl`、`execute_code` |
 
 旧名在输入边界归一化：`general` → `executor`，`researcher` / `librarian` → `explore`。包内只有一份共享双模式定义（`executor`，`explore` 复用）；仍可用 `workspace/subagent_roles/<mode>/AGENTS.md` 覆盖。
 
-**共享工具面与运行时强制。** 任一模式的子代理都会获得 ast-grep 工具 `ast_grep_search` / `ast_grep_rewrite`、完整 tree-sitter 代码智能套件（`explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search`）、全部九个 LSP 工具（含 `lsp_hover`）、`execute_code`（PTC）、spawn 工具及可选的协调工具。工具 metadata 声明 `subagent_roles`（`["executor"]`、`["executor", "explore"]` 或缺省 = 两者都可用）。`SubagentToolRoleGate`（child binding 4，位于 ToolGuardrails 之前）从状态寄存器读取当前模式，拒绝时在错误中给出当前模式与适配角色；`lsp_rename` / `lsp_format` 按参数判断（`dry_run=False` / `write=True`），默认仍为预览。两种模式共享同一提示词与同一模型配置以保证前缀缓存一致；每次运行发出独立的角色切换 HumanMessage 承载 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`，而不是把标签写进任务消息。
+**共享工具面与运行时强制。** 任一模式的子代理都会获得 `read_file`、`search_files`、`terminal`、`web`、`execute_code`（PTC）、spawn 工具、私有 `notes` / `notes_inspect` 与可选协调工具。CodeIntel/LSP/ast-grep/semantic 工具不再注入；`search_files`（ripgrep）+ `read_file` 是默认检索面。工具 metadata 声明 `subagent_roles`（`["executor"]`、`["executor", "explore"]` 或缺省 = 两者都可用）。`SubagentToolRoleGate`（child binding 4，位于 ToolGuardrails 之前）从状态寄存器读取当前模式，拒绝时在错误中给出当前模式与适配角色。两种模式共享同一提示词与同一模型配置以保证前缀缓存一致；每次运行发出独立的角色切换 HumanMessage 承载 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`，而不是把标签写进任务消息。
 
 **LLM 族。** `SUBAGENT_LLM_*` 是两种模式共用的唯一模型族；旧的按角色环境变量族（`EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` / `EXPLORE_LLM_*`）只作为迁移回退读取。
-共享工具面包含全部九个 LSP 工具：`lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status`、`lsp_hover`。
+保留的 CodeIntel/LSP/ast-grep/semantic 模块仅作为库代码；代理检索使用 `search_files`（rg）或 `terminal`（`rg`）加 `read_file`。
 
 ### 🛡️ 失败开放加载器
 

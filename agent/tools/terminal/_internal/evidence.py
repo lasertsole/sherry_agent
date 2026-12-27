@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from loguru import logger
+
+from runtime.session.scope import SessionScope
+
+#: Last observed (mtime_ns, size) per session + path, so repeated terminal
+#: commands against an unchanged diff do not append duplicate ``stale`` rows.
+#: In-memory only and torn down with the session scope; a restart re-marks once.
+_LAST_SHELL_WRITES: SessionScope[dict[str, tuple[int, int]]] = SessionScope("terminal.shell_writes")
 
 
 def _record_shell_writes(session_id: str) -> None:
@@ -27,7 +36,22 @@ def _record_shell_writes(session_id: str) -> None:
         root = session_workspace_root(session)
         if root is None:
             return
-        for relative in diff_changed_paths(root):
-            mark_evidence_stale(str(root / relative), session)
+        changed = [str(root / item) for item in diff_changed_paths(root)]
+        with _LAST_SHELL_WRITES.guarded():
+            seen = _LAST_SHELL_WRITES.setdefault(session, {})
+            # Drop paths that left the diff so a later re-change is accounted again.
+            for stale_key in set(seen) - set(changed):
+                seen.pop(stale_key, None)
+            for path_text in changed:
+                try:
+                    stat = Path(path_text).stat()
+                    fingerprint = (stat.st_mtime_ns, stat.st_size)
+                except OSError:
+                    fingerprint = None
+                if fingerprint is not None and seen.get(path_text) == fingerprint:
+                    continue
+                if fingerprint is not None:
+                    seen[path_text] = fingerprint
+                mark_evidence_stale(path_text, session)
     except Exception as exc:  # noqa: BLE001 - never fail the command over bookkeeping
         logger.debug("shell write accounting skipped: {}", exc)

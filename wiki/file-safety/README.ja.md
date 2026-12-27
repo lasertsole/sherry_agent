@@ -63,7 +63,7 @@
 
 人を驚かせる規則が 1 つ：**ロックファイルは決して削除しない。** ロックは inode に載っているため、sidecar を `unlink` すると——古びて見えても——次の書き手は新しいファイルを作り、誰も排除していないロックを取ります。実測では両方の保持者が同時に臨界区間へ入りました。0 バイトの sidecar は不活性で、保持者が死ねばカーネルが `flock` を解放するので、実装すべき死の持ち主プロトコルは存在しません。
 
-`terminal`、`python_repl`、ast-grep の書き換えはサブプロセスで動き、いかなるロックも取りません：それらを捕まえるのは CAS であり、この境界は意図的です。
+`terminal`、`python_repl`、保留ライブラリの ast-grep 書き換えはサブプロセスで動き、いかなるロックも取りません：それらを捕まえるのは CAS であり、この境界は意図的です。
 
 ### 4. 残留ファイルの掃除
 
@@ -87,7 +87,7 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 
 - **`read_file` の GJC 行セレクター**(`file_tools/line_selector.py`): `path:50-200` は範囲、`:50-200,960-973` は複数、`:42` は 1 行、`:conflicts` は git コンフリクト块、`:raw` は行番号なし全文。セレクターは offset/limit より優先されます。単一範囲は既存のページング機構に変換され(トークン予算・ストリーミングはそのまま、完結した単一範囲の読み取りは書き込みライセンスを維持)、複数範囲/コンフリクト表示は不連続(`...` で結合、`selected: true`)、最大ページの 2 倍を上限に EOF 越過はクランプ+ヒント、**書き込みライセンスは付与されません**。セレクターは最後のコロンのみ、しかも後継が文法に一致するときだけ — `C:\file.py` はパスのまま、`C:\file.py:50-200` は正しく分割 — スキーマのバイナリ検査はセレクターを先に剥がすので `archive.zip:10-20` も拒否されます。
 - **`search_files` 出力モード**: `output_mode="count"` はファイルごとに 1 件の `{"path", "count"}`(ページはファイル単位)、`multiline=true` はパターンの跨行一致を許し(rg `-U`。walk は `newline=""` で読み、両エンジンが同じバイトを見て開始行を報告)、`type=<言語>` は言語名を両エンジンが同じように適用するファイル名 glob に変換します(21 言語。`file_glob` と `type` は併用可。未知の言語は候補一覧付きエラー)。count 集約は通常の `--json` match フレーム上で走り、両エンジンのパス表記も同じ方式なので答えが一致します。
-- **`write_file` の書き込み時 LSP フォーマット**: 非 `.py` の上書きは**取得済み**の言語サーバーに `textDocument/formatting` を依頼し編集を適用します(コールドスタートはしません — 書き込みがサーバー起動のコストを払わないため)。サーバーなし/非対応メソッド/超大ファイル/転送失敗ではファイルは書いたまま、書き込みライセンスのリビジョンはパスの**後**に取られ、フォーマット後のバイトを指します。`.py` は autopep8 のまま。
+- **`write_file` の書き込み時フォーマット**: `.py` の書き込みは autopep8 のままです。書き込み時の LSP フォーマットは CodeIntel/LSP ツール廃止に伴い削除され、書き込みが言語サーバーへ問い合わせることはありません。
 
 ## 🔒 Shadow git チェックポイント（旧 git 準備ゲートは廃止）
 
@@ -238,7 +238,7 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 
 ## 🧪 テスト
 
-セレクター/検索/フォーマットのカバレッジ: `test_line_selector.py`(パーサー+ツール統合、Windows ドライブレター、ライセンス)、`test_search_modes.py`(両エンジンの count/multiline/type)、`test_lsp_write_format.py`(フェイルオープン行列+ライセンス順序)、`test_terminal_timeout_behavior.py` と `test_terminal_persistent_cwd.py`(タイムアウト収容+cwd/env 永続化)。
+セレクター/検索/フォーマットのカバレッジ: `test_line_selector.py`(パーサー+ツール統合、Windows ドライブレター、ライセンス)、`test_search_modes.py`(両エンジンの count/multiline/type)、`test_terminal_timeout_behavior.py` と `test_terminal_persistent_cwd.py`(タイムアウト収容+cwd/env 永続化)。
 
 patch モード: `test_patch_parser.py`(ヘッダー、hunk、パス/上限の拒否)と `test_patch_file_patch_mode.py`(add/update/delete/move、複数 hunk、拒否時に無変更、部分コミット停止、UTF-16、フック)。
 

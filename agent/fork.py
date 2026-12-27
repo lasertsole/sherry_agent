@@ -128,7 +128,9 @@ class ForkToolGate(AgentMiddleware):
             return ToolMessage(
                 content=(
                     f"Tool [{tool_name}] is not allowed during a background review. "
-                    "Execution has been skipped. Please reconsider your approach."
+                    "Execution has been skipped. Only tools permitted for this "
+                    "background review may run; do not retry this tool or continue "
+                    "the prior task."
                 ),
                 tool_call_id=request.tool_call.get("id", ""),
                 name=tool_name,

@@ -1,8 +1,8 @@
-# 🔎 Code Intel：面向子代理的四层代码检索
+# 🔎 Code Intel：保留的四层代码检索库
 
 [**English**](README.md) · **中文** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> 本文是[子代理系统 README](../../agent/tools/subagent/README.zh.md)与[子代理设计页](../subagent/README.zh.md)的设计层姊妹篇。前者是 spawn 流水线、角色工具策略与 `sessions_*` 工具的运行时与 API 参考；后者阐述两轴角色模型（深度角色 × 功能角色）。本页记录这些角色使用的代码检索框架：tree-sitter 符号索引、ast-grep 结构化搜索与重写、LSP 精确检索工具，以及基于嵌入的语义代码搜索。
+> 本文是[子代理系统 README](../../agent/tools/subagent/README.zh.md)与[子代理设计页](../subagent/README.zh.md)的设计层姊妹篇。前者是 spawn 流水线、角色工具策略与 `sessions_*` 工具的运行时与 API 参考；后者阐述两轴角色模型（深度角色 × 功能角色）。本页记录作为库代码保留的代码检索框架：tree-sitter 符号索引、ast-grep 结构化搜索与重写、LSP 精确检索工具，以及基于嵌入的语义代码搜索。
 
 > **运行状态（2026-12-27）：** 面向模型的 CodeIntel/LSP/ast-grep/semantic 工具不再注入子代理；`search_files`（ripgrep）+ `read_file` 是默认检索面。评估脚本中的 `prebuild_code_intel_index`、`TerminalGate` 的 rg 提示、写文件后的 `lsp_sync` 与自动 diagnostics reminder 已移除。`CodeIndexer` 与下文模块仍作为 `code_wiki` / graph 消费者与测试的库代码保留。
 
@@ -26,9 +26,9 @@
 
 ## 🎯 总览
 
-Code Intel 用五个检索引擎回答代码理解问题，每个引擎对应一种问题形态。其中四个只给子代理；关键词层是主代理共享的那一层：
+Code Intel 用五个检索引擎回答代码理解问题，每个引擎对应一种问题形态。只有关键词层（`search_files`，ripgrep）是面向模型的工具；其余四层保留为 `code_wiki` / graph 消费者与测试使用的库代码：
 
-| 层 | 回答的问题 | 工具 | 开放范围 |
+| 层 | 回答的问题 | 工具 | 模型可用范围 |
 |----|-----------|------|----------|
 | **关键词搜索** | 这个字面量或正则出现在哪里——内容里还是文件名里？ | `search_files` | 主代理 + `executor` / `explore` |
 | **Tree-sitter 符号索引** | 符号定义在哪里，谁在调用它？ | `explore`、`callers`、`callees`、`impact`, `path` | 不注入 |
@@ -36,20 +36,21 @@ Code Intel 用五个检索引擎回答代码理解问题，每个引擎对应一
 | **LSP** | 类型检查器对这个位置了解什么？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | 不注入 |
 | **语义搜索** | 哪个代码实现了这个概念？ | `semantic_code_search` | 不注入 |
 
-四个引擎组合成一条工作流：`explore` 定位符号及其调用路径，`ast_grep_search` 跨语言查找结构模式，LSP 工具以类型感知方式解析定义与引用，`semantic_code_search` 在名称无法匹配时按概念检索。四层都在子代理解析组装时构建并注入。
+四个引擎作为库能力组合：`explore` 定位符号及其调用路径，`ast_grep_search` 跨语言查找结构模式，LSP 工具以类型感知方式解析定义与引用，`semantic_code_search` 在名称无法匹配时按概念检索。它们都不再注入子代理；子代理检索使用 `search_files`（ripgrep）+ `read_file`。
 
 ```text
 child agent assembly (spawn/child_agent_factory.py)
   base tools → 共享子代理工具面（executor 与 explore）
-    ├─ + explore/callers/callees/impact/path（启用时 + semantic_code_search）
-    ├─ + 九个 lsp_* 工具（含 lsp_hover）
-    └─ + ast_grep_search / ast_grep_rewrite（executor 专属 metadata，由 SubagentToolRoleGate 强制）
+    ├─ search_files / read_file / terminal / web / execute_code（PTC）
+    ├─ todo + 私有 notes / notes_inspect
+    └─ spawn + 可选协调工具
+  CodeIntel/LSP/ast-grep/semantic 构建器不会加入
 ```
 
 ## 🧱 设计不变量
 
-1. **主智能体永远看不到这些工具。** 任何 code-intel 或 LSP 构建器都不注册进 `_MAIN_TOOLS_BUILDERS`；注入只发生在 `_build_child_agent` 内部、角色工具策略之后。
-2. **工具面共享，写操作由运行时门控。** 合并后的两种模式（`executor`、`explore`）获得同一注册工具套件：tree-sitter、全部九个 LSP 工具、ast-grep 与语义搜索。`SubagentToolRoleGate` 使用 `metadata["subagent_roles"]` 在 EXPLORE 模式下拒绝 `ast_grep_rewrite`、`lsp_rename(dry_run=False)` 与 `lsp_format(write=True)`；两种模式的默认值都保持预览。
+1. **任何代理都看不到这些工具。** 任何 code-intel、LSP、ast-grep 或语义搜索构建器都不注册进 `_MAIN_TOOLS_BUILDERS`，`_build_child_agent` 也不注入它们。`CodeIndexer` 与其余模块保留为 `code_wiki` / graph 消费者与测试使用的库代码。
+2. **保留工具在直接调用时仍遵守运行时角色 metadata。** `SubagentToolRoleGate` 继续对所有带 `metadata["subagent_roles"]` 的已注册工具执行门控；CodeIntel/LSP/ast-grep 工具不再注入，因此 `ast_grep_rewrite(dry_run=False)`、`lsp_rename(dry_run=False)` 与 `lsp_format(write=True)` 的预览默认值只适用于直接库/测试调用。
 3. **fail-open 是契约。** 缺失的二进制、无法解析的文件、不可用的模型、超时或被拒绝的请求，都返回带可执行提示的 JSON 载荷；任何检索失败都不会把异常抛进子代理回合。
 4. **一切都有上界。** 文件数、单文件字节数、构建时长、批次、结果数、路径数、模式大小与打开文件数都有上限；LSP 管理器另有 LRU 并发上限与空闲回收。
 5. **写入默认关闭并做容器校验。** `ast_grep_rewrite` 除非 `dry_run=false` 否则只预览；`lsp_rename` 与 `lsp_format` 除非传入应用标志否则只预览；每条写入路径在落盘前都重新校验路径穿越与项目根包含关系。
@@ -189,7 +190,7 @@ LSP 层位于 `agent/tools/code_intel/lsp/`：`protocol.py`（URI、1 基与 0 �
 | `lsp_call_hierarchy` | 传入调用者或传出被调用者 | 只读 |
 | `lsp_hover` | 位置处的类型签名 / 文档 | 只读；MarkupContent 拍平为文本 |
 | `lsp_rename` | 工作区重命名 | 预览 `WorkspaceEdit`；仅当 `dry_run=false` 时应用 |
-| `lsp_diagnostics` | 文件的错误与警告 | 从磁盘刷新 server 视图，等待新的 `publishDiagnostics` 代次（编辑同步自动完成）并报告 `timed_out` |
+| `lsp_diagnostics` | 文件的错误与警告 | 从磁盘刷新 server 视图，等待新的 `publishDiagnostics` 代次（同步由保留的 `lsp_sync` 辅助完成，不再由写文件路径触发）并报告 `timed_out` |
 | `lsp_format` | 整文件或区间格式化 | 预览；仅当 `write=true` 时应用；不支持时报告 `supported=false` 而非假装成功 |
 | `lsp_status` | 每个已配置服务器的诚实可用性 | 不启动任何进程 |
 
@@ -209,7 +210,7 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 
 语义搜索嵌入的是第 1 层的符号表，而不是切分任意行窗口，因此每个向量恰好描述一个函数、方法或类。`agent/tools/code_intel/semantic/chunker.py` 用一条标明符号及其位置的头行加上符号体构建分块（读取失败时回退到已存快照）；`agent/tools/code_intel/semantic/indexer.py` 持有 `code_embeddings` 表；`agent/tools/code_intel/semantic/search.py` 按余弦排序并可选重排。
 
-索引天然增量：先刷新符号索引，删除符号已不存在的嵌入，并只为没有向量的符号生成嵌入。写入以 16 个分块为一批（可配置），单次构建最多嵌入 1000 个分块、每文件最多 60 个、每个最多 2000 字符。向量以 `array('d')` 二进制块存入 `code_embeddings` 表，该表同时保存 `model` 名与 `dim`；发现存储的模型变化或维度冲突时，会在同一次调用中清空索引并重建，未完成的索引可续跑，因为已嵌入的符号会被跳过。code-intel 语义层是可选且仅限 code embedder：使用 `models/embed_model/code/` 下的 `jina-embeddings-v2-base-code`（ONNX，768d，Apache-2.0）；BGE 仍只用于文本语义（memory/RAG），这里永远不会使用。只有 `CODE_INTEL_SEMANTIC` 启用了合法 profile 时，才会注册 `semantic_code_search`。它默认关闭；在「模型配置」里主动下载模型会写入启用标记并启用（`GET /code-embedder/status`、`POST /code-embedder/download`，`DELETE /code-embedder` 停用）。
+索引天然增量：先刷新符号索引，删除符号已不存在的嵌入，并只为没有向量的符号生成嵌入。写入以 16 个分块为一批（可配置），单次构建最多嵌入 1000 个分块、每文件最多 60 个、每个最多 2000 字符。向量以 `array('d')` 二进制块存入 `code_embeddings` 表，该表同时保存 `model` 名与 `dim`；发现存储的模型变化或维度冲突时，会在同一次调用中清空索引并重建，未完成的索引可续跑，因为已嵌入的符号会被跳过。code-intel 语义层是可选且仅限 code embedder：使用 `models/embed_model/code/` 下的 `jina-embeddings-v2-base-code`（ONNX，768d，Apache-2.0）；BGE 仍只用于文本语义（memory/RAG），这里永远不会使用。`semantic_code_search` 库构建器需要合法的 `CODE_INTEL_SEMANTIC` profile，且不再注入代理。它默认关闭；在「模型配置」里主动下载模型会写入启用标记并启用（`GET /code-embedder/status`、`POST /code-embedder/download`，`DELETE /code-embedder` 停用）。
 
 搜索会自愈索引：嵌入查询、用纯 Python 余弦相似度对全部已存分块排序、保留 40 个候选池，并在配置了重排器时交给既有的 `models.build_reranker_model`。最终返回默认 `code_intel_semantic_default_top_k`（5）条，最多 20 条。失败开放状态在载荷中显式可见：没有任何已索引嵌入时提示先构建索引；查询模型不可用时返回 `degraded` 消息；未配置重排器时静默保持余弦顺序并令 `reranked=false`；索引与查询维度不匹配时要求重建，而不是对无意义的向量打分。
 
@@ -266,7 +267,7 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 | ast-grep | 可从预置运行时层使用（`ast-grep 0.43.0`） | 基础结构搜索返回真实匹配 |
 | 语义搜索 | `jina-embeddings-v2-base-code` ONNX 文件存在 | 真实嵌入冒烟为概念查询返回相关符号 |
 
-缺少这些能力的机器会降级而非失败：ast-grep 未解析时触发带校验的自动预置路径，嵌入后端不可用时 `semantic_code_search` 返回 `degraded` 消息并指回 `explore` 与 `terminal`。
+缺少这些能力的机器会降级而非失败：在保留库中，ast-grep 未解析时触发带校验的自动预置路径，嵌入后端不可用时 `semantic_code_search` 返回 `degraded` 消息。没有代理工具依赖这些路径，因为这些工具不再注入。
 
 ## ⚠️ 限制与失败模式
 
@@ -276,10 +277,10 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 - **嵌入批次会重复加载模型。** 每次 `embed_documents` 调用都会加载后端（本地 GGUF 加载器按批调用），因此批大小是在加载时间与峰值内存之间取舍；单次构建与单文件上限使这一点保持有界。
 - **未配置重排器只损失排序质量。** 没有重排器时结果保持余弦顺序，载荷中 `reranked=false`；配置了重排器但调用失败时同样回退到余弦顺序。
 - **ast-grep 首次使用需要下载二进制。** 预置路径受 60 秒超时约束，校验和不匹配时拒绝安装；离线或该平台没有资产时，工具改为返回安装提示。
-- **LSP 服务器很重。** 管理器限制最多 2 个并发、空闲 300 秒后回收，并淘汰最久未使用者；某种语言的首次请求要支付服务器启动成本，而服务器在窗口内没有任何发布时 `lsp_diagnostics` 可能返回 `timed_out`。
+- **LSP 服务器很重。** 在保留库中管理器限制最多 3 个并发、空闲 300 秒后回收，并淘汰最久未使用者；某种语言的首次请求要支付服务器启动成本，而服务器在窗口内没有任何发布时 `lsp_diagnostics` 可能返回 `timed_out`。
 - **本机的 LSP 覆盖不完整。** 只有 `python` 与 `typescript` 可被发现；`rust` 能解析但缺少工具链组件无法启动；其余七种语言需要安装。自动安装默认关闭，因此缺失服务器绝不会触发包管理器运行。
-- **关键词层是有预算的，成本随代码树走。** `search_files` 在 5 s 或 10 000 条匹配处停下并如实报告；限额是按调用的，所以扫描预算是仓库的属性（大 `logs/` 目录也算）而非查询的属性。`explore` 子代理注册到 `read_file` / `search_files` / `terminal` / `web` 加共享 code-intel 套件，写操作由门控拦截——外部仓库的关键词检索走结构化工具或 `terminal`（rg/grep）都行。
-- **写入按设计分两步。** `ast_grep_rewrite`、`lsp_rename` 与 `lsp_format` 只有在被明确要求时才写入；预览是安全默认，已应用的编辑仍会经过容器校验。
+- **关键词层是有预算的，成本随代码树走。** `search_files` 在 5 s 或 10 000 条匹配处停下并如实报告；限额是按调用的，所以扫描预算是仓库的属性（大 `logs/` 目录也算）而非查询的属性。`explore` 子代理的工具面是 `read_file` / `search_files` / `terminal` / `web`；CodeIntel/LSP/ast-grep/semantic 工具不再注入，写操作由门控拦截——外部仓库的关键词检索使用 `search_files` 或 `terminal`（rg）。
+- **保留库的写入按设计分两步。** `ast_grep_rewrite`、`lsp_rename` 与 `lsp_format` 只有在被明确要求时才写入；预览是安全默认，已应用的编辑仍会经过容器校验。它们不对代理暴露。
 
 ## 🗺️ 测试地图
 

@@ -89,8 +89,8 @@ That shape — **the whole stdout is bulk text the parent only previews** — is
 | `python_repl` | an envelope FILE pair (stdout envelope + stderr fallback) | the file is read back after `wait()`; a killed grandchild can no longer hold a pipe open | ✅ fd-direct-write (two temp files; the timeout path uses the bounded `reap_process`) |
 | `execute_code` (PTC) | JSON envelope pair; real tool calls ride the loopback RPC bridge | the files are read back after `wait()`; parent-side `_truncate(..., max_stdout)` still caps what the model sees | ✅ fd-direct-write (two temp files; `reap_process` on timeout, process group killed) |
 | `search_files` (ripgrep) | streaming match lines, parsed as they arrive | per-call caps + `ProcessWatchdog` early kill | ❌ would REGRESS: with a file the parent cannot stop the search at its cap — rg would run to completion |
-| ast-grep | JSON records | `ast_grep_max_matches` / path / pattern caps, far below any threshold | ❌ already bounded |
-| LSP client | JSON-RPC frames | the protocol itself | ❌ not a text payload |
+| ast-grep (retained library, not injected) | JSON records | `ast_grep_max_matches` / path / pattern caps, far below any threshold | ❌ already bounded |
+| LSP client (retained library, not injected) | JSON-RPC frames | the protocol itself | ❌ not a text payload |
 | `web` (search) / RAG | HTTP responses formatted per result | provider + per-result caps | ❌ no subprocess involved |
 | middleware eviction (P0-2 / P1-9 / P2-4) | messages already in memory | the middleware's own thresholds | ➖ not a producer: it runs AFTER the tool, on data already on the heap |
 

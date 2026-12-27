@@ -89,8 +89,8 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 | `python_repl` | 봉투 파일 두 개(stdout 봉투 + stderr 폴백) | `wait()` 뒤에 파일을 읽어들임; 죽은 손자 프로세스가 파이프를 붙잡을 수 없음 | ✅ fd 직접 쓰기로 변경(임시 파일 2개, 타임아웃 경로는 유계 `reap_process`) |
 | `execute_code`(PTC) | JSON 봉투 두 개; 실제 도구 호출은 loopback RPC 브리지 | 파일은 `wait()` 뒤에 읽어들임; 부모 측 `_truncate(..., max_stdout)`는 모델이 보는 양을 제한 | ✅ fd 직접 쓰기로 변경(임시 파일 2개, 타임아웃 시 `reap_process`로 프로세스 그룹 kill) |
 | `search_files`(ripgrep) | 도착하는 대로 파싱하는 스트리밍 매치 줄 | 호출별 상한 + `ProcessWatchdog` 조기 종료 | ❌ **퇴행**: 파일로 바꾸면 상한에서 검색을 멈출 수 없어 rg가 끝까지 돕니다 |
-| ast-grep | JSON 레코드 | `ast_grep_max_matches` / 경로 / 패턴 상한(임계값보다 훨씬 작음) | ❌ 이미 유계 |
-| LSP 클라이언트 | JSON-RPC 프레임 | 프로토콜 자체 | ❌ 텍스트 페이로드가 아님 |
+| ast-grep(남은 라이브러리, 주입 안 함) | JSON 레코드 | `ast_grep_max_matches` / 경로 / 패턴 상한(임계값보다 훨씬 작음) | ❌ 이미 유계 |
+| LSP 클라이언트(남은 라이브러리, 주입 안 함) | JSON-RPC 프레임 | 프로토콜 자체 | ❌ 텍스트 페이로드가 아님 |
 | `web`(search) / RAG | 결과별로 포맷한 HTTP 응답 | 제공자 + 결과 단위 상한 | ❌ 자식 프로세스 없음 |
 | 미들웨어 축출(P0-2 / P1-9 / P2-4) | 이미 메모리에 있는 메시지 | 미들웨어 자체 임계값 | ➖ 생산자가 아님: 도구 **이후**에, 이미 힙에 있는 데이터를 처리 |
 

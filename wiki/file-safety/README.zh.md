@@ -63,7 +63,7 @@
 
 一条让人意外的规则：**锁文件永不删除。** 锁住在 inode 上，因此 `unlink` 一个 sidecar——哪怕它看起来陈旧——会让下一个写入者新建文件、在没人排它的新锁上上锁；实测此时两个持有者同时进入临界区。0 字节 sidecar 是惰性的，且持有者死亡时内核会自动释放 `flock`，所以不存在需要实现的死主协议。
 
-`terminal`、`python_repl` 与 ast-grep 重写跑在子进程里、不取任何锁：兜住它们的是 CAS，这条边界是刻意保留的。
+`terminal`、`python_repl` 与保留库 ast-grep 重写跑在子进程里、不取任何锁：兜住它们的是 CAS，这条边界是刻意保留的。
 
 ### 4. 残留清扫
 
@@ -87,7 +87,7 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 
 - **`read_file` 的 GJC 行选择器**（`file_tools/line_selector.py`）：`path:50-200` 读一个区间、`:50-200,960-973` 多个、`:42` 单行、`:conflicts` git 冲突块、`:raw` 无行号全文。选择器优先于 offset/limit。单区间翻译进既有分页机制（token 预算、流式读取照旧，完整的单区间读取仍然授予写许可）；多区间与冲突视图是不连续的（`...` 连接、`selected: true`），上限两倍最大页、越界钳制并给提示、**从不授予写许可**。选择器只认最后一个冒号且后缀必须匹配语法——`C:\file.py` 仍是路径、`C:\file.py:50-200` 正确拆分——schema 的二进制检查先剥离选择器，`archive.zip:10-20` 照样拒绝。
 - **`search_files` 输出模式**：`output_mode="count"` 返回每个文件一条 `{"path", "count"}`（分页按文件切），`multiline=true` 允许模式跨行（rg `-U`；walk 以 `newline=""` 读取，两引擎看到相同字节并报告起始行），`type=<语言>` 把语言名映射为两引擎同样应用的文件名 glob（21 种语言；`file_glob` 与 `type` 并集；未知语言报错并列出可选集合）。count 聚合跑在常规 `--json` match 帧上，两引擎以同样方式渲染路径，答案一致。
-- **`write_file` 的写时 LSP 格式化**：非 `.py` 覆盖写会向**已获取**的语言服务器请求 `textDocument/formatting` 并应用编辑（绝不冷启动——写不能为服务器启动买单）。无服务器/方法不支持/文件过大/传输失败都保持文件原样，写许可的版本号在格式化**之后**取，描述的是格式化后的字节。`.py` 仍走 autopep8。
+- **`write_file` 的写时格式化**：`.py` 写入仍走 autopep8。写时 LSP 格式化已随 CodeIntel/LSP 工具退役而移除；写入不再询问语言服务器。
 
 ## 🔒 Shadow git 快照（原 git 就绪门已移除）
 
@@ -229,7 +229,7 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 
 ## 🧪 测试
 
-选择器/搜索/格式化覆盖：`test_line_selector.py`（解析器+工具集成、Windows 盘符、写许可）、`test_search_modes.py`（双引擎的 count/multiline/type）、`test_lsp_write_format.py`（fail-open 矩阵+许可顺序）、`test_terminal_timeout_behavior.py` 与 `test_terminal_persistent_cwd.py`（超时领养+cwd/env 持久化）。
+选择器/搜索/格式化覆盖：`test_line_selector.py`（解析器+工具集成、Windows 盘符、写许可）、`test_search_modes.py`（双引擎的 count/multiline/type）、`test_terminal_timeout_behavior.py` 与 `test_terminal_persistent_cwd.py`（超时领养+cwd/env 持久化）。
 
 patch 模式：`test_patch_parser.py`（头部、hunk、路径/上限拒绝）与 `test_patch_file_patch_mode.py`（add/update/delete/move、多 hunk、拒绝时零改动、部分提交停止、UTF-16、hooks）。
 

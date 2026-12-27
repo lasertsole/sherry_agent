@@ -1,8 +1,8 @@
-# 🔎 Code Intel：サブエージェントのための四層コード検索
+# 🔎 Code Intel：ライブラリとして残る四層コード検索
 
 [**English**](README.md) · [中文](README.zh.md) · **日本語** · [한국어](README.ko.md)
 
-> 本稿は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)と[サブエージェント設計ページ](../subagent/README.ja.md)の設計レイヤの姉妹編です。前者は spawn パイプライン、ロール別ツールポリシー、`sessions_*` ツールのランタイムと API のリファレンスであり、後者は二軸ロールモデル（深さロール × 機能ロール）を述べます。本ページはそれらのロールが使うコード検索フレームワーク——tree-sitter シンボル索引、ast-grep の構造検索と書き換え、LSP 精密検索ツール、埋め込みベースのセマンティックコード検索——を記録します。
+> 本稿は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)と[サブエージェント設計ページ](../subagent/README.ja.md)の設計レイヤの姉妹編です。前者は spawn パイプライン、ロール別ツールポリシー、`sessions_*` ツールのランタイムと API のリファレンスであり、後者は二軸ロールモデル（深さロール × 機能ロール）を述べます。本ページはライブラリコードとして残るコード検索フレームワーク——tree-sitter シンボル索引、ast-grep の構造検索と書き換え、LSP 精密検索ツール、埋め込みベースのセマンティックコード検索——を記録します。
 
 > **実行状態（2026-12-27）：** エージェント向け CodeIntel/LSP/ast-grep/semantic ツールは子エージェントへ注入されなくなりました。`search_files`（ripgrep）と `read_file` が既定の検索面です。評価用の `prebuild_code_intel_index`、`TerminalGate` の rg 助言、書き込み時の `lsp_sync`、自動 diagnostics reminder は削除済みです。`CodeIndexer` と以下のモジュールは `code_wiki` / graph 利用側とテスト用のライブラリコードとして残っています。
 
@@ -26,30 +26,31 @@
 
 ## 🎯 概要
 
-Code Intel は 5 つの検索エンジンでコード理解の問いに答えます。各エンジンは異なる問いの形に対応します。うち 4 つはサブエージェント専用で、キーワード層はメインエージェントが共有する唯一の層です：
+Code Intel は 5 つの検索エンジンでコード理解の問いに答えます。各エンジンは異なる問いの形に対応します。エージェント向けツールはキーワード層（`search_files`、ripgrep）だけで、残る 4 層は `code_wiki` / graph 利用側とテスト用のライブラリコードとして残ります：
 
-| 層 | 答える問い | ツール | 開放範囲 |
+| 層 | 答える問い | ツール | エージェント向け範囲 |
 |----|------------|--------|----------|
 | **キーワード検索** | このリテラルや正規表現はどこに出るか——内容か、ファイル名か？ | `search_files` | メインエージェント + `executor` / `explore` |
-| **Tree-sitter シンボル索引** | シンボルはどこで定義され、誰が呼ぶか？ | `explore`、`callers`、`callees`、`impact`, `path` | すべての子エージェント（`executor` / `explore`） |
+| **Tree-sitter シンボル索引** | シンボルはどこで定義され、誰が呼ぶか？ | `explore`、`callers`、`callees`、`impact`, `path` | 注入なし |
 | **ast-grep** | どのコードがこの構造形を持ち、どう書き換えるか？ | `ast_grep_search`、`ast_grep_rewrite` | 注入なし |
-| **LSP** | 型チェッカーはこの位置について何を知るか？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | すべての子エージェント（`executor` / `explore`） |
-| **セマンティック検索** | この概念を実装するのはどのコードか？ | `semantic_code_search` | すべての子エージェント（`executor` / `explore`） |
+| **LSP** | 型チェッカーはこの位置について何を知るか？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | 注入なし |
+| **セマンティック検索** | この概念を実装するのはどのコードか？ | `semantic_code_search` | 注入なし |
 
-4 層は 1 つのワークフローとして組み合わさります：`explore` がシンボルと呼び出し経路を特定し、`ast_grep_search` が言語横断で構造パターンを探し、LSP ツールが型を意識して定義と参照を解決し、`semantic_code_search` が名前で一致しないときに概念で検索します。4 層すべては子エージェントの組み立て時に構築・注入されます。
+4 層はライブラリ能力として組み合わさります：`explore` がシンボルと呼び出し経路を特定し、`ast_grep_search` が言語横断で構造パターンを探し、LSP ツールが型を意識して定義と参照を解決し、`semantic_code_search` が名前で一致しないときに概念で検索します。いずれも子エージェントには注入されません。子の検索は `search_files`（ripgrep）+ `read_file` です。
 
 ```text
 child agent assembly (spawn/child_agent_factory.py)
   base tools → 共有子ツール面（executor / explore）
-    ├─ + explore/callers/callees/impact/path（有効時は + semantic_code_search）
-    ├─ + 9 個の lsp_* ツール（lsp_hover 含む）
-    └─ + ast_grep_search / ast_grep_rewrite（executor 専用 metadata、SubagentToolRoleGate が強制）
+    ├─ search_files / read_file / terminal / web / execute_code（PTC）
+    ├─ todo + プライベートな notes / notes_inspect
+    └─ spawn + opt-in 協調ツール
+  CodeIntel/LSP/ast-grep/semantic ビルダーは追加しない
 ```
 
 ## 🧱 設計不変条件
 
-1. **メインエージェントはこれらのツールを決して見ません。** code-intel と LSP のビルダーは `_MAIN_TOOLS_BUILDERS` に登録されません。注入は `_build_child_agent` の内部、ロールツールポリシーの後だけで行われます。
-2. **ツール面は共有され、書き込みツールは実行時にゲートされます。** 統合後の両モード（`executor`、`explore`）は同じ登録スイート——tree-sitter、9 個の LSP ツール、ast-grep、セマンティック検索——を受け取ります。`SubagentToolRoleGate` は `metadata["subagent_roles"]` を使い、EXPLORE モードで `ast_grep_rewrite`、`lsp_rename(dry_run=False)`、`lsp_format(write=True)` を拒否します。既定は両モードともプレビューです。
+1. **どのエージェントもこれらのツールを見ません。** code-intel、LSP、ast-grep、セマンティックのビルダーは `_MAIN_TOOLS_BUILDERS` に登録されず、`_build_child_agent` も注入しません。`CodeIndexer` と他のモジュールは `code_wiki` / graph 利用側とテスト用のライブラリコードとして残ります。
+2. **残されたツールは直接呼ばれた場合も実行時ロール metadata を尊重します。** `SubagentToolRoleGate` は `metadata["subagent_roles"]` を持つ登録済みツールのゲートを続けます。CodeIntel/LSP/ast-grep ツールは注入されないため、`ast_grep_rewrite(dry_run=False)`、`lsp_rename(dry_run=False)`、`lsp_format(write=True)` のプレビュー既定は直接のライブラリ/テスト呼び出しにのみ適用されます。
 3. **fail-open が契約です。** バイナリ欠如、解析不能なファイル、利用不能なモデル、タイムアウト、拒否された要求はすべて実行可能なメッセージ付きの JSON ペイロードを返します。検索の失敗が子エージェントのターンに例外を投げることはありません。
 4. **すべてが構造的に有界です。** ファイル数、ファイルあたりのバイト数、構築時間、バッチ、結果数、パス数、パターンサイズ、開くファイル数に上限があります。LSP マネージャはさらに LRU 同時実行上限とアイドル回収を課します。
 5. **書き込みはオプトインで、封じ込めを検証します。** `ast_grep_rewrite` は `dry_run=false` でない限りプレビューし、`lsp_rename` と `lsp_format` は適用フラグなしではプレビューだけです。すべての書き込み経路はディスクに触れる前にトラバーサルとプロジェクトルート内包を再検証します。
@@ -193,7 +194,7 @@ LSP 層は `agent/tools/code_intel/lsp/` にあります：`protocol.py`（URI�
 | `lsp_call_hierarchy` | 呼び出し元（incoming）と呼び出し先（outgoing） | 読み取り専用 |
 | `lsp_hover` | 位置の型シグネチャ / ドキュメント | 読み取り専用。MarkupContent をテキスト化 |
 | `lsp_rename` | ワークスペース全体のリネーム | `WorkspaceEdit` をプレビュー。`dry_run=false` のときだけ適用 |
-| `lsp_diagnostics` | ファイルのエラーと警告 | ディスクからサーバーを更新し、新しい `publishDiagnostics` 世代を待ち（編集同期は自動）、`timed_out` を報告 |
+| `lsp_diagnostics` | ファイルのエラーと警告 | ディスクからサーバーを更新し、新しい `publishDiagnostics` 世代を待ち（同期は保留 `lsp_sync` ヘルパー経由、書き込み経路からは呼ばない）、`timed_out` を報告 |
 | `lsp_format` | ファイル全体または範囲の整形 | プレビュー。`write=true` のときだけ適用。未対応時は成功を装わず `supported=false` を報告 |
 | `lsp_status` | 設定済みすべてのサーバーの正直な可用性 | 何も起動しない |
 
@@ -213,7 +214,7 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 
 セマンティック検索は任意の行窓を切るのではなく第 1 層のシンボルテーブルを埋め込むため、各ベクトルは正確に 1 つの関数、メソッド、クラスを記述します。`agent/tools/code_intel/semantic/chunker.py` はシンボルとその位置を示すヘッダー行とシンボル本体からチャンクを作ります（読み取り失敗時は保存済みスナップショットにフォールバック）。`agent/tools/code_intel/semantic/indexer.py` が `code_embeddings` テーブルを所有し、`agent/tools/code_intel/semantic/search.py` がコサインで順位付けし任意で再順位付けします。
 
-索引は構造的に増分です：まずシンボル索引を更新し、シンボルが存在しなくなった埋め込みを削除し、ベクトルを持たないシンボルだけを埋め込みます。行は 16 チャンク単位（設定可能）で書かれ、1 回の構築で最大 1000 チャンク、1 ファイルあたり最大 60、各チャンク最大 2000 文字です。ベクトルは `array('d')` の BLOB として `code_embeddings` テーブルに格納され、同テーブルは `model` 名と `dim` も保持します。保存済みのモデル変更や次元衝突を検出すると、同じ呼び出し内で索引を消去して再構築します。部分的に埋め込まれた索引は、埋め込み済みシンボルをスキップするため再開可能です。code-intel のセマンティック層はオプションかつ code embedder 専用です：`models/embed_model/code/` の `jina-embeddings-v2-base-code`（ONNX、768d、Apache-2.0）を使い、BGE はテキスト意味論（memory/RAG）専用のままでここでは決して使いません。`CODE_INTEL_SEMANTIC` が有効な profile を有効にしたときだけ `semantic_code_search` が登録されます。既定では無効で、「モデル設定」からモデルをダウンロードすると有効マーカーが書かれ有効になります（`GET /code-embedder/status`、`POST /code-embedder/download`、`DELETE /code-embedder` で無効化）。
+索引は構造的に増分です：まずシンボル索引を更新し、シンボルが存在しなくなった埋め込みを削除し、ベクトルを持たないシンボルだけを埋め込みます。行は 16 チャンク単位（設定可能）で書かれ、1 回の構築で最大 1000 チャンク、1 ファイルあたり最大 60、各チャンク最大 2000 文字です。ベクトルは `array('d')` の BLOB として `code_embeddings` テーブルに格納され、同テーブルは `model` 名と `dim` も保持します。保存済みのモデル変更や次元衝突を検出すると、同じ呼び出し内で索引を消去して再構築します。部分的に埋め込まれた索引は、埋め込み済みシンボルをスキップするため再開可能です。code-intel のセマンティック層はオプションかつ code embedder 専用です：`models/embed_model/code/` の `jina-embeddings-v2-base-code`（ONNX、768d、Apache-2.0）を使い、BGE はテキスト意味論（memory/RAG）専用のままでここでは決して使いません。`semantic_code_search` のライブラリビルダーは有効な `CODE_INTEL_SEMANTIC` profile を必要とし、エージェントへは注入されません。既定では無効で、「モデル設定」からモデルをダウンロードすると有効マーカーが書かれ有効になります（`GET /code-embedder/status`、`POST /code-embedder/download`、`DELETE /code-embedder` で無効化）。
 
 検索はまず索引を自己修復し、クエリを埋め込み、格納済みの全チャンクを純 Python のコサイン類似度で順位付けし、候補プール 40 を保ち、リランカーが設定されていれば既存の `models.build_reranker_model` に上位候補を渡します。最終ページは既定で `code_intel_semantic_default_top_k`（5）件、最大 20 件です。fail-open の状態はペイロードに明示されます：索引済み埋め込みがなければ先に索引を構築するよう促し、クエリモデルが利用不能なら `degraded` メッセージを返し、リランカー未設定ならコサイン順のまま `reranked=false` となり、索引とクエリの次元が不一致なら無意味な採点をせず再構築を求めます。
 
@@ -270,7 +271,7 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 | ast-grep | プロビジョニング済みランタイム層から利用可能（`ast-grep 0.43.0`） | 基本の構造検索が実マッチを返す |
 | セマンティック検索 | `jina-embeddings-v2-base-code` ONNX ファイルが存在 | 実埋め込みスモークが概念クエリに関連シンボルを返す |
 
-これらの能力を欠くマシンは失敗せず降格します：ast-grep が解決できなければ検証付き自動プロビジョニング経路が起動し、埋め込みバックエンドが利用不能なら `semantic_code_search` は `degraded` メッセージを返して `explore` と `terminal` を指します。
+これらの能力を欠くマシンは失敗せず降格します：残されたライブラリでは ast-grep が解決できなければ検証付き自動プロビジョニング経路が起動し、埋め込みバックエンドが利用不能なら `semantic_code_search` は `degraded` メッセージを返します。ツールは注入されないため、どのエージェントツールもこの経路に依存しません。
 
 ## ⚠️ 制限と失敗モード
 
@@ -282,8 +283,8 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 - **ast-grep の初回使用はバイナリをダウンロードします。** プロビジョニング経路は 60 秒のタイムアウトで有界され、チェックサム不一致ならインストールを拒否します。オフラインやアセットのないプラットフォームではインストールヒントを返します。
 - **LSP サーバーは重量級です。** マネージャは同時 3 に制限し、300 秒のアイドル後に回収し、最も長く使われていないサーバーを追い出します。ある言語の最初の要求はサーバー起動コストを払い、サーバーがウィンドウ内に何も発行しなければ `lsp_diagnostics` は `timed_out` を返すことがあります。
 - **本ホストの LSP カバレッジは部分的です。** 発見できるのは `python` と `typescript` だけです。`rust` は解決できますがツールチェーン部品なしでは起動できず、残る 7 言語はインストールが必要です。自動インストールは既定で無効なので、サーバー欠如がパッケージマネージャ実行を引き起こすことはありません。
-- **explore 子のツール面は `read_file` / `search_files` / `terminal` / `web` と code-intel スイートです。** `search_files` は `_MAIN_TOOLS_BUILDERS` にある主ツールで、子も利用できます。`explore` 子は同じ登録面を持ち、書き込みはゲートで拒否されます。
-- **書き込みは設計上 2 段階です。** `ast_grep_rewrite`、`lsp_rename`、`lsp_format` は明示的に要求されたときだけ書き込みます。プレビューが安全な既定であり、適用された編集も封じ込め検証を受けます。
+- **explore 子のツール面は `read_file` / `search_files` / `terminal` / `web` です。** `search_files` は `_MAIN_TOOLS_BUILDERS` にある主ツールで、子も利用できます。CodeIntel/LSP/ast-grep/semantic ツールは注入されず、書き込みはゲートで拒否されます。
+- **残されたライブラリの書き込みは設計上 2 段階です。** `ast_grep_rewrite`、`lsp_rename`、`lsp_format` は明示的に要求されたときだけ書き込みます。プレビューが安全な既定であり、適用された編集も封じ込め検証を受けます。これらはエージェントに公開されません。
 
 ## 🗺️ テストマップ
 

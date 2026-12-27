@@ -85,6 +85,12 @@ class TestSkillPrompt:
 
 
 class TestMemoryReviewFacts:
+    def test_memory_review_prompt_is_background_only(self):
+        prompt = review_mod._MEMORY_REVIEW_PROMPT
+        assert "BACKGROUND MEMORY REVIEW ONLY" in prompt
+        assert "Only the `memory` tool is available" in prompt
+        assert "do not continue" in prompt.lower()
+
     def test_memory_review_prompt_has_facts_routing(self):
         prompt = review_mod._MEMORY_REVIEW_PROMPT
 

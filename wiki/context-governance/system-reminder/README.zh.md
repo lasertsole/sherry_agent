@@ -25,7 +25,7 @@ todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuati
 
 ## 📋 已注册来源
 
-目录注册了十四个来源（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。它们都走同一通道（`CURRENT_TURN`），大部分带 `only_if_changed=True`——载荷与上次注入**逐字节相同**的来源**不会**重复注入，即使冷却已过。`current_time` 刻意关闭该开关（时钟必须前进），`memory_recall` 每次从当前请求重新推导命中。目录**每轮只解析一次，仅在首个模型调用**（最后一条消息是真实用户消息时）；已恢复的轮次若在其用户消息前已带提醒块，则跳过重复注入。
+目录注册了十三个来源（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）；已退役的 `lsp_diagnostics` 来源不再注册。它们都走同一通道（`CURRENT_TURN`），大部分带 `only_if_changed=True`——载荷与上次注入**逐字节相同**的来源**不会**重复注入，即使冷却已过。`current_time` 刻意关闭该开关（时钟必须前进），`memory_recall` 每次从当前请求重新推导命中。目录**每轮只解析一次，仅在首个模型调用**（最后一条消息是真实用户消息时）；已恢复的轮次若在其用户消息前已带提醒块，则跳过重复注入。
 
 | 来源（`source_id`） | 优先级 | 预算（字符） | 冷却 | Transient | 注入内容 |
 |---|---|---|---|---|
@@ -41,7 +41,6 @@ todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuati
 | `continuity_context` | 65 | 1 000 | 0 —— 每轮 | No | 跨轮次的连续性上下文 |
 | `project_instructions` | 62 | 8 000 | 0 —— 每轮 | Yes | 项目的 `AGENTS.md`（回退 `CLAUDE.md`） |
 | `project_dir_notice` | 60 | 500 | 0 —— 每轮 | No | 工作目录通知 |
-| `lsp_diagnostics` | 84 | 3 000 | 0 —— 每轮 | Yes | 本轮编辑文件的语言服务诊断错误（每次生成只注入一次） |
 | `current_time` | 10 | 120 | 0 —— 每轮 | Yes | 本地时钟，英文格式：日期、星期、秒、UTC 偏移 |
 
 **后台任务跨压缩保留。** `background_tasks` 读取两个活跃注册表（子 agent 运行 + 后台 shell），而非提示词状态：`PENDING`/`RUNNING` 的运行或仍为 `running` 的 shell 会被列出（shell 命令截断为单行 120 字符），因此模型压缩后不会重复启动已有工作。旧提醒会被摘要过滤（`compress_exclude=True`）并从活跃状态重建；终态运行与已完成/被杀的 shell 保持静默。TaskFlow 绑定的工作已由 `taskflow_status` 覆盖。若**非 TaskFlow** 运行被**本次启动**的进程重启终结且其完成结果尚未投递，会给出一条聚合提示，要求模型重派前先查该结果；一旦 announce 载体投递完成，该提示即消失，两者不会重复。TaskFlow 绑定的步骤仍由 `taskflow_status` 负责（其 announce 会自动续跑流程）。该提示追加在活跃行之后，因此字符上限裁剪的是建议而非活跃告警。

@@ -25,7 +25,7 @@ todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(
 
 ## 📋 등록 소스
 
-카탈로그는 14개 소스를 등록합니다(`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). 모두 같은 채널(`CURRENT_TURN`)을 타며, 대부분이 `only_if_changed=True`를 가집니다——이전 주입과 **바이트 동일**한 페이로드는 쿨다운이 지났어도 재주입**되지 않습니다**. `current_time`은 의도적으로 이 기능을 쓰지 않고(시계는 계속 진행되어야 하기 때문), `memory_recall`은 현재 요청에서 히트를 매번 다시 도출합니다. 카탈로그는**턴당 1회만, 첫 모델 호출에서** 해결됩니다(마지막 메시지가 진짜 사용자 메시지일 때). 재개 턴이 사용자 메시지보다 앞에 이미 블록을 가지고 있으면 재주입을 건너뜁니다.
+카탈로그는 13개 소스를 등록합니다(`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). 폐기된 `lsp_diagnostics` 소스는 등록되지 않습니다. 모두 같은 채널(`CURRENT_TURN`)을 타며, 대부분이 `only_if_changed=True`를 가집니다——이전 주입과 **바이트 동일**한 페이로드는 쿨다운이 지났어도 재주입**되지 않습니다**. `current_time`은 의도적으로 이 기능을 쓰지 않고(시계는 계속 진행되어야 하기 때문), `memory_recall`은 현재 요청에서 히트를 매번 다시 도출합니다. 카탈로그는**턴당 1회만, 첫 모델 호출에서** 해결됩니다(마지막 메시지가 진짜 사용자 메시지일 때). 재개 턴이 사용자 메시지보다 앞에 이미 블록을 가지고 있으면 재주입을 건너뜁니다.
 
 | 소스(`source_id`) | 우선순위 | 예산(문자) | 쿨다운 | Transient | 주입 내용 |
 |---|---|---|---|---|
@@ -41,7 +41,6 @@ todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(
 | `continuity_context` | 65 | 1 000 | 0 —— 매 턴 | No | 턴 간 연속성 컨텍스트 |
 | `project_instructions` | 62 | 8 000 | 0 —— 매 턴 | Yes | 프로젝트의 `AGENTS.md`(폴백 `CLAUDE.md`) |
 | `project_dir_notice` | 60 | 500 | 0 —— 매 턴 | No | 작업 디렉터리 알림 |
-| `lsp_diagnostics` | 84 | 3 000 | 0 —— 매 턴 | Yes | 이 세션에서 편집한 파일의 언어 서버 진단 오류(생성마다 한 번만) |
 | `current_time` | 10 | 120 | 0 —— 매 턴 | Yes | 로컬 시계(영어, 날짜·요일·초·UTC 오프셋) |
 
 **백그라운드 작업은 압축을 넘어 유지됩니다.** `background_tasks`는 프롬프트 상태가 아니라 두 개의 라이브 레지스트리(서브 에이전트 실행 + 백그라운드 셸)를 읽습니다. `PENDING`/`RUNNING` 실행이나 여전히 `running`인 셸이 나열되고(셸 명령은 120자 한 줄로 잘림) 압축 후 모델이 이미 시작한 작업을 다시 실행하지 않습니다. 오래된 리마인더는 요약에서 제외되고(`compress_exclude=True`) 라이브 상태에서 재구성됩니다. 종료된 실행과 완료/종료된 셸은 표시되지 않습니다. TaskFlow에 묶인 작업은 `taskflow_status`가 이미 다룹니다. **이번 부팅**의 프로세스 재시작으로 종료되었지만 완료 결과가 아직 전달되지 않은 **TaskFlow 외** 실행이 있으면, 다시 시작하기 전에 그 결과를 확인하라는 집계 알림이 한 줄 추가됩니다. announce 캐리어 전달이 끝나면 이 알림은 사라지므로 둘이 중복되지 않습니다. TaskFlow에 묶인 단계는 `taskflow_status`가 담당하고(announce가 흐름을 자동 재개) 이 알림은 제외됩니다. 알림은 활성 줄 뒤에 추가되므로 글자 수 제한으로 잘리는 것은 권고이며 활성 경고가 아닙니다.

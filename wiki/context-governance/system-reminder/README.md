@@ -25,7 +25,7 @@ The todo list has one extra guard: `PlanContinuationEnforcer` (renamed from `Tod
 
 ## 📋 Registered Sources
 
-The catalogue registers fourteen sources (`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). All ride the same channel (`CURRENT_TURN`); most carry `only_if_changed=True` — a source whose payload is byte-identical to its last injection is **not** re-injected, even when its cooldown has elapsed. `current_time` deliberately does not (the clock must advance every turn), and `memory_recall` re-derives its hits from the current request. The catalogue resolves **once per turn, on the first model call only** (when the last message is a genuine user message); a resumed turn that already carries the block before its user message skips re-injection.
+The catalogue registers thirteen sources (`agent/middlewares/reminder_catalog/sources.py::register_default_sources`); the retired `lsp_diagnostics` source is not registered. All ride the same channel (`CURRENT_TURN`); most carry `only_if_changed=True` — a source whose payload is byte-identical to its last injection is **not** re-injected, even when its cooldown has elapsed. `current_time` deliberately does not (the clock must advance every turn), and `memory_recall` re-derives its hits from the current request. The catalogue resolves **once per turn, on the first model call only** (when the last message is a genuine user message); a resumed turn that already carries the block before its user message skips re-injection.
 
 | Source (`source_id`) | Priority | Budget (chars) | Cooldown | Transient | Injects |
 |---|---|---|---|---|---|
@@ -41,7 +41,6 @@ The catalogue registers fourteen sources (`agent/middlewares/reminder_catalog/so
 | `continuity_context` | 65 | 1 000 | 0 — every turn | No | Carry-over continuity context across turns |
 | `project_instructions` | 62 | 8 000 | 0 — every turn | Yes | The project's `AGENTS.md` (fallback `CLAUDE.md`) |
 | `project_dir_notice` | 60 | 500 | 0 — every turn | No | Working directory notice |
-| `lsp_diagnostics` | 84 | 3 000 | 0 — every turn | Yes | Language-server errors on files edited this session (one-shot per generation) |
 | `current_time` | 10 | 120 | 0 — every turn | Yes | Local wall clock in English: date, weekday, seconds, UTC offset |
 
 **Background tasks survive compaction.** `background_tasks` reads the two live registries (subagent runs + backgrounded shells), not prompt state: a `PENDING`/`RUNNING` run or a still-`running` shell is named (shell commands are cut to one 120-char line), so the model does not re-launch work it already started after a compaction. The old reminder is dropped from the summary (`compress_exclude=True`) and rebuilt from live state; terminal runs and completed/killed shells are silent. TaskFlow-bound work is already covered by `taskflow_status`. When a *non-TaskFlow* run was terminated by *this boot's* restart and its completion has not been delivered yet, a single aggregated note asks the model to check for that result before re-spawning; once the announce carrier is delivered the hint disappears, so the two never overlap. TaskFlow-bound steps stay with `taskflow_status` (their announce auto-resumes the flow). The note is appended after the live lines so the character cap clips advice, never the live warnings.

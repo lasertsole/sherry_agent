@@ -38,7 +38,7 @@ _FILE_WRITE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     ),
     (re.compile(r"\bperl\b[^;&|\n]*?\s-[^\s]*i\b"), "perl -i (in-place edit)"),
     (re.compile(r">>\s*(?!/dev/null\b)[^&|>\s]"), "append redirection >>"),
-    (re.compile(r"(?<![\w-])>\s*(?!/dev/null\b)[^&|>\s]"), "output redirection >"),
+    (re.compile(r"(?<![\w=<->])>(?![=&])\s*(?!/dev/null\b)[^&|>\s]"), "output redirection >"),
     (re.compile(r"\btee\s+[^|]"), "tee (write to file)"),
     (re.compile(r"\bdd\b[^\n]*?\bof="), "dd of= (write to file)"),
     (re.compile(r"\b(?:cp|mv)\s+"), "cp/mv (copy or move file)"),

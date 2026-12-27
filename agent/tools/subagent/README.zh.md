@@ -138,7 +138,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │           ├── ToolCallNormalize()      — 工具调用规范化
   │           ├── HeartbeatStaleness()     — 心跳监测
   │           ├── InvalidToolCallRepairMiddleware() — 最内层 JSON 调用修复
-  │           └── TerminalGate()      — terminal grep → rg + 文件写入 → patch_file/write_file（感知 code-intel）
+  │           └── TerminalGate()      — terminal grep → rg + 文件写入 → patch_file/write_file（不再注入 code-intel 工具）
   │           ...再包装 RepetitionGuardWrapper(phantom_stream_guard=True)
   │
   ├── 2. 执行

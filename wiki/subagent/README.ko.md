@@ -67,15 +67,15 @@
 
 | 모드 | 용도 | 유효 LLM 티어 | 공유 도구면 / 강제 |
 |------|------|----------------|----------------------|
-| `executor` | 기본 worker. 쓰기 가능한 구현과 명령 실행. 읽기 전용 `explore` 자식을 추가 spawn 가능 | `auxiliary` | 전체 자식 도구면: `read_file`, `write_file`, `patch_file`, `terminal`, `python_repl`, `execute_code`, `todo`, 코드 인텔리전스/LSP, ast-grep, spawn, 협업 |
-| `explore` | 읽기 전용 코드베이스·웹 조사 | `auxiliary` | 같은 등록면. `SubagentToolRoleGate`가 `write_file`, `patch_file`, `python_repl`, `execute_code`, 쓰기 `lsp_rename(dry_run=False)` / `lsp_format(write=True)` 거부 |
+| `executor` | 기본 worker. 쓰기 가능한 구현과 명령 실행. 읽기 전용 `explore` 자식을 추가 spawn 가능 | `auxiliary` | 전체 자식 도구면: `read_file`, `write_file`, `patch_file`, `search_files`, `terminal`, `python_repl`, `execute_code`, `todo`, `notes` / `notes_inspect`, spawn, 협업 |
+| `explore` | 읽기 전용 코드베이스·웹 조사 | `auxiliary` | 같은 등록면. `SubagentToolRoleGate`가 `write_file`, `patch_file`, `python_repl`, `execute_code` 거부 |
 
 이전 이름은 입력 경계에서 정규화됩니다: `general` → `executor`, `researcher` / `librarian` → `explore`. 동봉 정의는 공유 듀얼 모드 `executor` 하나(`explore` 별칭)이며 `workspace/subagent_roles/<mode>/AGENTS.md` 재정의는 가능합니다.
 
-**공유 도구면과 실행 시 게이트.** 두 모드 자식 모두 ast-grep `ast_grep_search` / `ast_grep_rewrite`, tree-sitter 코드 인텔리전스 제품군(`explore`, `callers`, `callees`, `impact`, `path`, `semantic_code_search`), LSP 도구 9개(`lsp_hover` 포함), `execute_code`(PTC), spawn 도구, opt-in 협업 도구를 받습니다. 도구 metadata는 `subagent_roles`(`["executor"]`, `["executor", "explore"]`, 생략 = 둘 다)를 선언합니다. `SubagentToolRoleGate`(child binding 4, ToolGuardrails 앞)가 상태 레지스터에서 현재 모드를 읽어 거부 시 현재 모드와 적응 역할을 오류에 포함합니다. 두 모드는 프롬프트와 모델 설정을 공유해 프리픽스 캐시를 동일하게 유지하며, 각 실행은 별도 역할 전환 HumanMessage로 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 전달하고 태스크 메시지 안에는 라벨을 넣지 않습니다.
+**공유 도구면과 실행 시 게이트.** 두 모드 자식 모두 `read_file`, `search_files`, `terminal`, `web`, `execute_code`(PTC), spawn 도구, 비공개 `notes` / `notes_inspect`, opt-in 협업 도구를 받습니다. CodeIntel/LSP/ast-grep/semantic 도구는 주입되지 않으며, `search_files`(ripgrep) + `read_file`이 기본 검색 면입니다. 도구 metadata는 `subagent_roles`(`["executor"]`, `["executor", "explore"]`, 생략 = 둘 다)를 선언합니다. `SubagentToolRoleGate`(child binding 4, ToolGuardrails 앞)가 상태 레지스터에서 현재 모드를 읽어 거부 시 현재 모드와 적응 역할을 오류에 포함합니다. 두 모드는 프롬프트와 모델 설정을 공유해 프리픽스 캐시를 동일하게 유지하며, 각 실행은 별도 역할 전환 HumanMessage로 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 전달하고 태스크 메시지 안에는 라벨을 넣지 않습니다.
 
 **LLM 패밀리.** `SUBAGENT_LLM_*`가 두 모드 공용의 유일한 모델 패밀리입니다. 이전 역할별 환경 변수(`EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` / `EXPLORE_LLM_*`)는 마이그레이션 폴백으로만 읽습니다.
-공유 도구 면에는 LSP 도구 9개가 모두 포함됩니다: `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status`, `lsp_hover`.
+남은 CodeIntel/LSP/ast-grep/semantic 모듈은 라이브러리 전용입니다. 에이전트 검색은 `search_files`(rg) 또는 `terminal`(`rg`)과 `read_file`을 사용합니다.
 
 ### 🛡️ 페일오픈 로더
 

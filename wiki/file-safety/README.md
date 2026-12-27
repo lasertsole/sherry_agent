@@ -63,7 +63,7 @@ The check-to-write window is not zero and this document does not claim otherwise
 
 The rule that surprises people: **lock files are never deleted.** The lock lives on the inode, so unlinking a sidecar — even a stale-looking one — lets the next writer create a fresh file and take a lock nobody else is excluding against; a probe showed both holders inside the critical section. The 0-byte sidecars are inert, and `flock` is released by the kernel when a holder dies, so there is no dead-owner protocol to implement.
 
-`terminal`, `python_repl` and ast-grep rewrites run in subprocesses and take no lock: the CAS is what catches them, and that boundary is deliberate.
+`terminal`, `python_repl`, and retained library ast-grep rewrites run in subprocesses and take no lock: the CAS is what catches them, and that boundary is deliberate.
 
 ### 4. Leftover sweep
 
@@ -87,7 +87,7 @@ Three model-facing upgrades to the file tools, all tested in both engines / both
 
 - **GJC line selectors on `read_file`** (`file_tools/line_selector.py`): `path:50-200` reads a range, `:50-200,960-973` several, `:42` one line, `:conflicts` the git conflict hunks, `:raw` the file without line numbers. A selector overrides offset/limit. A single range translates into the ordinary pagination machinery (token budget, streaming, and a complete single-range read still licenses a write); multi-range and conflict views are discontiguous (`...`-joined, `selected: true`), capped at twice the max page, clamped past EOF with a hint, and never license a write. The selector is only the LAST colon and only when the suffix matches the grammar — `C:\file.py` stays a path, `C:\file.py:50-200` splits — and the schema's binary check strips a selector first, so `archive.zip:10-20` is still refused.
 - **`search_files` output modes**: `output_mode="count"` returns one `{"path", "count"}` per FILE (the page cuts over files), `multiline=true` lets the pattern span lines (rg `-U`; the walk reads with `newline=""` so both engines see the same bytes and report the starting line), and `type=<language>` maps a language name to filename globs both engines apply identically (21 languages; `file_glob` and `type` union; an unknown name is an error naming the set). Count aggregation runs over the usual `--json` match frames and both engines key paths the same way, so their answers agree.
-- **`write_file`'s write-time LSP format**: a non-`.py` overwrite asks the ALREADY-ACQUIRED language server for `textDocument/formatting` and applies the edits (never a cold start — a write must not pay a server boot). No server / unsupported method / oversized file / transport failure leaves the file exactly as written, and the write-license revision is taken AFTER the pass so it describes the formatted bytes. `.py` keeps autopep8.
+- **`write_file`'s write-time format**: `.py` writes keep autopep8. Write-time LSP formatting was removed with the CodeIntel/LSP tool retirement; writes never consult a language server.
 
 ## 🔒 Shadow git checkpoints (the git-readiness gate is gone)
 
@@ -275,7 +275,7 @@ browsable because it is the user's file.
 
 ## 🧪 Testing
 
-Selector/search/format coverage: `test_line_selector.py` (parser + tool integration, Windows drive letters, licensing), `test_search_modes.py` (count/multiline/type in BOTH engines), `test_lsp_write_format.py` (fail-open matrix + license ordering), `test_terminal_timeout_behavior.py` and `test_terminal_persistent_cwd.py` (timeout adoption + cwd/env persistence). 
+Selector/search/format coverage: `test_line_selector.py` (parser + tool integration, Windows drive letters, licensing), `test_search_modes.py` (count/multiline/type in BOTH engines), `test_terminal_timeout_behavior.py` and `test_terminal_persistent_cwd.py` (timeout adoption + cwd/env persistence). 
 
 Patch mode: `test_patch_parser.py` (headers, hunks, path/caps refusals) and `test_patch_file_patch_mode.py` (add/update/delete/move, multi-hunk, preflight refusals with no disk change, partial-commit stop, UTF-16, hooks). 
 

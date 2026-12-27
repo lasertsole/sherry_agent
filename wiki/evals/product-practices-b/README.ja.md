@@ -14,7 +14,7 @@
 
 ## 3. 圧縮時のリマインダスナップショット保持（`agent/middlewares/reminder_catalog/dynamic.py`、`agent/middlewares/summarization/compression.py`）
 
-ターン中途の圧縮は cutoff ウィンドウ全体（内部のすべての `<system-reminder>` を含む）をサマリーペアに置き換えていたため、モデルは残りのターンを todo／TaskFlow のアンカーなしで実行していました。圧縮パイプラインは切り詰めの後（recovery context の書き換えの前）に `capture_reminder_snapshot` を呼び、結果をサマリーペアと保持テールの間に挿入します。`[summary, snapshot, preserved…]` です。スナップショットは source ごとの非 transient な最後のリマインダーの**圧縮時点**のバージョンであり、live state ではありません。そのためモデルはタイムラインを見ます。サマリー → 圧縮時の状態 → より新しい preserved リマインダー。transient source（current_time、lsp_diagnostics、project_instructions）は決してキャプチャしません。source ごとに、スナップショットが preserved の**最も古い**リマインダーとバイト単位で同一なら破棄します（純粋な冗長）。最新ではなく最古と比較することで、状態が変化して元に戻った場合にスナップショットを誤って削除するのを防ぎます。スナップショットは遅延インポートで、サマリーペアが実際に構築された場合のみ実行され、エラー時は「スナップショットなし」に fail-open します。動的リマインダーミドルウェア、そのガード、次のターンの注入は変更されません。
+ターン中途の圧縮は cutoff ウィンドウ全体（内部のすべての `<system-reminder>` を含む）をサマリーペアに置き換えていたため、モデルは残りのターンを todo／TaskFlow のアンカーなしで実行していました。圧縮パイプラインは切り詰めの後（recovery context の書き換えの前）に `capture_reminder_snapshot` を呼び、結果をサマリーペアと保持テールの間に挿入します。`[summary, snapshot, preserved…]` です。スナップショットは source ごとの非 transient な最後のリマインダーの**圧縮時点**のバージョンであり、live state ではありません。そのためモデルはタイムラインを見ます。サマリー → 圧縮時の状態 → より新しい preserved リマインダー。transient source（current_time、project_instructions）は決してキャプチャしません。source ごとに、スナップショットが preserved の**最も古い**リマインダーとバイト単位で同一なら破棄します（純粋な冗長）。最新ではなく最古と比較することで、状態が変化して元に戻った場合にスナップショットを誤って削除するのを防ぎます。スナップショットは遅延インポートで、サマリーペアが実際に構築された場合のみ実行され、エラー時は「スナップショットなし」に fail-open します。動的リマインダーミドルウェア、そのガード、次のターンの注入は変更されません。
 
 ## 4. 並列ツールバッチの集計サイズガード（`agent/safe_tool_node.py`、`pub/func/message/eviction.py`、`config/features/agent_side/tool_parallel.py`）
 

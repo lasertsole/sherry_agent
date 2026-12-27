@@ -89,8 +89,8 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 | `python_repl` | 一对信封文件（stdout 信封 + stderr 兜底） | 在 `wait()` 之后读回文件；被杀掉的孙进程再也无法占住管道 | ✅ 已改 fd 直写（两个临时文件；超时路径用有界的 `reap_process`） |
 | `execute_code`（PTC） | 一对 JSON 信封；真正的工具调用走 loopback RPC 桥 | 文件在 `wait()` 之后读回；父侧 `_truncate(..., max_stdout)` 仍限制模型所见 | ✅ 已改 fd 直写（两个临时文件；超时 `reap_process`，杀进程组） |
 | `search_files`（ripgrep） | 流式匹配行，边到边解析 | 每次调用的上限 + `ProcessWatchdog` 提前终止 | ❌ 会**倒退**：换成文件后父进程无法在上限处叫停搜索——rg 会跑到底 |
-| ast-grep | JSON 记录 | `ast_grep_max_matches` / 路径 / 模式上限，远低于任何阈值 | ❌ 已经有界 |
-| LSP 客户端 | JSON-RPC 帧 | 协议本身 | ❌ 根本不是文本载荷 |
+| ast-grep（保留库，不再注入） | JSON 记录 | `ast_grep_max_matches` / 路径 / 模式上限，远低于任何阈值 | ❌ 已经有界 |
+| LSP 客户端（保留库，不再注入） | JSON-RPC 帧 | 协议本身 | ❌ 根本不是文本载荷 |
 | `web`（search）/ RAG | 按结果格式化的 HTTP 响应 | 提供方 + 单结果上限 | ❌ 不涉及子进程 |
 | 中间件驱逐（P0-2 / P1-9 / P2-4） | 已在内存中的消息 | 中间件自身的阈值 | ➖ 它不是生产者：运行在工具**之后**，处理的数据已在堆上 |
 

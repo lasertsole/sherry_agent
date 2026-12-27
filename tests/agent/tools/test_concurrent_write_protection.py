@@ -89,6 +89,20 @@ class TestShellWritesAreAccounted:
 
         assert EvidenceLedger.changed_paths("sess-1") == ["a.py"]
 
+    def test_repeated_accounting_does_not_duplicate_stale_rows(self, project: Path) -> None:
+        from agent.tools.pub_base.evidence_ledger import EvidenceLedger
+        from agent.tools.pub_base.shadow_git import ensure_checkpoint
+        from agent.tools.terminal import _record_shell_writes
+
+        ensure_checkpoint("sess-repeat", reason="before_write:terminal:sed")
+        (project / "a.py").write_text("VALUE = 2\n", encoding="utf-8")
+
+        _record_shell_writes("sess-repeat")
+        _record_shell_writes("sess-repeat")
+
+        rows = EvidenceLedger.read_for_session("sess-repeat")
+        assert sum(1 for row in rows if row.get("event") == "stale") == 1
+
     def test_an_unchanged_tree_marks_nothing(self, project: Path) -> None:
         from agent.tools.pub_base.evidence_ledger import EvidenceLedger
         from agent.tools.pub_base.shadow_git import ensure_checkpoint
