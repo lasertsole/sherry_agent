@@ -11,7 +11,7 @@
 import type { AgentWsEvent } from './chat-types';
 import { isHitlInterruptData } from './chat-types';
 import { createWsMessageHandler } from '../ws-message';
-import { emit } from '../mitt';
+import { emitDomainEvent } from './session-event-dispatcher';
 import type { AgentSocketHandlers } from './agent-socket-types';
 import type { ContinueAckPayload, EditAckPayload } from './chat-frame-payloads';
 import { logUtil } from '~/utils/log';
@@ -187,7 +187,7 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
       // a chunk), so the resumable flag rides the done frame — emitted before
       // onDone so the chat slice still sees the streaming turn it decorates.
       if (data.resumable === true) {
-        emit('ws:resumable', { sessionId: data.session_id ?? ctx.sessionId });
+        emitDomainEvent(ctx.sessionId, 'ws:resumable', { sessionId: data.session_id ?? ctx.sessionId });
       }
       ctx.settleResolve(turnMessageIds(ctx, data.message_ids));
       ctx.setActiveTurn(null);
@@ -207,7 +207,7 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
       // `resumable` is set when the interrupted answer is a PURE-TEXT one (no
       // dangling tool calls): the chat row then offers Continue generation.
       if (data.resumable === true) {
-        emit('ws:resumable', { sessionId: data.session_id ?? ctx.sessionId });
+        emitDomainEvent(ctx.sessionId, 'ws:resumable', { sessionId: data.session_id ?? ctx.sessionId });
       }
       ctx.settleResolve(turnMessageIds(ctx, data.message_ids));
       ctx.setActiveTurn(null);
@@ -220,7 +220,7 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
         ok: content.ok === true,
         reason: typeof content.reason === 'string' ? content.reason : null
       };
-      emit('ws:continue_ack', payload);
+      emitDomainEvent(ctx.sessionId, 'ws:continue_ack', payload);
       // Typed per-session hook, parallel to the mitt event (no removal of the
       // existing bus contract); consumers opt in without changing global fanout.
       ctx.handlers.onContinueAck?.(payload);
@@ -237,7 +237,7 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
         reason: typeof content.reason === 'string' ? content.reason : null,
         rollbackSkipped: content.rollback_skipped === true
       };
-      emit('ws:edit_ack', payload);
+      emitDomainEvent(ctx.sessionId, 'ws:edit_ack', payload);
       ctx.handlers.onEditAck?.(payload);
     },
     stream_resume: data => {
@@ -255,7 +255,7 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
         ctx.setSnapshotSeq(snapshotSeq);
         ctx.setSnapshotTurnId(content.turn_id ?? '');
         ctx.markAllReceivedChunk();
-        emit('stream:resumed', {
+        emitDomainEvent(ctx.sessionId, 'stream:resumed', {
           sessionId: data.session_id ?? ctx.sessionId,
           status,
           text: typeof content.text === 'string' ? content.text : '',
@@ -271,19 +271,19 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
       // layer refetch for ended/unknown (gone = nothing to fetch).
       ctx.settleResolve(turnMessageIds(ctx));
       ctx.setActiveTurn(null);
-      emit('stream:resumed', { sessionId: data.session_id ?? ctx.sessionId, status });
+      emitDomainEvent(ctx.sessionId, 'stream:resumed', { sessionId: data.session_id ?? ctx.sessionId, status });
     },
-    todo_updated: data => emit('ws:todo_updated', data),
-    load_warning: data => emit('ws:load_warning', data),
-    taskflow_updated: data => emit('ws:taskflow_updated', data),
-    model_retry: data => emit('ws:model_retry', data),
-    model_download_updated: data => emit('ws:model_download_updated', data),
+    todo_updated: data => emitDomainEvent(ctx.sessionId, 'ws:todo_updated', data),
+    load_warning: data => emitDomainEvent(ctx.sessionId, 'ws:load_warning', data),
+    taskflow_updated: data => emitDomainEvent(ctx.sessionId, 'ws:taskflow_updated', data),
+    model_retry: data => emitDomainEvent(ctx.sessionId, 'ws:model_retry', data),
+    model_download_updated: data => emitDomainEvent(ctx.sessionId, 'ws:model_download_updated', data),
     // Best-effort downgrade notice from `web_search` (the turn keeps streaming);
     // the store renders it as a dismissible banner.
-    search_backend_fallback: data => emit('ws:search_backend_fallback', data),
+    search_backend_fallback: data => emitDomainEvent(ctx.sessionId, 'ws:search_backend_fallback', data),
     // Transient in-chat card (never persisted; see use-system-notice.ts). The
     // full frame rides along so each mounted strip can filter by its session.
-    system_notice: data => emit('ws:system_notice', data)
+    system_notice: data => emitDomainEvent(ctx.sessionId, 'ws:system_notice', data)
   });
   try {
     handler(event);

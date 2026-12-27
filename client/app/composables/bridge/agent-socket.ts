@@ -25,7 +25,7 @@ import type { ChatRequest, HitlResponse, StreamController } from './chat-types';
 import { StreamInterruptedError, WS_RECONNECT_MAX_ATTEMPTS } from './chat-types';
 import type { AgentSocket, AgentSocketHandlers } from './agent-socket-types';
 import { teardownWebSocket } from './transport';
-import { emit } from '../mitt';
+import { acquireSessionDispatcher, emitDomainEvent, releaseSessionDispatcher } from './session-event-dispatcher';
 import { WS_BASE_URL } from '../env';
 import { ensureGatewayToken, withGatewayToken } from '../requestApi';
 import { OutboundQueue } from './agent-socket-queue';
@@ -97,6 +97,8 @@ class SessionAgentSocket implements AgentSocket {
 
   constructor(sessionId: string) {
     this.sessionId = sessionId;
+    // F12/F13: session-scoped dispatcher mirrors events; released in dispose().
+    acquireSessionDispatcher(sessionId);
     this.connect();
   }
 
@@ -203,6 +205,7 @@ class SessionAgentSocket implements AgentSocket {
     // Settle (resolve) rather than reject: teardown must not surface an error.
     this.sends.resolveAll();
     this.stopResolvers.splice(0).forEach(resolve => resolve());
+    releaseSessionDispatcher(this.sessionId);
     const s = this.socket;
     this.socket = null;
     teardownWebSocket(s);
@@ -355,7 +358,7 @@ class SessionAgentSocket implements AgentSocket {
         ws.close();
         return;
       }
-      if (this.attempt > 0) emit('stream:reconnected', { sessionId: this.sessionId });
+      if (this.attempt > 0) emitDomainEvent(this.sessionId, 'stream:reconnected', { sessionId: this.sessionId });
       this.attempt = 0;
       this.reconnectScheduled = false;
       // (Re)send every pending send that has not received a chunk yet; the
@@ -384,7 +387,7 @@ class SessionAgentSocket implements AgentSocket {
       // Auth/policy refusals are terminal: reconnecting only produces the same
       // refusal and hides the real cause (the session/token is gone).
       if (event.code === 4401 || event.code === 4403 || event.code === 1008) {
-        emit('auth:session-lost', undefined);
+        emitDomainEvent(this.sessionId, 'auth:session-lost', undefined);
         this.dispose();
         return;
       }
@@ -399,20 +402,16 @@ class SessionAgentSocket implements AgentSocket {
 
     const inFlight = this.sends.all();
 
-    // A send that already produced chunks is NOT rejected here any more: the
-    // server keeps the turn running, and after the reconnect the page fetches
-    // history + the active-turn snapshot instead of resending the payload — so
-    // nothing is replayed and the content is never duplicated.
+    // Chunk-producing sends are not rejected: the server keeps the turn running
+    // and the page fetches history + snapshot after reconnect (no replay/dup).
     const midStream = inFlight.filter(p => p.receivedChunk);
-    // Sends that never produced a chunk can be re-sent after a reconnect; the
-    // backend dedupes on the client msg_id, so a turn it already started is
-    // never duplicated.
+    // Chunkless sends can be re-sent after reconnect; backend dedupes on msg_id.
     const resumable = inFlight.filter(p => !p.receivedChunk && p.payload);
     const decision = decideReconnect(midStream.length + resumable.length > 0, this.attempt);
 
     if (decision.retrying) {
       this.attempt = decision.attempt;
-      emit('stream:reconnecting', {
+      emitDomainEvent(this.sessionId, 'stream:reconnecting', {
         sessionId: this.sessionId,
         attempt: this.attempt,
         maxAttempts: WS_RECONNECT_MAX_ATTEMPTS
@@ -430,8 +429,8 @@ class SessionAgentSocket implements AgentSocket {
       for (const pending of inFlight) {
         pending.reject(new StreamInterruptedError('WebSocket connection error', pending.receivedChunk));
       }
-      emit('ws:conn-loss', { sessionId: this.sessionId, midStream: midStream.length > 0 });
-      emit('stream:reconnect:failed', { sessionId: this.sessionId });
+      emitDomainEvent(this.sessionId, 'ws:conn-loss', { sessionId: this.sessionId, midStream: midStream.length > 0 });
+      emitDomainEvent(this.sessionId, 'stream:reconnect:failed', { sessionId: this.sessionId });
       this.attempt = decision.attempt;
       this.scheduleReconnect(decision.delayMs);
       return;

@@ -12,6 +12,12 @@ import mitt from 'mitt';
  * - transport / socket lifecycle: `ws:*`, `stream:*`, `auth:session-lost`
  * - session & composer UI signals: `session:*`, `chat:*`
  * The two groups share one bus for now; separating them is F12/F13 work.
+ *
+ * Layering rule (F12/F13): this bus is a transition sink for secondary-domain
+ * frames and socket lifecycle events. New consumers should subscribe to the
+ * session-scoped typed dispatcher in `bridge/session-event-dispatcher.ts`
+ * (or the typed `AgentSocketHandlers` for core chat events); global `emit`
+ * calls are removed per-domain once no global consumer remains.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type WsEventMap = {
