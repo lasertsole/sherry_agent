@@ -203,17 +203,12 @@ def test_blocks_piped_grep(sid: str) -> None:
 
 
 def test_blocks_grep_on_both_main_and_child_profiles(sid: str) -> None:
-    for nudge in (
-        TerminalGate(include_code_intel=False),
-        TerminalGate(code_intel_available=True),
-        TerminalGate(code_intel_available=False),
-    ):
-        calls: list[Any] = []
-        out = nudge.wrap_tool_call(
-            _request("terminal", session_id=sid), _handler(_message("ran"), calls)
-        )
-        assert calls == []
-        assert isinstance(out, ToolMessage) and out.status == "error"
+    calls: list[Any] = []
+    out = TerminalGate().wrap_tool_call(
+        _request("terminal", session_id=sid), _handler(_message("ran"), calls)
+    )
+    assert calls == []
+    assert isinstance(out, ToolMessage) and out.status == "error"
 
 
 def test_rg_call_passes_through_unchanged(sid: str) -> None:
@@ -350,13 +345,10 @@ def test_main_chain_includes_gate(monkeypatch: pytest.MonkeyPatch) -> None:
 
     names = [type(mw).__name__ for mw in chain]
     assert names[-1] == "TerminalGate"
-    nudge = chain[-1]
-    assert isinstance(nudge, TerminalGate)
-    assert nudge._include_code_intel is False
+    assert isinstance(chain[-1], TerminalGate)
 
 
 def test_role_flag_passed() -> None:
     researcher = [mw for mw in _child_chain(FunctionalRole.EXPLORE) if isinstance(mw, TerminalGate)]
 
-    assert len(researcher) == 1 and researcher[0]._role_ok is True
-    assert researcher[0]._include_code_intel is True
+    assert len(researcher) == 1

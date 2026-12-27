@@ -1,4 +1,4 @@
-"""Role isolation: code_intel tools reach RESEARCHER children and nowhere else."""
+"""Retained library: CodeIntel tools are no longer injected into child agents."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-from config.features.agent_side import CODE_INTEL_SEMANTIC
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
 
@@ -50,9 +48,6 @@ def _wiring(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr("models.LLMs.main_llm.max_tokens", 65_536)
     monkeypatch.setattr("models.build_main_llm", lambda *a, **k: SimpleNamespace(kind="main"))
     monkeypatch.setattr("models.build_auxiliary_llm", lambda *a, **k: SimpleNamespace(kind="aux"))
-    # Tool-surface test: force the code-embedder layer on without provisioning
-    # the 612 MB model (construction never loads it, and no search runs here).
-    monkeypatch.setitem(CODE_INTEL_SEMANTIC, "code_intel_semantic_enabled", "on")
     return captured
 
 
@@ -80,75 +75,29 @@ class TestMainAgentHasNoCodeIntel:
         import agent.tools as agent_tools
 
         assert not hasattr(agent_tools, "build_code_intel_tools")
-        source = Path(agent_tools.__file__).read_text(encoding="utf-8")
+        source = Path("agent/tools/__init__.py").read_text(encoding="utf-8")
         assert "code_intel" not in source
 
     def test_agent_tools_package_never_mentions_semantic_search(self) -> None:
-        import agent.tools as agent_tools
 
-        source = Path(agent_tools.__file__).read_text(encoding="utf-8")
+        source = Path("agent/tools/__init__.py").read_text(encoding="utf-8")
         assert "semantic_code_search" not in source
 
 
-class TestResearcherGetsCodeIntel:
-    def test_researcher_child_gets_all_code_intel_tools(self, _wiring: dict) -> None:
-        _build(
-            tools=[_StubTool("read_file")],
-            tool_allow=["read_file"],
-            tool_deny=[],
-            functional_role=_researcher(),
-            model_tier="auxiliary",
-        )
-        names = _tool_names(_wiring)
-        assert CODE_INTEL_NAMES <= names
-        assert SEMANTIC_NAMES <= names
-        assert "read_file" in names
-
-
-class TestLibrarianGetsCodeIntel:
-    def test_librarian_child_gets_all_code_intel_tools(self, _wiring: dict) -> None:
+class TestNoCodeIntelInjection:
+    @pytest.mark.parametrize("role_name", ["executor", "explore"])
+    def test_child_does_not_get_code_intel_tools(self, _wiring: dict, role_name: str) -> None:
         _build(
             tools=[_StubTool("read_file"), _StubTool("terminal")],
-            tool_allow=["read_file", "terminal", "web"],
-            tool_deny=[],
-            functional_role=_role("explore"),
-            model_tier="auxiliary",
-        )
-        names = _tool_names(_wiring)
-        assert CODE_INTEL_NAMES <= names
-        assert SEMANTIC_NAMES <= names
-        assert "read_file" in names
-
-
-class TestWriteRolesGetCodeIntel:
-    @pytest.mark.parametrize("role_name", ["executor", "explore"])
-    def test_write_role_child_gets_code_intel(self, _wiring: dict, role_name: str) -> None:
-        _build(
-            tools=[_StubTool("read_file"), _StubTool("write_file")],
-            tool_allow=["read_file", "write_file", "terminal", "python_repl"],
+            tool_allow=["read_file", "terminal"],
             tool_deny=[],
             functional_role=_role(role_name),
             model_tier="auxiliary",
         )
         names = _tool_names(_wiring)
-        assert CODE_INTEL_NAMES <= names
-        assert SEMANTIC_NAMES <= names
-
-
-class TestReadOnlyRoleGetsCodeIntel:
-    def test_librarian_child_gets_code_intel(self, _wiring: dict) -> None:
-        # The reviewer role was removed; the read-only librarian is its closest
-        # legal replacement and, like every remaining role, receives code intel.
-        _build(
-            tools=[_StubTool("read_file"), _StubTool("terminal")],
-            tool_allow=["read_file", "terminal"],
-            tool_deny=[],
-            functional_role=_role("explore"),
-            model_tier="auxiliary",
-        )
-        names = _tool_names(_wiring)
-        assert CODE_INTEL_NAMES <= names
-        assert SEMANTIC_NAMES <= names
+        assert CODE_INTEL_NAMES.isdisjoint(names)
+        assert SEMANTIC_NAMES.isdisjoint(names)
+        assert "read_file" in names
 
 
 def _researcher():

@@ -4,6 +4,10 @@
 
 > 이 문서는 [서브에이전트 시스템 README](../../agent/tools/subagent/README.ko.md)와 [서브에이전트 설계 페이지](../subagent/README.ko.md)의 설계 계층 자매편입니다. 전자는 spawn 파이프라인, 역할별 도구 정책, `sessions_*` 도구의 런타임과 API 레퍼런스이고, 후자는 두 축 역할 모델(깊이 역할 × 기능 역할)을 설명합니다. 이 페이지는 그 역할들이 사용하는 코드 검색 프레임워크——tree-sitter 심볼 인덱스, ast-grep 구조 검색과 재작성, LSP 정밀 검색 도구, 임베딩 기반 시맨틱 코드 검색——를 기록합니다.
 
+> **런타임 상태(2026-12-27):** 에이전트용 CodeIntel/LSP/ast-grep/semantic 도구는 더 이상 자식 에이전트에 주입되지 않습니다. `search_files`(ripgrep)와 `read_file`이 기본 검색 면입니다. 평가용 `prebuild_code_intel_index`, `TerminalGate`의 rg 조언, 쓰기 시 `lsp_sync`, 자동 diagnostics reminder는 제거되었습니다. `CodeIndexer`와 아래 모듈은 `code_wiki` / graph 소비자와 테스트를 위한 라이브러리 코드로 남아 있습니다.
+
+평가 사전 빌드와 TerminalGate의 rg 조언은 제거되었습니다. 에이전트용 CodeIntel 도구는 주입되지 않으며 검색 면은 `search_files` / rg + `read_file`입니다. `CodeIndexer`는 `code_wiki` / graph 소비자를 위한 라이브러리 코드로 남아 있습니다.
+
 사실 출처: `agent/tools/code_intel/**`, `config/features/agent_side/code_intel.py`, `config/features/agent_side/code_intel_semantic.py`, `config/features/agent_side/ast_grep.py`, `config/features/agent_side/lsp.py`, `config/path.py`, `agent/tools/subagent/types/functional_role.py`, `agent/tools/subagent/spawn/core.py`, `agent/tools/subagent/spawn/system_prompt.py`, `agent/tools/subagent/roles/definitions/executor/AGENTS.md`, `agent/middlewares/subagent_tool_role_gate/core.py`. 아래의 모든 서술은 이 코드에 대해 검증되었습니다.
 
 ## 목차
@@ -30,7 +34,7 @@ Code Intel은 다섯 가지 검색 엔진으로 코드 이해 질문에 답하�
 |------|-------------|------|-----------|
 | **키워드 검색** | 이 리터럴이나 정규식이 어디에 나타나는가——내용인가, 파일 이름인가? | `search_files` | 메인 에이전트 + `executor` / `explore` |
 | **Tree-sitter 심볼 인덱스** | 심볼은 어디에 정의되고 누가 호출하는가? | `explore`, `callers`, `callees`, `impact`, `path` | 모든 자식 에이전트(`executor` / `explore`) |
-| **ast-grep** | 어떤 코드가 이 구조 형태를 가지며 어떻게 재작성하는가? | `ast_grep_search`, `ast_grep_rewrite` | 모든 서브에이전트 |
+| **ast-grep** | 어떤 코드가 이 구조 형태를 가지며 어떻게 재작성하는가? | `ast_grep_search`, `ast_grep_rewrite` | 주입 안 함 |
 | **LSP** | 타입 검사기는 이 위치에 대해 무엇을 아는가? | `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_hover`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` | 모든 자식 에이전트(`executor` / `explore`) |
 | **시맨틱 검색** | 이 개념을 구현한 코드는 무엇인가? | `semantic_code_search` | 모든 자식 에이전트(`executor` / `explore`) |
 
@@ -216,18 +220,18 @@ server 테이블은 쿼리마다 세 계층에서 조립됩니다: 내장 `LSP["
 
 ## 🧭 역할 모델과 도구 면
 
-평가 드라이버는 첫 턴 전에 인덱스를 데웁니다: `evals/shared/code_intel_index.py::prebuild_code_intel_index()`가 컨테이너 스위트용 `<project_root>/.sherry/codeintel/index.db`를, 또는 로컬 드라이버용으로 `SHERRY_CODE_INTEL_DB`로 전달되는 작업 로컬 DB를 구축합니다. 인덱스가 데워져 있어도 모델은 기본으로 rg를 사용하므로, code-intel 도구와 기존 인덱스를 가진 자식에서는 `TerminalGate`가 심볼/임포트/호출 검색처럼 보이는 rg 명령 결과 뒤에 `explore` / `callers` / `callees` / `impact`를 가리키는 조언을 덧붙입니다. rg 명령은 계속 실행되고 메인(`include_code_intel=False`)은 이 조언을 받지 않습니다.
+에이전트용 CodeIntel/LSP/ast-grep/semantic 도구는 자식 에이전트에 **주입되지 않습니다**. 두 기능 모드는 공통 `search_files`(ripgrep) / `read_file` / `terminal`에 더해 `execute_code`(PTC), 프라이빗 `notes` / `notes_inspect`, spawn, opt-in 협업 도구를 사용합니다. 남아 있는 CodeIndexer/query/LSP/ast-grep/semantic 모듈은 `code_wiki` / graph 소비자와 테스트를 위한 라이브러리 코드입니다.
 
-역할 통합 후(`agent/tools/subagent/types/functional_role.py`)에는 별도 code-intel 역할 목록이 없습니다: 두 모드 모두 자식 조립 시(`agent/tools/subagent/spawn/child_agent_factory.py`) 전체 code-intel 스위트를 받으며, 쓰기 도구는 `SubagentToolRoleGate`가 실행 시 강제합니다:
+역할 통합 후(`agent/tools/subagent/types/functional_role.py`)에도 별도 code-intel 역할 목록은 없으며, 자식 조립(`agent/tools/subagent/spawn/child_agent_factory.py`)은 CodeIntel/LSP/ast-grep 도구를 주입하지 않습니다. `SubagentToolRoleGate`는 `metadata["subagent_roles"]`를 가진 등록 도구(PTC, 협업 도구 등)에 대해 실행 시 게이트를 유지합니다:
 
 | 기능 모드 | Tree-sitter 스위트 | LSP 도구 | ast-grep 검색 | ast-grep 재작성 / LSP 적용 |
 |----------|------------------|----------|---------------|--------------------------|
-| `executor` | 있음 | 있음 | 있음 | 있음 |
-| `explore` | 있음 | 있음 | 있음 | 미리보기/기본값만 허용, 아니면 거부 |
+| `executor` | 주입 안 함 | 주입 안 함 | 주입 안 함 | 주입 안 함 |
+| `explore` | 주입 안 함 | 주입 안 함 | 주입 안 함 | 주입 안 함 |
 
-두 모드는 같은 주입 도구와 같은 시스템 프롬프트를 공유합니다(별도 역할 전환 HumanMessage가 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` 라벨을 전달하며 태스크 메시지에는 넣지 않음). `explore`는 미리보기 인자만 넘길 수 있습니다: `SubagentToolRoleGate`가 `lsp_rename(dry_run=False)`, `lsp_format(write=True)`, executor 전용 도구를 거부합니다. 가벼운 조회는 직접 하고, 무거운 다단계 조사는 spawn한 `explore` 자식에 맡깁니다. 단일 홉 spawn allow-list는 그대로입니다(code-intel은 로컬 분석이며 자식을 spawn하지 않음).
+두 모드는 같은 시스템 프롬프트를 공유합니다(별도 역할 전환 HumanMessage가 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` 라벨을 전달하며 태스크 메시지에는 넣지 않음). 가벼운 조회는 `search_files` / rg + `read_file`을 사용하고, 무거운 다단계 조사는 spawn한 `explore` 자식에 맡깁니다. 단일 홉 spawn allow-list는 그대로입니다.
 
-메인 에이전트는 이 표 밖에 전혀 있습니다: 빌더는 `_MAIN_TOOLS_BUILDERS`에 결코 추가되지 않으며, 격리 테스트가 `build_lsp_tools`의 부재를 그 목록과 `agent.tools` 네임스페이스 양쪽에서 주장합니다. `agent/tools/subagent/roles/definitions/executor/AGENTS.md`의 공유 정의는 의도된 연구 워크플로——필요 시 `terminal`로 클론하고, `explore`와 `semantic_code_search`로 인덱싱·검색하고, 영구 링크로 답하기——를 기록합니다. `search_files`는 키워드 검색 면으로 메인 도구(`_MAIN_TOOLS_BUILDERS`에 포함)이고 자식도 사용할 수 있어, 메인 에이전트와 자식이 공유하는 유일한 검색 면입니다. 두 축 역할 모델(깊이 역할 × 기능 모드)은 [서브에이전트 설계 페이지](../subagent/README.ko.md)에, 공유 도구 면은 [서브에이전트 시스템 README](../../agent/tools/subagent/README.ko.md)에 있습니다.
+메인 에이전트도 라이브러리 래퍼를 보지 못합니다: 빌더는 `_MAIN_TOOLS_BUILDERS`에 추가되지 않습니다. `search_files`는 키워드 검색 면으로 메인 도구(`_MAIN_TOOLS_BUILDERS`에 포함)이고 자식도 사용할 수 있어, 메인 에이전트와 자식이 공유하는 유일한 검색 면입니다. 두 축 역할 모델(깊이 역할 × 기능 모드)은 [서브에이전트 설계 페이지](../subagent/README.ko.md)에, 공유 도구 면은 [서브에이전트 시스템 README](../../agent/tools/subagent/README.ko.md)에 있습니다.
 
 ## ⚙️ 설정
 
@@ -238,7 +242,7 @@ server 테이블은 쿼리마다 세 계층에서 조립됩니다: 내장 `LSP["
 | `AST_GREP` | `config/features/agent_side/ast_grep.py` | 고정 `0.43.0`, 50 일치, 16 KiB 패턴, 30초 실행 타임아웃, 64 경로, 60초 프로비저닝 타임아웃, 5초 버전 프로브 |
 | `LSP` | `config/features/agent_side/lsp.py` | 요청 10초, 시작 15초, 진단 15초, 동시 서버 3, 유휴 종료 300초, 50 결과, 열린 파일 32, 파일당 1 MB, 자동 설치 꺼짐 |
 | `RIPGREP` | `config/features/agent_side/ripgrep.py` | enabled, `SHERRY_RG_PATH`, runtime 디렉터리, 5초 버전 프로브, 5초 / 5초 회수 유예. 스캔 예산과 매치 상한은 `TOOLS_TIMEOUTS` |
-| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | 실행 시 metadata `subagent_roles`; `executor` / `explore` 모두 공유 code-intel 도구 면을 받음 |
+| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | 실행 시 metadata `subagent_roles`; CodeIntel 도구는 주입되지 않음 | |
 
 인덱스 데이터베이스는 **세션의 프로젝트 디렉터리**를 따릅니다: spawn 시 `<project_root>/.sherry/codeintel/index.db`에 인덱싱하므로(`agent/tools/code_intel/roots.py::index_db_for_root`), 프로젝트를 번갈아 써도 하나의 공유 인덱스를 다시 만들지 않습니다(저장되는 경로는 프로젝트 상대 경로라 루트를 넘나들면 충돌합니다). 프로젝트 루트가 없는 호출은 공유 `CODE_INTEL_DIR / "index.db"`(`config/path.py`의 `CODE_INTEL_DIR = APP_HOME / ".codeintel"`)로 폴백하고, `code_intel_index_db_path`가 명시적으로 고정하며, `SHERRY_CODE_INTEL_DB`가 호출 시 경로를 덮어씁니다(`SHERRY_CODE_INTEL_ROOT`는 루트를 덮어씀).
 

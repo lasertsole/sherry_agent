@@ -458,12 +458,12 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 | `FunctionalRole` | 用途 | `model_tier` | 共享工具面 |
 |------|------|--------------|------------|
-| `executor` | 默认 worker；可写实现与命令执行；可额外派生 `explore` 子代理 | `auxiliary` | 全部子代理工具（写、patch、terminal、python_repl、execute_code、代码智能/LSP、ast-grep、spawn、协调） |
-| `explore` | 只读代码库/网络调研 | `auxiliary` | 同一注册工具面；运行时门控拒绝 `write_file`、`patch_file`、`python_repl`、`execute_code` 以及会写入的 `lsp_rename(dry_run=False)` / `lsp_format(write=True)` |
+| `executor` | 默认 worker；可写实现与命令执行；可额外派生 `explore` 子代理 | `auxiliary` | 全部子代理工具（写、patch、terminal、python_repl、execute_code、notes/notes_inspect、spawn、协调） |
+| `explore` | 只读代码库/网络调研 | `auxiliary` | 同一注册工具面；运行时门控拒绝 `write_file`、`patch_file`、`python_repl`、`execute_code` |
 
 旧名 `general` → `executor`、`researcher` / `librarian` → `explore` 会在各输入边界归一化（`FunctionalRole.migrate_role_name`、spawn 校验、注册表反序列化、技能 `roles:` 归一化）。
 
-**共享工具面与运行时门控。** 两种模式都获得 ast-grep 结构工具、tree-sitter 代码智能套件、全部九个 LSP 工具（含 `lsp_hover`）、`execute_code`（PTC）、spawn 与可选协调工具。工具携带 `metadata["subagent_roles"]`（`["executor"]`、`["executor", "explore"]` 或缺省 = 两者可用）；`SubagentToolRoleGate` 从状态寄存器读取当前模式，拒绝时返回包含当前模式与适配角色的错误。`lsp_rename` 与 `lsp_format` 在两种模式下默认仍为预览；`lsp_diagnostics` 等待异步诊断通知，`lsp_status` 只报告可用性。
+**共享工具面与运行时门控。** 两种模式都获得 `search_files`/rg、`read_file`、`terminal`、`execute_code`（PTC）、私有 `notes`/`notes_inspect`、spawn 与可选协调工具；面向模型的 CodeIntel/LSP/ast-grep/semantic 工具不再注入。工具携带 `metadata["subagent_roles"]`（`["executor"]`、`["executor", "explore"]` 或缺省 = 两者可用）；`SubagentToolRoleGate` 从状态寄存器读取当前模式，拒绝时返回包含当前模式与适配角色的错误。
 
 **定义位置。** 内置定义位于 `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`（`executor` 为共享双模式定义，`explore` 复用）；可用 `workspace/subagent_roles/<name>/AGENTS.md` 覆盖。解析顺序为**覆盖 → 包内默认 → 无**。每个文件携带 YAML frontmatter（`name`、`description`、`model_tier`、`tools`）及追加到提示词的正文；`tools: inherit` 解析为全部工具。
 
@@ -473,7 +473,7 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 **系统提示词。** 两种模式加载同一 `executor` 定义，追加正文为 `## Role Instructions`，并在任务消息前发出独立的角色切换 HumanMessage 承载 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`（压缩摘要时过滤）；系统提示词与模式无关且跨模式缓存稳定，任务消息本身不带模式标签。其静态前缀还包含 `## Notes (private model-only state)`，说明按会话隔离的 `notes` / `notes_inspect` 工具。
 
-**工具策略。** 两种模式共享完整注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门约束。写/PTC/LSP 写操作由 `SubagentToolRoleGate` 按 `metadata["subagent_roles"]` 在运行时强制，不靠对 EXPLORE 隐藏工具。`todo` 两种模式都可用。私有的 `notes`（write/append）与 `notes_inspect`（read/search/list）工具也在两种模式下可用；文件保存在 `APP_HOME/plan_notes/<session>/`，压缩后以 4 KB thread hint 恢复。
+**工具策略。** 两种模式共享完整注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门约束。写/PTC 操作由 `SubagentToolRoleGate` 按 `metadata["subagent_roles"]` 在运行时强制，不靠对 EXPLORE 隐藏工具。`todo` 两种模式都可用。私有的 `notes`（write/append）与 `notes_inspect`（read/search/list）工具也在两种模式下可用；文件保存在 `APP_HOME/plan_notes/<session>/`，压缩后以 4 KB thread hint 恢复。
 
 **能力遏制。** `SPAWN_ALLOWED_CHILD_ROLES` 允许 `executor → {executor, explore}` 与 `explore → {explore}`；缺席条目只同模式，`MAIN` 不受限。不被允许的模式被拒绝并给出允许集合：`Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 单跳不变量仍成立：写模式不能经由只读模式到达写模式。
 

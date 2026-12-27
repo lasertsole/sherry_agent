@@ -176,6 +176,14 @@
       "asserting": 7,
       "tests": 7
     },
+    "tests/agent/middlewares/heartbeat_staleness/test_loop_watchdog.py": {
+      "asserting": 4,
+      "tests": 4
+    },
+    "tests/agent/middlewares/heartbeat_staleness/test_tool_timeout.py": {
+      "asserting": 5,
+      "tests": 5
+    },
     "tests/agent/middlewares/humanInTheLoop/test_approval_persistence.py": {
       "asserting": 14,
       "tests": 14
@@ -240,6 +248,10 @@
       "asserting": 12,
       "tests": 12
     },
+    "tests/agent/middlewares/message_persistence/test_child_persistence_cleanup.py": {
+      "asserting": 4,
+      "tests": 4
+    },
     "tests/agent/middlewares/message_persistence/test_compression_no_persistence.py": {
       "asserting": 4,
       "tests": 4
@@ -255,6 +267,10 @@
     "tests/agent/middlewares/path_guard/test_command_path_screen.py": {
       "asserting": 15,
       "tests": 15
+    },
+    "tests/agent/middlewares/path_guard/test_hard_deny.py": {
+      "asserting": 6,
+      "tests": 6
     },
     "tests/agent/middlewares/safety_filter/test_middlewares.py": {
       "asserting": 15,
@@ -301,8 +317,8 @@
       "tests": 7
     },
     "tests/agent/middlewares/test_completion_drain_gate.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 10,
+      "tests": 10
     },
     "tests/agent/middlewares/test_compression_background_reviews.py": {
       "asserting": 2,
@@ -339,6 +355,10 @@
     "tests/agent/middlewares/test_compression_todo_update.py": {
       "asserting": 33,
       "tests": 33
+    },
+    "tests/agent/middlewares/test_cross_middleware_public_contracts.py": {
+      "asserting": 2,
+      "tests": 2
     },
     "tests/agent/middlewares/test_current_time_reminder.py": {
       "asserting": 2,
@@ -415,10 +435,6 @@
     "tests/agent/middlewares/test_llm_retry_events.py": {
       "asserting": 1,
       "tests": 2
-    },
-    "tests/agent/middlewares/test_lsp_diagnostics_reminder.py": {
-      "asserting": 4,
-      "tests": 4
     },
     "tests/agent/middlewares/test_lt5_memory_backflow.py": {
       "asserting": 5,
@@ -533,8 +549,8 @@
       "tests": 15
     },
     "tests/agent/middlewares/test_session_state_cleanup.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 5,
+      "tests": 5
     },
     "tests/agent/middlewares/test_skill_review.py": {
       "asserting": 18,
@@ -573,8 +589,8 @@
       "tests": 6
     },
     "tests/agent/middlewares/test_subagent_task_anchor.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 11,
+      "tests": 11
     },
     "tests/agent/middlewares/test_subagent_tool_role_gate.py": {
       "asserting": 6,
@@ -616,6 +632,10 @@
       "asserting": 15,
       "tests": 15
     },
+    "tests/agent/middlewares/test_sync_async_bridge.py": {
+      "asserting": 2,
+      "tests": 2
+    },
     "tests/agent/middlewares/test_system_prompt_session_guard.py": {
       "asserting": 3,
       "tests": 3
@@ -644,17 +664,13 @@
       "asserting": 8,
       "tests": 8
     },
-    "tests/agent/middlewares/test_terminal_gate_rg_nudge.py": {
-      "asserting": 8,
-      "tests": 8
-    },
     "tests/agent/middlewares/test_thinking_control.py": {
       "asserting": 42,
       "tests": 42
     },
     "tests/agent/middlewares/test_token_budget.py": {
-      "asserting": 33,
-      "tests": 33
+      "asserting": 34,
+      "tests": 34
     },
     "tests/agent/middlewares/test_token_limit_continuation.py": {
       "asserting": 44,
@@ -665,8 +681,8 @@
       "tests": 5
     },
     "tests/agent/middlewares/test_tool_guardrails.py": {
-      "asserting": 53,
-      "tests": 54
+      "asserting": 55,
+      "tests": 56
     },
     "tests/agent/middlewares/test_tool_media_compress.py": {
       "asserting": 3,
@@ -753,8 +769,8 @@
       "tests": 24
     },
     "tests/agent/test_graph_wrappers.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 9,
+      "tests": 9
     },
     "tests/agent/test_plan_notes_fork.py": {
       "asserting": 1,
@@ -773,8 +789,8 @@
       "tests": 7
     },
     "tests/agent/test_state_port_high_risk_placeholder.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 4,
+      "tests": 4
     },
     "tests/agent/test_state_port_marker_and_truncate.py": {
       "asserting": 7,
@@ -787,6 +803,50 @@
     "tests/agent/test_trajectory_events.py": {
       "asserting": 3,
       "tests": 3
+    },
+    "tests/agent/tools/board/test_board_access.py": {
+      "asserting": 2,
+      "tests": 2
+    },
+    "tests/agent/tools/board/test_board_artifacts.py": {
+      "asserting": 3,
+      "tests": 3
+    },
+    "tests/agent/tools/board/test_board_context.py": {
+      "asserting": 4,
+      "tests": 4
+    },
+    "tests/agent/tools/board/test_board_coordination_boundary.py": {
+      "asserting": 1,
+      "tests": 1
+    },
+    "tests/agent/tools/board/test_board_scope.py": {
+      "asserting": 2,
+      "tests": 2
+    },
+    "tests/agent/tools/board/test_board_tools.py": {
+      "asserting": 3,
+      "tests": 3
+    },
+    "tests/agent/tools/board/test_dispatcher.py": {
+      "asserting": 6,
+      "tests": 6
+    },
+    "tests/agent/tools/board/test_spawn_bridge.py": {
+      "asserting": 3,
+      "tests": 3
+    },
+    "tests/agent/tools/board/test_store_sqlite.py": {
+      "asserting": 5,
+      "tests": 5
+    },
+    "tests/agent/tools/board/test_sweeper_integration.py": {
+      "asserting": 2,
+      "tests": 2
+    },
+    "tests/agent/tools/board/test_workflow.py": {
+      "asserting": 4,
+      "tests": 4
     },
     "tests/agent/tools/code_intel/ast_grep/test_ast_grep_e2e.py": {
       "asserting": 6,
@@ -901,8 +961,8 @@
       "tests": 15
     },
     "tests/agent/tools/code_intel/test_integration.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 4,
+      "tests": 4
     },
     "tests/agent/tools/code_intel/test_query.py": {
       "asserting": 10,
@@ -957,8 +1017,8 @@
       "tests": 7
     },
     "tests/agent/tools/file_tools/test_patch_file_patch_mode.py": {
-      "asserting": 21,
-      "tests": 21
+      "asserting": 20,
+      "tests": 20
     },
     "tests/agent/tools/file_tools/test_patch_parser.py": {
       "asserting": 16,
@@ -1049,12 +1109,12 @@
       "tests": 20
     },
     "tests/agent/tools/ldw/test_scripts.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 5,
+      "tests": 5
     },
     "tests/agent/tools/ldw/test_taskflow_adapter.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 4,
+      "tests": 4
     },
     "tests/agent/tools/ldw/test_tool.py": {
       "asserting": 12,
@@ -1109,8 +1169,8 @@
       "tests": 6
     },
     "tests/agent/tools/ptc/test_rpc_server.py": {
-      "asserting": 10,
-      "tests": 10
+      "asserting": 11,
+      "tests": 11
     },
     "tests/agent/tools/ptc/test_runner.py": {
       "asserting": 12,
@@ -1119,6 +1179,10 @@
     "tests/agent/tools/ptc/test_runner_hardening.py": {
       "asserting": 5,
       "tests": 5
+    },
+    "tests/agent/tools/ptc/test_runner_kill.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/agent/tools/ptc/test_sandbox_integration.py": {
       "asserting": 6,
@@ -1185,8 +1249,8 @@
       "tests": 9
     },
     "tests/agent/tools/pub_base/test_lsp_write_format.py": {
-      "asserting": 9,
-      "tests": 9
+      "asserting": 6,
+      "tests": 6
     },
     "tests/agent/tools/pub_base/test_path_utils.py": {
       "asserting": 87,
@@ -1197,8 +1261,8 @@
       "tests": 5
     },
     "tests/agent/tools/pub_base/test_process_reap.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 10,
+      "tests": 10
     },
     "tests/agent/tools/pub_base/test_pub_base_shared.py": {
       "asserting": 8,
@@ -1356,9 +1420,17 @@
       "asserting": 4,
       "tests": 4
     },
+    "tests/agent/tools/subagent/registry/test_registry_module_contract.py": {
+      "asserting": 3,
+      "tests": 3
+    },
     "tests/agent/tools/subagent/registry/test_run_queries.py": {
       "asserting": 4,
       "tests": 4
+    },
+    "tests/agent/tools/subagent/registry/test_run_view.py": {
+      "asserting": 9,
+      "tests": 9
     },
     "tests/agent/tools/subagent/registry/test_sweeper_wiring.py": {
       "asserting": 2,
@@ -1433,8 +1505,8 @@
       "tests": 2
     },
     "tests/agent/tools/subagent/test_chain_session_continuation.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 4,
+      "tests": 4
     },
     "tests/agent/tools/subagent/test_chain_session_schema_reuse.py": {
       "asserting": 2,
@@ -1452,21 +1524,17 @@
       "asserting": 1,
       "tests": 1
     },
-    "tests/agent/tools/subagent/test_code_intel_researcher_e2e.py": {
-      "asserting": 1,
-      "tests": 1
-    },
     "tests/agent/tools/subagent/test_completion_cleanup.py": {
-      "asserting": 10,
-      "tests": 10
+      "asserting": 11,
+      "tests": 11
     },
     "tests/agent/tools/subagent/test_completion_coalesce.py": {
       "asserting": 5,
       "tests": 5
     },
     "tests/agent/tools/subagent/test_completion_drain.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 6,
+      "tests": 6
     },
     "tests/agent/tools/subagent/test_completion_judge.py": {
       "asserting": 16,
@@ -1483,6 +1551,10 @@
     "tests/agent/tools/subagent/test_control.py": {
       "asserting": 8,
       "tests": 8
+    },
+    "tests/agent/tools/subagent/test_current_task_snapshot_state.py": {
+      "asserting": 3,
+      "tests": 3
     },
     "tests/agent/tools/subagent/test_delegate.py": {
       "asserting": 29,
@@ -1501,8 +1573,8 @@
       "tests": 7
     },
     "tests/agent/tools/subagent/test_delivery_v3.py": {
-      "asserting": 19,
-      "tests": 19
+      "asserting": 20,
+      "tests": 20
     },
     "tests/agent/tools/subagent/test_event_bus.py": {
       "asserting": 5,
@@ -1713,8 +1785,8 @@
       "tests": 2
     },
     "tests/agent/tools/subagent/test_spawn.py": {
-      "asserting": 72,
-      "tests": 72
+      "asserting": 75,
+      "tests": 75
     },
     "tests/agent/tools/subagent/test_spawn_direct_e2e.py": {
       "asserting": 4,
@@ -1873,8 +1945,8 @@
       "tests": 13
     },
     "tests/agent/tools/taskflow/test_evidence_collector.py": {
-      "asserting": 41,
-      "tests": 41
+      "asserting": 45,
+      "tests": 45
     },
     "tests/agent/tools/taskflow/test_evidence_concurrent.py": {
       "asserting": 2,
@@ -1909,12 +1981,16 @@
       "tests": 9
     },
     "tests/agent/tools/taskflow/test_finish_gate.py": {
-      "asserting": 21,
-      "tests": 21
+      "asserting": 27,
+      "tests": 27
     },
     "tests/agent/tools/taskflow/test_flow_status_matrix.py": {
       "asserting": 3,
       "tests": 3
+    },
+    "tests/agent/tools/taskflow/test_fork_compression.py": {
+      "asserting": 13,
+      "tests": 13
     },
     "tests/agent/tools/taskflow/test_gate_retry_e2e.py": {
       "asserting": 1,
@@ -1940,13 +2016,17 @@
       "asserting": 4,
       "tests": 4
     },
+    "tests/agent/tools/taskflow/test_plan_guard.py": {
+      "asserting": 9,
+      "tests": 9
+    },
     "tests/agent/tools/taskflow/test_plan_notes_chain_cleanup.py": {
       "asserting": 1,
       "tests": 1
     },
     "tests/agent/tools/taskflow/test_plan_replan_loop.py": {
-      "asserting": 34,
-      "tests": 34
+      "asserting": 41,
+      "tests": 41
     },
     "tests/agent/tools/taskflow/test_progress_push.py": {
       "asserting": 13,
@@ -2004,6 +2084,10 @@
       "asserting": 12,
       "tests": 12
     },
+    "tests/agent/tools/taskflow/test_source_task_constraints.py": {
+      "asserting": 3,
+      "tests": 3
+    },
     "tests/agent/tools/taskflow/test_step_graph.py": {
       "asserting": 23,
       "tests": 23
@@ -2033,8 +2117,8 @@
       "tests": 1
     },
     "tests/agent/tools/taskflow/test_synthesize.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 13,
+      "tests": 13
     },
     "tests/agent/tools/taskflow/test_synthesize_e2e.py": {
       "asserting": 6,
@@ -2045,8 +2129,8 @@
       "tests": 5
     },
     "tests/agent/tools/taskflow/test_taskflow_dispatch.py": {
-      "asserting": 15,
-      "tests": 15
+      "asserting": 16,
+      "tests": 16
     },
     "tests/agent/tools/taskflow/test_taskflow_list.py": {
       "asserting": 11,
@@ -2401,8 +2485,8 @@
       "tests": 11
     },
     "tests/channels/test_manager_lifecycle.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 8,
+      "tests": 8
     },
     "tests/checks/test_check_assertion_coverage.py": {
       "asserting": 11,
@@ -2439,6 +2523,10 @@
     "tests/checks/test_check_scenario_coverage.py": {
       "asserting": 4,
       "tests": 4
+    },
+    "tests/checks/test_check_structure_debt.py": {
+      "asserting": 5,
+      "tests": 5
     },
     "tests/checks/test_ratchet_common.py": {
       "asserting": 12,
@@ -2868,10 +2956,6 @@
       "asserting": 29,
       "tests": 29
     },
-    "tests/evals/test_code_intel_index.py": {
-      "asserting": 2,
-      "tests": 2
-    },
     "tests/evals/test_code_wiki_suite.py": {
       "asserting": 10,
       "tests": 10
@@ -2885,8 +2969,8 @@
       "tests": 5
     },
     "tests/evals/test_deepswe.py": {
-      "asserting": 11,
-      "tests": 11
+      "asserting": 12,
+      "tests": 12
     },
     "tests/evals/test_deepswe_cache_health.py": {
       "asserting": 22,
@@ -2945,8 +3029,8 @@
       "tests": 16
     },
     "tests/evals/test_diagnostics.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 6,
+      "tests": 6
     },
     "tests/evals/test_drive_cancelled.py": {
       "asserting": 4,
@@ -2973,8 +3057,8 @@
       "tests": 7
     },
     "tests/evals/test_external_bench.py": {
-      "asserting": 23,
-      "tests": 23
+      "asserting": 27,
+      "tests": 27
     },
     "tests/evals/test_graph_rag_corpus.py": {
       "asserting": 10,
@@ -2989,8 +3073,8 @@
       "tests": 8
     },
     "tests/evals/test_local_driver.py": {
-      "asserting": 16,
-      "tests": 16
+      "asserting": 17,
+      "tests": 17
     },
     "tests/evals/test_memory_agent_bench.py": {
       "asserting": 9,
@@ -3253,8 +3337,8 @@
       "tests": 2
     },
     "tests/models/daemon/test_base.py": {
-      "asserting": 33,
-      "tests": 33
+      "asserting": 35,
+      "tests": 35
     },
     "tests/models/embed_model/text/test_embed_daemon.py": {
       "asserting": 13,
@@ -3604,6 +3688,10 @@
       "asserting": 6,
       "tests": 6
     },
+    "tests/runtime/test_session_scope.py": {
+      "asserting": 7,
+      "tests": 7
+    },
     "tests/runtime/test_skill_notice.py": {
       "asserting": 5,
       "tests": 5
@@ -3711,6 +3799,10 @@
     "tests/scripts/test_incremental_typecheck.py": {
       "asserting": 6,
       "tests": 6
+    },
+    "tests/scripts/test_robyn_client_guard.py": {
+      "asserting": 2,
+      "tests": 2
     },
     "tests/scripts/test_run_tests_split.py": {
       "asserting": 7,
@@ -3913,8 +4005,8 @@
       "tests": 6
     },
     "tests/server/service/test_session_cleanup_service.py": {
-      "asserting": 11,
-      "tests": 12
+      "asserting": 12,
+      "tests": 13
     },
     "tests/server/service/test_session_dir_sweep.py": {
       "asserting": 10,
@@ -3945,8 +4037,8 @@
       "tests": 45
     },
     "tests/server/service/test_startup_port.py": {
-      "asserting": 2,
-      "tests": 2
+      "asserting": 3,
+      "tests": 3
     },
     "tests/server/service/test_stream_diag.py": {
       "asserting": 13,
@@ -3957,8 +4049,8 @@
       "tests": 7
     },
     "tests/server/service/test_stream_turn_id.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 4,
+      "tests": 4
     },
     "tests/server/service/test_subagent_session_purge.py": {
       "asserting": 5,
@@ -4053,12 +4145,16 @@
       "tests": 4
     },
     "tests/server/test_graceful_shutdown.py": {
-      "asserting": 10,
-      "tests": 10
+      "asserting": 14,
+      "tests": 14
     },
     "tests/server/test_http_helpers.py": {
       "asserting": 10,
       "tests": 10
+    },
+    "tests/server/test_loop_watchdog_startup.py": {
+      "asserting": 2,
+      "tests": 2
     },
     "tests/server/test_model_roles_service.py": {
       "asserting": 7,
@@ -4119,6 +4215,10 @@
     "tests/server/test_token_budget_settings.py": {
       "asserting": 15,
       "tests": 15
+    },
+    "tests/server/test_trajectory_store_concurrency.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/server/test_user_terminal.py": {
       "asserting": 11,

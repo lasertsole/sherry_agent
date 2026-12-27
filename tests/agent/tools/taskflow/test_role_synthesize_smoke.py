@@ -37,7 +37,6 @@ from agent.tools.subagent.spawn.core import (
 from agent.tools.subagent.types import FunctionalRole, SubagentSessionRole
 from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.config import StepStatus
-from config.features.agent_side import CODE_INTEL_SEMANTIC
 from agent.tools.taskflow.registry import store_sqlite
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(120)]
@@ -98,9 +97,6 @@ def _wiring(monkeypatch):
     monkeypatch.setattr("models.LLMs.main_llm.max_tokens", 65_536)
     monkeypatch.setattr("models.build_main_llm", lambda *a, **k: main_llm)
     monkeypatch.setattr("models.build_auxiliary_llm", lambda *a, **k: aux_llm)
-    # Tool-surface test: force the code-embedder layer on without provisioning
-    # the weights (construction never loads them, and no search runs here).
-    monkeypatch.setitem(CODE_INTEL_SEMANTIC, "code_intel_semantic_enabled", "on")
     captured["main_llm"] = main_llm
     captured["aux_llm"] = aux_llm
     return captured
@@ -188,15 +184,8 @@ def test_role_driven_spawn_chain_smoke(_captured_lane, _wiring, monkeypatch):
     assert _wiring["model"] is _wiring["aux_llm"]
     names = {t.name for t in _wiring["tools"]}
     assert {"read_file", "search_files", "terminal", "web", "python_repl", "write_file"} <= names
-    assert {
-        "explore",
-        "callers",
-        "callees",
-        "impact",
-        "lsp_goto_definition",
-        "ast_grep_search",
-        "execute_code",
-    } <= names
+    assert {"execute_code", "notes", "notes_inspect"} <= names
+    assert {"explore", "lsp_goto_definition", "ast_grep_search"}.isdisjoint(names)
     assert "memory" not in names
     assert "sessions_spawn" not in names
 

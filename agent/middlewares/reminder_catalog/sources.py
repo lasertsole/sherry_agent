@@ -20,8 +20,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage
 
-from config.features import LSP, TASKFLOW_INFRA
-from config.path import resolve_default_project_dir
+from config.features import TASKFLOW_INFRA
 
 from workspace.prompt_builder import (
     _ATTENTION_BLOCKED,
@@ -140,47 +139,6 @@ def _relative_label(path: str, root: Path) -> str:
         return str(Path(path).relative_to(root))
     except (OSError, ValueError):
         return path
-
-
-def _lsp_diagnostics_builder(session_id: str, _state: Mapping[str, Any]) -> str | None:
-    """Errors the language server published for this session's edited files.
-
-    Delivery is one-shot per diagnostic generation: the registry marks the
-    files delivered once they ride a reminder, and a later publish (another
-    edit) makes them eligible again. Only error severity is injected — warnings
-    would turn every turn into a lint report.
-    """
-    from agent.tools.code_intel.lsp.diagnostics import (
-        mark_delivered,
-        undelivered_errors,
-    )
-    from agent.tools.pub_base import session_workspace_root
-
-    root = session_workspace_root(session_id) or resolve_default_project_dir()
-    entries = undelivered_errors(
-        session_id,
-        Path(root),
-        max_files=max(1, int(LSP["lsp_diagnostics_inject_max_files"])),
-        max_errors=max(1, int(LSP["lsp_diagnostics_inject_max_errors"])),
-    )
-    if not entries:
-        return None
-    lines = [
-        "[LSP DIAGNOSTICS — the language server reported ERRORS in files edited this "
-        "session. Fix them (or explain why they are expected) before finishing.]"
-    ]
-    for path, diagnostics in entries:
-        label = _relative_label(path, Path(root))
-        for diagnostic in diagnostics:
-            rng = diagnostic.get("range") or {}
-            line = int(rng.get("start_line", 1) or 1)
-            column = int(rng.get("start_character", 1) or 1)
-            source = str(diagnostic.get("source") or "").strip()
-            code = str(diagnostic.get("code") or "").strip()
-            tag = f" [{source}{':' + code if code else ''}]" if source else ""
-            lines.append(f"- {label}:{line}:{column} {diagnostic.get('message', '')}{tag}")
-    mark_delivered(session_id, [path for path, _diagnostics in entries])
-    return "\n".join(lines)
 
 
 # ── is_active predicates ────────────────────────────────────────────────────
@@ -614,20 +572,6 @@ def register_default_sources() -> None:
             # it on later turns via only_if_changed. The old copy stays in the
             # transcript (removing it would invalidate the prompt-cache prefix)
             # until a compaction.
-            transient=True,
-        )
-    )
-    # Language-server errors on files edited THIS session (edit sync publishes
-    # them; the registry delivers each generation once). Above the TaskFlow
-    # board: a compile error is more immediate than a planning nudge.
-    register(
-        ReminderSource(
-            source_id="lsp_diagnostics",
-            channel=ReminderChannel.CURRENT_TURN,
-            builder=_lsp_diagnostics_builder,
-            is_active=always_active,
-            budget_chars=3000,
-            priority=84,
             transient=True,
         )
     )

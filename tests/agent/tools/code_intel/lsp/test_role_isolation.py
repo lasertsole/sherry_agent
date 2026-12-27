@@ -1,4 +1,4 @@
-"""LSP/code-intel tools are shared across modes; main still has none."""
+"""Agent-facing LSP/CodeIntel tools are no longer injected into child agents."""
 
 from __future__ import annotations
 
@@ -81,13 +81,15 @@ class TestMainAgentHasNoLsp:
         import agent.tools as agent_tools
 
         assert not hasattr(agent_tools, "build_lsp_tools")
-        source = Path(agent_tools.__file__).read_text(encoding="utf-8")
+        source = Path("agent/tools/__init__.py").read_text(encoding="utf-8")
         assert "build_lsp_tools" not in source
 
 
-class TestBothModesGetLsp:
+class TestNoInjectedCodeIntel:
     @pytest.mark.parametrize("role_name", ["executor", "explore"])
-    def test_child_gets_lsp_code_intel_and_ast_grep(self, _wiring: dict, role_name: str) -> None:
+    def test_child_does_not_get_lsp_code_intel_or_ast_grep(
+        self, _wiring: dict, role_name: str
+    ) -> None:
         _build(
             tools=[_StubTool("read_file"), _StubTool("terminal")],
             tool_allow=["read_file", "terminal"],
@@ -96,6 +98,7 @@ class TestBothModesGetLsp:
             model_tier="auxiliary",
         )
         names = {tool.name for tool in _wiring["tools"]}
-        assert LSP_NAMES <= names
-        assert CODE_INTEL_NAMES <= names
-        assert AST_GREP_NAMES <= names
+        assert names.isdisjoint(LSP_NAMES)
+        assert names.isdisjoint(CODE_INTEL_NAMES)
+        assert names.isdisjoint(AST_GREP_NAMES)
+        assert "execute_code" in names

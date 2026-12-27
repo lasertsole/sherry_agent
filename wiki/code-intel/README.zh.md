@@ -4,6 +4,8 @@
 
 > 本文是[子代理系统 README](../../agent/tools/subagent/README.zh.md)与[子代理设计页](../subagent/README.zh.md)的设计层姊妹篇。前者是 spawn 流水线、角色工具策略与 `sessions_*` 工具的运行时与 API 参考；后者阐述两轴角色模型（深度角色 × 功能角色）。本页记录这些角色使用的代码检索框架：tree-sitter 符号索引、ast-grep 结构化搜索与重写、LSP 精确检索工具，以及基于嵌入的语义代码搜索。
 
+> **运行状态（2026-12-27）：** 面向模型的 CodeIntel/LSP/ast-grep/semantic 工具不再注入子代理；`search_files`（ripgrep）+ `read_file` 是默认检索面。评估脚本中的 `prebuild_code_intel_index`、`TerminalGate` 的 rg 提示、写文件后的 `lsp_sync` 与自动 diagnostics reminder 已移除。`CodeIndexer` 与下文模块仍作为 `code_wiki` / graph 消费者与测试的库代码保留。
+
 事实来源：`agent/tools/code_intel/**`、`config/features/agent_side/code_intel.py`、`config/features/agent_side/code_intel_semantic.py`、`config/features/agent_side/ast_grep.py`、`config/features/agent_side/lsp.py`、`config/path.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py` 、`agent/tools/subagent/roles/definitions/executor/AGENTS.md` 与 `agent/middlewares/subagent_tool_role_gate/core.py`。下文每一条陈述均已对照该源码核实。
 
 ## 目录
@@ -29,10 +31,10 @@ Code Intel 用五个检索引擎回答代码理解问题，每个引擎对应一
 | 层 | 回答的问题 | 工具 | 开放范围 |
 |----|-----------|------|----------|
 | **关键词搜索** | 这个字面量或正则出现在哪里——内容里还是文件名里？ | `search_files` | 主代理 + `executor` / `explore` |
-| **Tree-sitter 符号索引** | 符号定义在哪里，谁在调用它？ | `explore`、`callers`、`callees`、`impact`, `path` | 所有子代理（`executor` / `explore`） |
-| **ast-grep** | 哪些代码具有该结构形态，如何重写？ | `ast_grep_search`、`ast_grep_rewrite` | 所有子代理 |
-| **LSP** | 类型检查器对这个位置了解什么？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | 所有子代理（`executor` / `explore`） |
-| **语义搜索** | 哪个代码实现了这个概念？ | `semantic_code_search` | 所有子代理（`executor` / `explore`） |
+| **Tree-sitter 符号索引** | 符号定义在哪里，谁在调用它？ | `explore`、`callers`、`callees`、`impact`, `path` | 不注入 |
+| **ast-grep** | 哪些代码具有该结构形态，如何重写？ | `ast_grep_search`、`ast_grep_rewrite` | 不注入 |
+| **LSP** | 类型检查器对这个位置了解什么？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | 不注入 |
+| **语义搜索** | 哪个代码实现了这个概念？ | `semantic_code_search` | 不注入 |
 
 四个引擎组合成一条工作流：`explore` 定位符号及其调用路径，`ast_grep_search` 跨语言查找结构模式，LSP 工具以类型感知方式解析定义与引用，`semantic_code_search` 在名称无法匹配时按概念检索。四层都在子代理解析组装时构建并注入。
 
@@ -213,18 +215,18 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 
 ## 🧭 角色模型与工具面
 
-评估驱动会在首轮前预热索引：`evals/shared/code_intel_index.py::prebuild_code_intel_index()` 为容器套件构建 `<project_root>/.sherry/codeintel/index.db`，或为本地驱动构建通过 `SHERRY_CODE_INTEL_DB` 传入的任务级 DB。即使索引已就绪，模型仍默认用 rg；因此对带有 code-intel 工具且索引已存在的子代理，`TerminalGate` 会在看起来像符号/导入/调用搜索的 rg 命令结果后追加一条建议提示，指向 `explore` / `callers` / `callees` / `impact`；rg 命令仍会执行，主代理（`include_code_intel=False`）永远不会收到该提示。
+面向模型的 CodeIntel/LSP/ast-grep/semantic 工具**不再注入**子代理。两种功能模式共享 `search_files`（ripgrep）/ `read_file` / `terminal`，以及 `execute_code`（PTC）、私有 `notes` / `notes_inspect`、spawn 与可选协调工具。保留的 CodeIndexer/query/LSP/ast-grep/semantic 模块仅作为 `code_wiki` / graph 消费者与测试的库代码。
 
-角色合并后（`agent/tools/subagent/types/functional_role.py`）不再有单独的 code-intel 角色列表：两种模式在子代理装配时（`agent/tools/subagent/spawn/child_agent_factory.py`）都获得完整 code-intel 套件，写操作由 `SubagentToolRoleGate` 在运行时强制：
+角色合并后（`agent/tools/subagent/types/functional_role.py`）仍没有单独的 code-intel 角色列表；子代理装配（`agent/tools/subagent/spawn/child_agent_factory.py`）不再注入 CodeIntel/LSP/ast-grep 工具。`SubagentToolRoleGate` 仍对带 `metadata["subagent_roles"]` 的已注册工具执行运行时门控（例如 PTC 与协调工具）：
 
 | 功能模式 | Tree-sitter 套件 | LSP 工具 | ast-grep 搜索 | ast-grep 重写 / LSP 应用 |
 |----------|------------------|----------|---------------|--------------------------|
-| `executor` | 有 | 有 | 有 | 有 |
-| `explore` | 有 | 有 | 有 | 仅预览/默认时可用，否则拒绝 |
+| `executor` | 不注入 | 不注入 | 不注入 | 不注入 |
+| `explore` | 不注入 | 不注入 | 不注入 | 不注入 |
 
-两种模式共享同一套注入工具与同一系统提示词（独立的角色切换 HumanMessage 带 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]`，不写进任务消息）。`explore` 只能传预览参数：`SubagentToolRoleGate` 拒绝 `lsp_rename(dry_run=False)`、`lsp_format(write=True)` 以及 executor 专属工具。轻量查询可直接做；重度多步调查仍交给 spawn 的 `explore` 子代理。单跳 spawn allow-list 不变，因为 code-intel 是本地分析工具、不会 spawn 子代。
+两种模式共享同一系统提示词（独立的角色切换 HumanMessage 带 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]`，不写进任务消息）。轻量查询使用 `search_files` / rg + `read_file`；重度多步调查仍交给 spawn 的 `explore` 子代理。单跳 spawn allow-list 不变。
 
-主智能体完全在这张表之外：构建器从不加入 `_MAIN_TOOLS_BUILDERS`，隔离测试断言 `build_lsp_tools` 既不在该列表中，也不在 `agent.tools` 命名空间里。`agent/tools/subagent/roles/definitions/executor/AGENTS.md` 的共享定义记录了预期的研究流程——需要时用 `terminal` 克隆，然后用 `explore` 与 `semantic_code_search` 索引并检索，最后以永久链接作答。`search_files` 是关键词检索面：它是主工具（在 `_MAIN_TOOLS_BUILDERS` 里），子代理也可用，因此是主代理与子代理共享的唯一检索面。两轴角色模型（深度角色 × 功能模式）见[子代理设计页](../subagent/README.zh.md)，共享工具面见[子代理系统 README](../../agent/tools/subagent/README.zh.md)。
+主智能体同样看不到这些库包装器：构建器从不加入 `_MAIN_TOOLS_BUILDERS`。`search_files` 是关键词检索面：它是主工具（在 `_MAIN_TOOLS_BUILDERS` 里），子代理也可用，因此是主代理与子代理共享的唯一检索面。两轴角色模型（深度角色 × 功能模式）见[子代理设计页](../subagent/README.zh.md)，共享工具面见[子代理系统 README](../../agent/tools/subagent/README.zh.md)。
 
 ## ⚙️ 配置
 
@@ -235,7 +237,7 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 | `AST_GREP` | `config/features/agent_side/ast_grep.py` | 锁定 `0.43.0`、50 条匹配、16 KiB 模式、30 秒运行超时、64 路径、60 秒预置超时、5 秒版本探测超时 |
 | `LSP` | `config/features/agent_side/lsp.py` | 请求 10 秒、启动 15 秒、诊断 15 秒、并发服务器 3、空闲关停 300 秒、50 条结果、打开文件 32、单文件 1 MB、自动安装关闭 |
 | `RIPGREP` | `config/features/agent_side/ripgrep.py` | enabled、`SHERRY_RG_PATH`、runtime 目录、5 s 版本探针超时、5 s / 5 s 回收宽限；扫描预算与匹配上限在 `TOOLS_TIMEOUTS` |
-| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | 运行时使用 metadata `subagent_roles`；`executor` / `explore` 都获得共享 code-intel 工具面 |
+| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | 运行时使用 metadata `subagent_roles`；CodeIntel 工具不再注入 | |
 
 索引数据库跟随**会话的项目目录**：spawn 时索引写入 `<project_root>/.sherry/codeintel/index.db`（`agent/tools/code_intel/roots.py::index_db_for_root`），因此在多个项目间交替使用不再重建同一个共享索引（索引里存的是项目相对路径，跨根会互相冲突）。无项目根时回退到共享的 `CODE_INTEL_DIR / "index.db"`（`config/path.py` 定义 `CODE_INTEL_DIR = APP_HOME / ".codeintel"`），`code_intel_index_db_path` 可显式固定一份，`SHERRY_CODE_INTEL_DB` 在调用时覆盖数据库路径（`SHERRY_CODE_INTEL_ROOT` 覆盖根）。
 

@@ -461,12 +461,12 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 | `FunctionalRole` | 용도 | `model_tier` | 공유 도구 면 |
 |------|------|--------------|------------|
-| `executor` | 기본 워커. 쓰기 가능한 구현과 명령 실행. `explore` 자식도 spawn 가능 | `auxiliary` | 전체 자식 도구(쓰기, patch, terminal, python_repl, execute_code, 코드 인텔리전스/LSP, ast-grep, spawn, 협업) |
-| `explore` | 읽기 전용 코드베이스/웹 조사 | `auxiliary` | 같은 등록면. 실행 시 게이트가 `write_file`, `patch_file`, `python_repl`, `execute_code`, 쓰기 `lsp_rename(dry_run=False)` / `lsp_format(write=True)` 거부 |
+| `executor` | 기본 워커. 쓰기 가능한 구현과 명령 실행. `explore` 자식도 spawn 가능 | `auxiliary` | 전체 자식 도구(쓰기, patch, terminal, python_repl, execute_code, notes/notes_inspect, spawn, 협업) |
+| `explore` | 읽기 전용 코드베이스/웹 조사 | `auxiliary` | 같은 등록면. 실행 시 게이트가 `write_file`, `patch_file`, `python_repl`, `execute_code` 거부 |
 
 이전 이름 `general` → `executor`, `researcher` / `librarian` → `explore`는 입력 경계에서 정규화됩니다(`FunctionalRole.migrate_role_name`, spawn 검증, 레지스트리 역직렬화, 스킬 `roles:` 정규화).
 
-**공유 도구 면과 실행 시 게이트.** 두 모드 모두 ast-grep 구조 도구, tree-sitter 코드 인텔리전스 제품군, LSP 도구 9개(`lsp_hover` 포함), `execute_code`(PTC), spawn, opt-in 협업 도구를 받습니다. 도구는 `metadata["subagent_roles"]`(`["executor"]`, `["executor", "explore"]`, 생략 = 둘 다)를 가지며, `SubagentToolRoleGate`가 상태 레지스터에서 현재 모드를 읽어 거부 시 현재 모드와 적응 역할을 포함한 오류를 반환합니다. `lsp_rename`과 `lsp_format`은 두 모드 모두 기본 미리보기, `lsp_diagnostics`는 비동기 진단을 기다리고 `lsp_status`는 가용성만 보고합니다.
+**공유 도구 면과 실행 시 게이트.** 두 모드 모두 `search_files`/rg, `read_file`, `terminal`, `execute_code`(PTC), 프라이빗 `notes`/`notes_inspect`, spawn, opt-in 협업 도구를 받습니다. 에이전트용 CodeIntel/LSP/ast-grep/semantic 도구 주입은 제거되었습니다. 도구는 `metadata["subagent_roles"]`(`["executor"]`, `["executor", "explore"]`, 생략 = 둘 다)를 가지며, `SubagentToolRoleGate`가 상태 레지스터에서 현재 모드를 읽어 거부 시 현재 모드와 적응 역할을 포함한 오류를 반환합니다.
 
 **정의 위치.** 내장 정의는 `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`(`executor`가 공유 듀얼 모드 정의, `explore`는 별칭)에 있고 `workspace/subagent_roles/<name>/AGENTS.md`로 덮어쓸 수 있습니다. 해석 순서는 **재정의 → 패키지 기본값 → 없음**입니다. 각 파일은 YAML frontmatter(`name`, `description`, `model_tier`, `tools`)와 프롬프트에 덧붙는 본문을 가지며 `tools: inherit`는 모든 도구로 해석됩니다.
 
@@ -476,7 +476,7 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 **시스템 프롬프트.** 두 모드 모두 같은 `executor` 정의를 로드해 본문을 `## Role Instructions`로 덧붙이고 태스크 메시지 앞에 별도 역할 전환 HumanMessage를 내어 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 전달합니다(압축 요약에서 제외). 시스템 프롬프트는 모드 비의존이며 캐시 안정적이고 태스크 메시지 자체에는 모드 라벨이 없습니다. 정적 프리픽스에는 세션 범위 `notes` / `notes_inspect` 도구를 설명하는 `## Notes (private model-only state)`도 포함됩니다.
 
-**도구 정책.** 두 모드는 등록된 전체 자식 도구 면을 공유하며 spawn별 `extra_tools`는 추가되어 무조건 `main_only` 메타데이터 게이트를 받습니다. 쓰기/PTC/LSP 쓰기는 EXPLORE에서 숨기는 대신 `SubagentToolRoleGate`가 `metadata["subagent_roles"]`로 실행 시 강제합니다. `todo`는 두 모드 모두 사용 가능합니다. 프라이빗 `notes`(write/append)와 `notes_inspect`(read/search/list) 도구도 두 모드에서 사용 가능하며, 파일은 `APP_HOME/plan_notes/<session>/`에 저장되고 압축 후 4 KB 스레드 힌트로 복원됩니다.
+**도구 정책.** 두 모드는 등록된 전체 자식 도구 면을 공유하며 spawn별 `extra_tools`는 추가되어 무조건 `main_only` 메타데이터 게이트를 받습니다. 쓰기/PTC는 EXPLORE에서 숨기는 대신 `SubagentToolRoleGate`가 `metadata["subagent_roles"]`로 실행 시 강제합니다. `todo`는 두 모드 모두 사용 가능합니다. 프라이빗 `notes`(write/append)와 `notes_inspect`(read/search/list) 도구도 두 모드에서 사용 가능하며, 파일은 `APP_HOME/plan_notes/<session>/`에 저장되고 압축 후 4 KB 스레드 힌트로 복원됩니다.
 
 **능력 봉쇄.** `SPAWN_ALLOWED_CHILD_ROLES`는 `executor → {executor, explore}`와 `explore → {explore}`를 허용하며, 항목이 없으면 같은 모드만, `MAIN`은 무제한입니다. 허용되지 않는 모드는 거부되고 허용 집합이 표시됩니다: `Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 단일 홉 불변식에 따라 쓰기 모드는 읽기 전용 모드를 거쳐 쓰기 모드에 도달할 수 없습니다.
 

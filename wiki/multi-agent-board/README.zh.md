@@ -51,7 +51,7 @@
 - **现有协调工具**保持独立：`share_finding` / `peers_findings`（项目级 FAIL/FACT/PATCH 发现）和 `claim_scope`（advisory 路径声明）行为不变；board comment 是卡作用域的持久 handoff，不与 `.sherry/coordination.db` 同步。
 - **产物存储**（`pub_base/artifact_store.py`）是按会话隔离的媒体存储；看板附件是任务级文件交接，绝不混用 `sherry-artifact://`。
 - **共享工作区**复用 `writable_dirs`、`file_write_lock` 与两层 CAS，不新增目录锁。
-- **Swarm 黑板**是约定：在 root 卡上调用 `board_comment`，用 `board_show` 读取；root 评论不会自动注入每个 worker。
+- **项目级发现共享**以 `share_finding` / `peers_findings`（启用时）作为唯一通道；board comment 仅用于卡范围内 handoff，root 卡不再作为独立发现看板。
 
 ## 配置与源码
 

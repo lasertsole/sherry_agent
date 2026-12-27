@@ -127,7 +127,7 @@ middleware = [
         )[0])],
     ),
     InvalidToolCallRepairMiddleware(),
-    TerminalGate(include_code_intel=False),
+    TerminalGate(),
 ]
 # ExecutionAdvisorGate is appended BEFORE TerminalGate when
 # EXECUTION_ADVISOR["enabled"] is on. The terminal gate is LAST and blocks any
@@ -136,9 +136,6 @@ middleware = [
 # unavailable (or a terminal result reports rg missing) it degrades to
 # pass-through. It also blocks terminal file-write commands (sed -i, >, >>,
 # tee, cp/mv, rm, ...) and tells the agent to use patch_file/write_file.
-# On a child with code-intel tools + an existing index, rg symbol searches
-# additionally receive an advisory code-intel tip (explore/callers/impact);
-# the rg command still runs, and main never gets the tip.
 # create_agent(model=main_llm, tools=tools, middleware=middleware, ...)
 # 编译后的图再交给 apply_graph_wrappers() 包装（由内到外）：
 # RepetitionGuardWrapper，然后是 ContextLimitGuardWrapper。
@@ -175,7 +172,7 @@ middleware = [
     # 过去会以一段旁白结束本次调用）；ainvoke 意味着重发不剥离 callbacks。
     InvalidToolCallRepairMiddleware(),
     MessagePersistenceMiddleware(),
-    TerminalGate(code_intel_available=True),
+    TerminalGate(),
 ]
 # 子图以同样方式包装：
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)

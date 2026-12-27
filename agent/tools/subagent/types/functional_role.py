@@ -13,9 +13,8 @@ class FunctionalRole(StrEnum):
     """Runtime mode of a sub-agent worker.
 
     EXECUTOR: full tool access (read/write/modify, terminal, Python REPL, web,
-        code-intel with write, PTC). Also the default/fallback mode.
-    EXPLORE: read-only mode; write tools, PTC and non-dry-run LSP edits are
-        refused by the runtime gate. Code-intel/LSP read tools stay available.
+        PTC). Also the default/fallback mode.
+    EXPLORE: read-only mode; write tools and PTC are refused by the runtime gate.
     """
 
     EXECUTOR = "executor"

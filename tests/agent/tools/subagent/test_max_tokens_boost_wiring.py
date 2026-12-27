@@ -127,7 +127,6 @@ def test_child_agent_drops_main_only_planning_tools(_wiring):
 
     names = {t.name for t in _wiring["tools"]}
     assert "read_file" in names
-    assert {"ast_grep_search", "ast_grep_rewrite"} <= names
-    # A general child now carries the shared code-intel surface too.
-    assert {"explore", "lsp_goto_definition"} <= names
+    assert {"notes", "notes_inspect", "execute_code"} <= names
+    assert {"explore", "lsp_goto_definition", "ast_grep_search"}.isdisjoint(names)
     assert not ({"taskflow", "todo", "knowledge"} & names)

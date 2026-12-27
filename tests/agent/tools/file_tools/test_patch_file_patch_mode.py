@@ -489,28 +489,6 @@ def test_one_shadow_checkpoint_per_patch(workspace, monkeypatch):
     assert len(calls) == 1
 
 
-def test_lsp_sync_runs_for_each_written_file(workspace, monkeypatch):
-    (workspace / "b.txt").write_text("b\n", encoding="utf-8")
-    synced: list[str] = []
-    monkeypatch.setattr(
-        patch_apply, "_sync", lambda path, content, session_id: synced.append(path.name)
-    )
-    result = _run(
-        _patch(
-            "*** Begin Patch",
-            "*** Add File: a.txt",
-            "+a",
-            "*** Update File: b.txt",
-            "@@",
-            "-b",
-            "+B",
-            "*** End Patch",
-        )
-    )
-    assert result["success"] is True
-    assert set(synced) == {"a.txt", "b.txt"}
-
-
 def test_the_langchain_invoke_path_accepts_a_patch_only_call(workspace):
     tool = build_patch_file_tool()
     out = asyncio.run(

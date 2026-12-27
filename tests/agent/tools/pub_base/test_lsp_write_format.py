@@ -1,4 +1,4 @@
-"""The write-time LSP format hook: only a LIVE server, never a cold start.
+"""The write-time LSP format helper: only a LIVE server, never a cold start.
 
 ``lsp_sync.format_edited_file`` asks the ALREADY-ACQUIRED language server for
 ``textDocument/formatting`` and applies the edits to the file. Pinned:
@@ -6,23 +6,20 @@
 * no server for the language (the LSP layer stays lazy) → 0, file untouched;
 * an oversized file, an error response, a non-list result, or any transport
   failure → 0, file untouched, never an exception;
-* a live client returning edits → the edits land on disk and the count returns;
-* ``write_file`` runs the hook for non-``.py`` targets in the OVERWRITE path
-  only, and takes the write-license revision AFTER the pass (the license must
-  describe the formatted bytes).
+* a live client returning edits → the edits land on disk and the count returns.
+
+The file-writing tools no longer call this helper (agent-facing LSP integration
+is disabled); this test keeps the retained library helper pinned.
 """
 
 from __future__ import annotations
-from tests.agent.tools._helpers import tool_core
 
-import json
 from typing import Any
 
 import pytest
 
 import agent.tools.pub_base.lsp_sync as lsp_sync
 import agent.tools.pub_base.path_utils as path_utils
-from agent.tools.file_tools.write_file import build_write_file_tool
 from agent.tools.pub_base import read_state
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -74,10 +71,6 @@ def _patch_client(monkeypatch, client: _FakeClient | None):
     monkeypatch.setattr(lsp_sync, "_client_for", lambda file_path, session_id: ("ts", client))
 
 
-def _write(session: str, path: str, text: str, **kwargs) -> str:
-    return tool_core(build_write_file_tool())(path, text, session_id=session, **kwargs)
-
-
 class TestFormatEditedFile:
     def test_no_server_leaves_the_file_alone(self, project, monkeypatch):
         target = project / "app.ts"
@@ -121,61 +114,3 @@ class TestFormatEditedFile:
         target.write_text("const x = 1\n", encoding="utf-8")
         _patch_client(monkeypatch, _FakeClient({"result": None}))
         assert lsp_sync.format_edited_file(str(target), SESSION) == 0
-
-
-class TestWriteFileHook:
-    def test_non_python_overwrite_runs_the_hook(self, project, monkeypatch):
-        target = project / "app.ts"
-        target.write_text("old\n", encoding="utf-8")
-        from agent.tools.file_tools.read_file import build_read_file_tool
-
-        tool_core(build_read_file_tool())("app.ts", session_id=SESSION)
-
-        calls: list[tuple[str, str]] = []
-
-        def fake_format(file_path: str, session_id: str = "") -> int:
-            calls.append((file_path, session_id))
-            return 0
-
-        monkeypatch.setattr("agent.tools.pub_base.lsp_sync.format_edited_file", fake_format)
-        result = json.loads(_write(SESSION, "app.ts", "new content\n"))
-        assert result["success"] is True
-        assert calls == [(str(target), SESSION)]
-
-    def test_python_writes_do_not_call_the_hook(self, project, monkeypatch):
-        target = project / "script.py"
-        target.write_text("x = 1\n", encoding="utf-8")
-        from agent.tools.file_tools.read_file import build_read_file_tool
-
-        tool_core(build_read_file_tool())("script.py", session_id=SESSION)
-
-        calls: list[str] = []
-        monkeypatch.setattr(
-            "agent.tools.pub_base.lsp_sync.format_edited_file",
-            lambda file_path, session_id="": calls.append(file_path) or 0,
-        )
-        result = json.loads(_write(SESSION, "script.py", "y = 2\n"))
-        assert result["success"] is True
-        assert calls == []
-
-    def test_the_license_covers_the_formatted_bytes(self, project, monkeypatch):
-        """The hook rewrites the file BEFORE the revision note is taken."""
-        target = project / "app.ts"
-        target.write_text("old\n", encoding="utf-8")
-        from agent.tools.file_tools.read_file import build_read_file_tool
-
-        tool_core(build_read_file_tool())("app.ts", session_id=SESSION)
-
-        def fake_format(file_path: str, session_id: str = "") -> int:
-            # Simulate the server's edits landing on disk during the hook.
-            target.write_text("FORMATTED\n", encoding="utf-8")
-            return 1
-
-        monkeypatch.setattr("agent.tools.pub_base.lsp_sync.format_edited_file", fake_format)
-        result = json.loads(_write(SESSION, "app.ts", "new\n"))
-        assert result["success"] is True
-        assert target.read_text(encoding="utf-8") == "FORMATTED\n"
-        # The license (taken after the pass) must accept an overwrite of the
-        # formatted bytes — a license on the pre-format revision would refuse.
-        second = json.loads(_write(SESSION, "app.ts", "again\n"))
-        assert second["success"] is True, second

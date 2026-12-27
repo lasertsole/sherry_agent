@@ -26,7 +26,6 @@ from typing import Any, override
 
 from pydantic import BaseModel, Field, model_validator
 
-from loguru import logger
 
 from langchain_core.callbacks import CallbackManagerForToolRun
 from langchain_core.tools import BaseTool
@@ -261,14 +260,6 @@ class FormattedWriteFileTool(BaseTool):
             new_content = self._read_preview_text(resolved)
             if new_content is not None:
                 diff = _unified_diff(old_content, new_content, display_path(resolved, root))
-        # Keep an ALREADY-RUNNING language server on the new bytes (the file is
-        # re-read so the .py formatter's own edits are included). Fail-open.
-        try:
-            from agent.tools.pub_base.lsp_sync import sync_edited_path
-
-            sync_edited_path(str(resolved), session_id)
-        except Exception:  # noqa: BLE001 - advisory only
-            logger.debug("LSP edit sync skipped", exc_info=True)
         payload: dict[str, object] = {
             "success": True,
             "path": display_path(resolved, root),
@@ -395,19 +386,6 @@ class FormattedWriteFileTool(BaseTool):
             written,
             expected_revision=license.revision,
         )
-        if not is_py:
-            # Non-Python languages format through an ALREADY-RUNNING language
-            # server (autopep8 covers .py above; a server is never started
-            # here). The revision note below is taken AFTER the pass, so the
-            # write license describes the formatted bytes, not the pre-format
-            # ones. Fail-open: no server, a dead pipe or an unsupported method
-            # keeps the file exactly as written.
-            try:
-                from agent.tools.pub_base.lsp_sync import format_edited_file
-
-                format_edited_file(str(resolved), session_id)
-            except Exception:  # noqa: BLE001 - advisory formatting
-                logger.debug("LSP write-time format skipped", exc_info=True)
         # This session authored the whole file: it knows the revision
         # it produced, so the next overwrite is licensed against it
         # — and in the codec it was written in.

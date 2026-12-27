@@ -131,6 +131,8 @@ def build_board_worker_context(board_id: str, task_id: str) -> str:
                 "- Use `board_show(board_id, task_id)` to read another card in this board (read-only).",
                 "- Use `board_comment(board_id, task_id, body)` to leave a handoff/decision on any card in this board.",
                 "- Use `board_attach(board_id, task_id, paths)` to publish files for this card.",
+                "- Private scratchpad/compression recovery: `notes` / `notes_inspect` (session-only).",
+                "- Project-level findings: `share_finding` / `peers_findings` when available; root cards are not a separate findings board.",
                 "- There is no automatic cross-card broadcast; read needed cards with `board_show`.",
             ]
         )

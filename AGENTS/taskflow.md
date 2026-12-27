@@ -136,7 +136,7 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       ``evidence_reconciliation Phase 2``'s goal judge (only for a flow with a description and
       at least EVIDENCE_RECONCILIATION["min_steps"] = 3 steps): a light fork
       (`agent/fork.py::fork_agent`, the taskflow model + a read-only
-      verification face — read_file / search_files / terminal / code-intel —
+      verification face — read_file / search_files (rg) / terminal —
       gated by `ForkToolGate`, `EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10 iterations,
       BACKGROUND_REVIEW lane, sandbox) so the verdict can check a claim instead
       of judging a text summary alone. It inherits the caller's system prompt

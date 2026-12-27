@@ -4,6 +4,8 @@
 
 > 本稿は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)と[サブエージェント設計ページ](../subagent/README.ja.md)の設計レイヤの姉妹編です。前者は spawn パイプライン、ロール別ツールポリシー、`sessions_*` ツールのランタイムと API のリファレンスであり、後者は二軸ロールモデル（深さロール × 機能ロール）を述べます。本ページはそれらのロールが使うコード検索フレームワーク——tree-sitter シンボル索引、ast-grep の構造検索と書き換え、LSP 精密検索ツール、埋め込みベースのセマンティックコード検索——を記録します。
 
+> **実行状態（2026-12-27）：** エージェント向け CodeIntel/LSP/ast-grep/semantic ツールは子エージェントへ注入されなくなりました。`search_files`（ripgrep）と `read_file` が既定の検索面です。評価用の `prebuild_code_intel_index`、`TerminalGate` の rg 助言、書き込み時の `lsp_sync`、自動 diagnostics reminder は削除済みです。`CodeIndexer` と以下のモジュールは `code_wiki` / graph 利用側とテスト用のライブラリコードとして残っています。
+
 事実の出典：`agent/tools/code_intel/**`、`config/features/agent_side/code_intel.py`、`config/features/agent_side/code_intel_semantic.py`、`config/features/agent_side/ast_grep.py`、`config/features/agent_side/lsp.py`、`config/path.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py`、`agent/tools/subagent/roles/definitions/executor/AGENTS.md` と `agent/middlewares/subagent_tool_role_gate/core.py`。以下の記述はすべてこのコードに対して検証済みです。
 
 ## 目次
@@ -30,7 +32,7 @@ Code Intel は 5 つの検索エンジンでコード理解の問いに答えま
 |----|------------|--------|----------|
 | **キーワード検索** | このリテラルや正規表現はどこに出るか——内容か、ファイル名か？ | `search_files` | メインエージェント + `executor` / `explore` |
 | **Tree-sitter シンボル索引** | シンボルはどこで定義され、誰が呼ぶか？ | `explore`、`callers`、`callees`、`impact`, `path` | すべての子エージェント（`executor` / `explore`） |
-| **ast-grep** | どのコードがこの構造形を持ち、どう書き換えるか？ | `ast_grep_search`、`ast_grep_rewrite` | すべてのサブエージェント |
+| **ast-grep** | どのコードがこの構造形を持ち、どう書き換えるか？ | `ast_grep_search`、`ast_grep_rewrite` | 注入なし |
 | **LSP** | 型チェッカーはこの位置について何を知るか？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | すべての子エージェント（`executor` / `explore`） |
 | **セマンティック検索** | この概念を実装するのはどのコードか？ | `semantic_code_search` | すべての子エージェント（`executor` / `explore`） |
 
@@ -217,18 +219,18 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 
 ## 🧭 ロールモデルとツール面
 
-評価ドライバは最初のターン前に索引を暖めます：`evals/shared/code_intel_index.py::prebuild_code_intel_index()` がコンテナスイート用に `<project_root>/.sherry/codeintel/index.db` を、ローカルドライバ用に `SHERRY_CODE_INTEL_DB` で渡すタスクローカル DB を構築します。索引が暖まっていてもモデルは既定で rg を使うため、code-intel ツールと既存索引を持つ子では、`TerminalGate` がシンボル/インポート/呼び出し検索に見える rg コマンドの結果へ `explore` / `callers` / `callees` / `impact` を指す助言を追記します。rg コマンドは実行され続け、メイン（`include_code_intel=False`）はこの助言を受け取りません。
+エージェント向け CodeIntel/LSP/ast-grep/semantic ツールは子エージェントへ**注入されません**。両機能モードとも共通の `search_files`（ripgrep）/ `read_file` / `terminal` に加え、`execute_code`（PTC）、プライベートな `notes` / `notes_inspect`、spawn、opt-in 協調ツールを使います。残された CodeIndexer/query/LSP/ast-grep/semantic モジュールは `code_wiki` / graph 利用側とテスト用のライブラリコードです。
 
-ロール統合後（`agent/tools/subagent/types/functional_role.py`）、code-intel 用のロール一覧は別にありません：両モードは子エージェント組み立て時（`agent/tools/subagent/spawn/child_agent_factory.py`）に完全な code-intel スイートを受け取り、書き込み工具は `SubagentToolRoleGate` が実行時に強制します：
+ロール統合後（`agent/tools/subagent/types/functional_role.py`）も code-intel 専用ロール一覧はなく、子エージェント組み立て（`agent/tools/subagent/spawn/child_agent_factory.py`）は CodeIntel/LSP/ast-grep ツールを注入しません。`SubagentToolRoleGate` は `metadata["subagent_roles"]` を持つ登録済みツール（PTC や協調ツールなど）に対して実行時ゲートを維持します：
 
 | 機能モード | Tree-sitter スイート | LSP ツール | ast-grep 検索 | ast-grep 書き換え / LSP 適用 |
 |----------|------------------|----------|---------------|--------------------------|
-| `executor` | あり | あり | あり | あり |
-| `explore` | あり | あり | あり | プレビュー/既定のみ可、それ以外は拒否 |
+| `executor` | 注入なし | 注入なし | 注入なし | 注入なし |
+| `explore` | 注入なし | 注入なし | 注入なし | 注入なし |
 
-両モードは同じ注入ツールと同じシステムプロンプトを共有します（独立したロール切替 HumanMessage が `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` を運び、タスクメッセージには入れません）。`explore` はプレビュー用引数のみ渡せます：`SubagentToolRoleGate` が `lsp_rename(dry_run=False)`、`lsp_format(write=True)`、executor 専用ツールを拒否します。軽い検索は直接行い、重い多段調査は spawn した `explore` 子に任せます。単一ホップの spawn allow-list は変わりません（code-intel はローカル分析で子を spawn しないため）。
+両モードは同じシステムプロンプトを共有します（独立したロール切替 HumanMessage が `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` を運び、タスクメッセージには入れません）。軽い検索は `search_files` / rg + `read_file` を使い、重い多段調査は spawn した `explore` 子に任せます。単一ホップの spawn allow-list は変わりません。
 
-メインエージェントはこの表の外にあります：ビルダーは `_MAIN_TOOLS_BUILDERS` に決して追加されず、分離テストが `build_lsp_tools` の不在をそのリストと `agent.tools` 名前空間の両方で主張します。`agent/tools/subagent/roles/definitions/executor/AGENTS.md` の共有定義は想定される調査ワークフロー——必要なら `terminal` でクローンし、`explore` と `semantic_code_search` で索引化・検索し、パーマリンクで答える——を記録しています。`search_files` はキーワード検索面で、メインのツール（`_MAIN_TOOLS_BUILDERS` に含まれる）かつ子も利用できるため、メインエージェントと子が共有する唯一の検索面です。二軸ロールモデル（深さロール × 機能モード）は[サブエージェント設計ページ](../subagent/README.ja.md)に、共有ツール面は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)にあります。
+メインエージェントもライブラリラッパーを見ません：ビルダーは `_MAIN_TOOLS_BUILDERS` に追加されません。`search_files` はキーワード検索面で、メインのツール（`_MAIN_TOOLS_BUILDERS` に含まれる）かつ子も利用できるため、メインエージェントと子が共有する唯一の検索面です。二軸ロールモデル（深さロール × 機能モード）は[サブエージェント設計ページ](../subagent/README.ja.md)に、共有ツール面は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)にあります。
 
 ## ⚙️ 設定
 
@@ -239,7 +241,7 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 | `AST_GREP` | `config/features/agent_side/ast_grep.py` | 固定 `0.43.0`、50 一致、16 KiB パターン、30 秒実行タイムアウト、64 パス、60 秒プロビジョニングタイムアウト、5 秒バージョンプローブ |
 | `LSP` | `config/features/agent_side/lsp.py` | 要求 10 秒、起動 15 秒、診断 15 秒、同時サーバー 3、アイドル停止 300 秒、50 結果、開くファイル 32、1 ファイル 1 MB、自動インストール無効 |
 | `RIPGREP` | `config/features/agent_side/ripgrep.py` | enabled、`SHERRY_RG_PATH`、runtime ディレクトリ、5 s のバージョンプローブ、5 s / 5 s の回収猶予。スキャン予算とマッチ上限は `TOOLS_TIMEOUTS` |
-| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | 実行時の metadata `subagent_roles`。`executor` / `explore` とも共有 code-intel ツール面を得る |
+| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | 実行時の metadata `subagent_roles`。CodeIntel ツールは注入されない | |
 
 インデックスのデータベースは**セッションのプロジェクトディレクトリ**に従います：spawn 時は `<project_root>/.sherry/codeintel/index.db` に索引します（`agent/tools/code_intel/roots.py::index_db_for_root`）。プロジェクトを交互に使っても共有インデックスを再構築しません（保存されるパスはプロジェクト相対で、ルートをまたぐと衝突します）。プロジェクトルートが無い呼び出しは共有の `CODE_INTEL_DIR / "index.db"`（`config/path.py` の `CODE_INTEL_DIR = APP_HOME / ".codeintel"`）にフォールバックし、`code_intel_index_db_path` で明示的に固定でき、`SHERRY_CODE_INTEL_DB` が呼び出し時にパスを上書きします（`SHERRY_CODE_INTEL_ROOT` はルートを上書き）。
 

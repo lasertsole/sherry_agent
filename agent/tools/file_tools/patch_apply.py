@@ -424,15 +424,6 @@ def _claim(session_id: str, root: Path, path: Path) -> str | None:
         return None
 
 
-def _sync(path: Path, content: str, session_id: str) -> None:
-    try:
-        from agent.tools.pub_base.lsp_sync import sync_edited_file
-
-        sync_edited_file(str(path), content, session_id)
-    except Exception:  # noqa: BLE001 - advisory only
-        logger.debug("patch mode: LSP sync skipped", exc_info=True)
-
-
 def _commit_add(resolved: ResolvedOperation, session_id: str) -> OperationResult:
     path = resolved.path
     content = _maybe_format(path, resolved.after or "")
@@ -444,7 +435,6 @@ def _commit_add(resolved: ResolvedOperation, session_id: str) -> OperationResult
             path, encode_text(content, "utf-8"), expected_revision="absent"
         )
     note_edit(session_id, path, file_revision(path))
-    _sync(path, content, session_id)
     return OperationResult(
         resolved,
         "completed",
@@ -469,7 +459,6 @@ def _commit_update(resolved: ResolvedOperation, session_id: str) -> OperationRes
             path, encode_text(new_content, encoding), expected_revision=revision_id(stat)
         )
     note_edit(session_id, path, file_revision(path))
-    _sync(path, new_content, session_id)
     return OperationResult(
         resolved,
         "completed",
@@ -523,7 +512,6 @@ def _commit_move(resolved: ResolvedOperation, session_id: str) -> OperationResul
             raise StaleWriteError(source)
         source.unlink()
     note_edit(session_id, destination, file_revision(destination))
-    _sync(destination, content, session_id)
     label = display_path(source, resolved.root)
     return OperationResult(
         resolved,

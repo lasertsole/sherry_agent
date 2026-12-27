@@ -247,8 +247,6 @@ def _build_child_middlewares(
             iteration_limit=iteration_limit,
             summary_total_max_tokens=_effective_child_summary_tokens(spawn_depth),
             compression_threshold=_compression_threshold_for_children(main_llm_context_window),
-            # Code-intel tools/tools are shared by both modes.
-            code_intel_available=True,
             structured_output_inject_response_format=inject_response_format,
         )
     )
@@ -274,12 +272,10 @@ def _assemble_child_tools(
     functional_role: FunctionalRole,
     session_id: str,
 ) -> list:
-    """The child's tool face: role policy, then the role-gated families.
+    """The child's tool face: role policy, PTC (executor) and private notes.
 
-    Code intelligence (researcher + librarian) and PTC (executor) are injected
-    here and never added to ``_MAIN_TOOLS_BUILDERS``, so the main agent and
-    every other functional role cannot see them; ast-grep is available to every
-    functional role but also stays out of the main agent's face.
+    ``search_files`` (ripgrep) is the shared code retrieval surface; the
+    agent-facing CodeIntel/LSP/ast-grep/semantic tools are no longer injected.
     """
     from agent.tools import build_main_tools
 
@@ -321,26 +317,7 @@ def _assemble_child_tools(
             base_tools, effective_allow, tool_deny, caller_role=caller_role
         )
 
-    # Code intelligence tools are shared by both modes; EXECUTOR / EXPLORE
-    # write restrictions are enforced at runtime by SubagentToolRoleGate.
     final_tools = list(filtered_tools)
-    from agent.tools.code_intel import build_code_intel_tools
-    from agent.tools.code_intel.lsp import build_lsp_tools
-
-    final_tools = [
-        *final_tools,
-        *build_code_intel_tools(session_id=session_id),
-        *build_lsp_tools(session_id=session_id),
-    ]
-
-    # ast-grep structural search/rewrite is a core component available to EVERY
-    # functional role (not RESEARCHER-only), mirroring oh-my-openagent's globally
-    # registered ast-grep MCP server. It is never added to _MAIN_TOOLS_BUILDERS,
-    # so the main agent cannot see it; the builder is fail-open (a missing
-    # binary degrades to an actionable install-hint tool result, never a crash).
-    from agent.tools.code_intel.ast_grep import build_ast_grep_tools
-
-    final_tools = [*final_tools, *build_ast_grep_tools(session_id=session_id)]
 
     # Programmatic Tool Calling is available in EXECUTOR mode and gated out at
     # runtime for EXPLORE mode by SubagentToolRoleGate. Its own whitelist is
@@ -726,7 +703,7 @@ async def _build_child_agent(
         model_override: Optional model name string to override the default LLM.
         model_tier: Resolved functional-role LLM tier ("main" | "auxiliary").
         extra_tools: Per-spawn tool names attached on top of the role allow-list.
-        session_id: Child session key; labels the RESEARCHER-only code-intel tools.
+        session_id: Child session key; labels session-scoped tools and context.
 
     Returns:
         A fully-constructed LangGraph agent ready for ``ainvoke``.

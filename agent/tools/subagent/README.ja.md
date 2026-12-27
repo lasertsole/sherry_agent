@@ -464,12 +464,12 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 | `FunctionalRole` | 用途 | `model_tier` | 共有ツール面 |
 |------|------|--------------|------------|
-| `executor` | 既定ワーカー。書き込み可能な実装とコマンド実行。`explore` 子も spawn 可能 | `auxiliary` | 全子ツール（書き込み、patch、terminal、python_repl、execute_code、コードインテリジェンス/LSP、ast-grep、spawn、協調） |
-| `explore` | 読み取り専用のコードベース/Web 調査 | `auxiliary` | 同じ登録面。実行時ゲートが `write_file`、`patch_file`、`python_repl`、`execute_code`、書き込む `lsp_rename(dry_run=False)` / `lsp_format(write=True)` を拒否 |
+| `executor` | 既定ワーカー。書き込み可能な実装とコマンド実行。`explore` 子も spawn 可能 | `auxiliary` | 全子ツール（書き込み、patch、terminal、python_repl、execute_code、notes/notes_inspect、spawn、協調） |
+| `explore` | 読み取り専用のコードベース/Web 調査 | `auxiliary` | 同じ登録面。実行時ゲートが `write_file`、`patch_file`、`python_repl`、`execute_code` を拒否 |
 
 旧名 `general` → `executor`、`researcher` / `librarian` → `explore` は入力境界で正規化されます（`FunctionalRole.migrate_role_name`、spawn 検証、レジストリ復元、スキル `roles:` 正規化）。
 
-**共有ツール面と実行時ゲート。** 両モードとも ast-grep 構造ツール、tree-sitter コードインテリジェンス一式、9 個の LSP ツール（`lsp_hover` 含む）、`execute_code`（PTC）、spawn、opt-in 協調ツールを受け取ります。ツールは `metadata["subagent_roles"]`（`["executor"]`、`["executor", "explore"]`、省略 = 両方）を持ち、`SubagentToolRoleGate` が状態レジスタから現在モードを読んで、拒否時に現在モードと対応ロールを含むエラーを返します。`lsp_rename` と `lsp_format` は両モードで既定プレビュー、`lsp_diagnostics` は非同期診断を待ち、`lsp_status` は可用性のみ報告します。
+**共有ツール面と実行時ゲート。** 両モードとも `search_files`/rg、`read_file`、`terminal`、`execute_code`（PTC）、プライベートな `notes`/`notes_inspect`、spawn、opt-in 協調ツールを受け取ります。エージェント向け CodeIntel/LSP/ast-grep/semantic ツールの注入は廃止されました。ツールは `metadata["subagent_roles"]`（`["executor"]`、`["executor", "explore"]`、省略 = 両方）を持ち、`SubagentToolRoleGate` が状態レジスタから現在モードを読んで、拒否時に現在モードと対応ロールを含むエラーを返します。
 
 **定義位置。** 組み込み定義は `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`（`executor` が共有デュアルモード定義、`explore` は別名）にあり、`workspace/subagent_roles/<name>/AGENTS.md` で上書き可能です。解決順は**上書き → パッケージ既定 → なし**。各ファイルは YAML frontmatter（`name`、`description`、`model_tier`、`tools`）とプロンプトに追記される本文を持ち、`tools: inherit` は全ツールに解決されます。
 
@@ -479,7 +479,7 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 **システムプロンプト。** 両モードが同じ `executor` 定義を読み込み、本文を `## Role Instructions` として追記し、タスクメッセージの前に独立したロール切替 HumanMessage を出して `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を運びます（圧縮要約からは除外）。システムプロンプトはモード非依存でキャッシュ安定で、タスクメッセージ自体にモードラベルは入りません。静的プレフィックスにはセッション単位の `notes` / `notes_inspect` ツールを説明する `## Notes (private model-only state)` も含まれます。
 
-**ツールポリシー。** 両モードは登録済みの完全な子ツール面を共有し、spawn ごとの `extra_tools` は追加されて無条件 `main_only` メタデータゲートの対象です。書き込み/PTC/LSP 書き込みは EXPLORE から隠すのではなく、`SubagentToolRoleGate` が `metadata["subagent_roles"]` で実行時に強制します。`todo` は両モードで利用可能です。プライベートな `notes`（write/append）と `notes_inspect`（read/search/list）ツールも両モードで使えます；ファイルは `APP_HOME/plan_notes/<session>/` に保存され、圧縮後は 4 KB のスレッドヒントとして復元されます。
+**ツールポリシー。** 両モードは登録済みの完全な子ツール面を共有し、spawn ごとの `extra_tools` は追加されて無条件 `main_only` メタデータゲートの対象です。書き込み/PTC は EXPLORE から隠すのではなく、`SubagentToolRoleGate` が `metadata["subagent_roles"]` で実行時に強制します。`todo` は両モードで利用可能です。プライベートな `notes`（write/append）と `notes_inspect`（read/search/list）ツールも両モードで使えます；ファイルは `APP_HOME/plan_notes/<session>/` に保存され、圧縮後は 4 KB のスレッドヒントとして復元されます。
 
 **能力の封じ込め。** `SPAWN_ALLOWED_CHILD_ROLES` は `executor → {executor, explore}` と `explore → {explore}` を許可し、エントリが無い場合は同モードのみ、`MAIN` は無制限です。許可されないモードは拒否され許可集合が示されます：`Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 単一ホップ不変条件により、書き込みモードは読み取り専用モード経由で書き込みモードに到達できません。
 

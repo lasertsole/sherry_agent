@@ -51,7 +51,7 @@ Flow-linked cards do not repeat TaskFlow's `## Upstream Results` or `## Input pa
 - **Existing coordination tools** stay separate: `share_finding` / `peers_findings` (project-level FAIL/FACT/PATCH notes) and `claim_scope` (advisory path claims) are unchanged; board comments are card-scoped persistent handoffs and are not synchronized into `.sherry/coordination.db`.
 - **Artifact store** (`pub_base/artifact_store.py`) is per-session media storage; board attachments are task-level file handoff and never mix with `sherry-artifact://`.
 - **Shared workspaces** reuse `writable_dirs`, `file_write_lock` and two-layer CAS; no new directory lock is added.
-- **Swarm blackboard** is a convention: use `board_comment` on a root card and read it with `board_show`; root comments are not auto-injected into every worker.
+- **Project-level findings** use `share_finding` / `peers_findings` (when enabled) as the single findings channel; board comments remain card-scoped handoff, and a root card is not a separate findings board.
 
 ## Configuration and Source
 

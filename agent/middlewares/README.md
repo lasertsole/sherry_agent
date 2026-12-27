@@ -127,7 +127,7 @@ middleware = [
         )[0])],
     ),
     InvalidToolCallRepairMiddleware(),
-    TerminalGate(include_code_intel=False),
+    TerminalGate(),
 ]
 # ExecutionAdvisorGate is appended BEFORE TerminalGate when
 # EXECUTION_ADVISOR["enabled"] is on. The terminal gate is LAST and blocks any
@@ -136,9 +136,6 @@ middleware = [
 # unavailable (or a terminal result reports rg missing) it degrades to
 # pass-through. It also blocks terminal file-write commands (sed -i, >, >>,
 # tee, cp/mv, rm, ...) and tells the agent to use patch_file/write_file.
-# On a child with code-intel tools + an existing index, rg symbol searches
-# additionally receive an advisory code-intel tip (explore/callers/impact);
-# the rg command still runs, and main never gets the tip.
 ```
 
 ### Worker / Subagent Pipeline (`agent/tools/subagent/spawn/core.py`)
@@ -167,7 +164,7 @@ middleware = [
     HeartbeatStaleness(),
     InvalidToolCallRepairMiddleware(),
     MessagePersistenceMiddleware(),
-    TerminalGate(code_intel_available=True),
+    TerminalGate(),
 ]
 # the child graph is wrapped the same way:
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)

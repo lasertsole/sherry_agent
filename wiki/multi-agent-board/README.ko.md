@@ -51,7 +51,7 @@
 - **기존 협조 도구**는 분리된 채로 유지됩니다. `share_finding` / `peers_findings`(프로젝트 단위 FAIL/FACT/PATCH 메모)와 `claim_scope`(advisory 경로 주장)는 변경하지 않으며, board comment는 카드 단위 영속 handoff이고 `.sherry/coordination.db`와 동기화하지 않습니다.
 - **산출물 저장소**(`pub_base/artifact_store.py`)는 세션별 미디어 저장소이며, 보드 첨부는 작업 단위 파일 전달이라 `sherry-artifact://`와 섞이지 않습니다.
 - **공유 작업공간**은 `writable_dirs`, `file_write_lock`, 이중 CAS를 재사용하고 새 디렉토리 잠금을 추가하지 않습니다.
-- **Swarm 블랙보드**는 규약입니다. root 카드에 `board_comment`로 쓰고 `board_show`로 읽으며, root 댓글은 모든 worker에 자동 주입되지 않습니다.
+- **프로젝트 수준 findings**는 (활성화 시) `share_finding` / `peers_findings`를 단일 채널로 사용하고, board comment는 카드 범위 handoff에만 사용합니다. root 카드를 별도 findings 게시판으로 쓰지 않습니다.
 
 ## 설정과 소스
 

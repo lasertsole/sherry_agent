@@ -51,7 +51,7 @@
 - **既存の協調ツール**は分離したままです：`share_finding` / `peers_findings`（プロジェクト単位の FAIL/FACT/PATCH メモ）と `claim_scope`（advisory なパス宣言）は変更せず、board comment はカード単位の永続 handoff で `.sherry/coordination.db` と同期しません。
 - **成果物ストア**（`pub_base/artifact_store.py`）はセッション単位のメディア保存であり、ボード添付はタスク単位のファイル受け渡しで、`sherry-artifact://` と混用しません。
 - **共有ワークスペース**は `writable_dirs`、`file_write_lock`、二層 CAS を再利用し、新しいディレクトリロックを追加しません。
-- **Swarm 黒板**は規約です：root カードに `board_comment` で書き、`board_show` で読みます。root コメントは各 worker に自動注入されません。
+- **プロジェクト単位の findings** は（有効時）`share_finding` / `peers_findings` を唯一のチャネルとし、board comment はカード単位の handoff に限定します。root カードを別の findings 掲示板にはしません。
 
 ## 設定とソース
 

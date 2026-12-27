@@ -24,6 +24,7 @@
 | 第 15 题 cattrs-partial | 69/69 resolved | 4（6 run；链复用 2 次） | 11/251/262（成本口径；diagnostics 88/613/701） | 31.14M（输入 31.14M / 输出 0.31M） | 97.06% | $0.4145 | 硬约束传播 + 链复用 + 否定约束误判修复(`22ad3edb`)；首次运行因 planner 非 JSON 返回失败；cleanup 延迟修复(`221aba52`) |
 | 第 16 题 clack-async-autocomplete | 81/82 F2P、643/643 P2P；未 resolved | 2（5 step；链复用 2 会话） | 52/34/86 | 12.48M（输入 12.48M / 输出 0.142M） | 94.69%（子代理 93.62%） | $0.2202（main $0.0247 / 子代理 $0.1955） | 结构化证据门(`8a573dd9`) + creator flow 盖章(`71478fb6`)；两次重跑 F2P 78/82→80/82→81/82；证据门已通过，剩余 1 个 F2P 为模型补丁 AbortController 语义、finish 停在 Phase2 的 commit 指令冲突 |
 | 第 17 题 claude-code-by-agents | 2/7 F2P、31/31 P2P；未 resolved | 1（2 step；链复用 1 会话 / 2 run） | 29/53/82（成本口径；diagnostics 100/190/290） | 11.66M（输入 11.66M / 输出 0.106M） | 97.5%（子代理 97.01%） | $0.1415（main $0.0267 / 子代理 $0.1148） | task-anchor 状态快照写入/清理生效，重建分支未触发；2 步线性无 join（`join_handoff=0`）；失败为模型补丁缺 context 与 unknown-agent 早停 |
+| 第 18 题 cliffy-config | **37/37 F2P、451/451 P2P；resolved** | 2（2 step；step-2 rollover 新会话） | 55/75/130 | 20.61M（输入 20.61M / 输出 0.152M） | 97.09%（子代理 96.92%） | **$0.2409**（main $0.0243 / 子代理 $0.2165） | 线性链 `chain:step-1` + `chain_max_tokens` rollover；看板队列/跨卡共享未触发（0 次 board 工具，无 kanban 表） |
 
 关键事实：
 
@@ -31,7 +32,7 @@
 - 输出 token 约占账单 35–38%；cache hit 只占 23–34%；单纯压缩上下文（破坏 prefix cache）不是优先项。
 - code-intel 工具在所有题中 0 次调用（独立计划 `计划_CodeIntel使用率提升` 处理）。
 - task10 是目前最优 case（$0.309，completion coalescing 生效，child 调用降 40%）；但仍未达 ≤$0.30 目标。
-- 第 13/14/15 题均已 resolved；第 16 题最新重跑 81/82 F2P（P2P 643/643）、成本 $0.2202、未 resolved（剩余为模型补丁语义与 eval commit 指令冲突，非成本/证据门问题）；第 17 题（`claude-code-by-agents-recursive-delegation`，`20261227_112729`，dev `a7a4b15a`）2/7 F2P、31/31 P2P、未 resolved，耗时 927.2s，成本 $0.1415（当前最低；main $0.0267 / 子代理 $0.1148，子代理占 81.1%），token 11.66M（输入 11.66M / 输出 0.106M），cache hit 97.5%（子代理 97.01%），探索率 59.6%，子代理 todo 1/1，patch 22,593 B（5 文件）。flow 为 2 step 线性链（链复用同一 child session `f00a779c…`，run `7d9ebfbb…` → `27058d33…`；无 join，`join_handoff events=0`，汇聚效果仍未实测）。task-anchor 状态快照 `subagent_current_task` 在两个 step 均写入并在结束清理，checkpoint 两条任务消息分别带 `task_run_id`/`task_step_id` 元数据；5 次 T2 `compact_only` 压缩中当前 anchor 一直在保留窗口内，走的是“已存在不重复注入”分支，`task_snapshot=True` 重建分支本次未触发。5 个 F2P 失败均来自模型补丁两处实现错误（续跑缺 `ProviderChatRequest.context` 4 个、unknown-agent 提前 return 1 个），修复补丁后本地完整 verifier 7/7 F2P + 31/31 P2P、resolved=True，非 Sherry 产品问题；首跑 `20261227_105751` 因 `/tmp` 7.7G tmpfs ENOSPC 失败，改用大盘 workroot 重跑成功。第 13/14 轮 cost 口径仍有 `subagents_usd=0` 和链复用重复 run 汇总 bug，表中 main/sub/total 与 token 已按 unique session 去重（括号内为报告原始口径）。第 14 题 $3.543 / 82.03M token 明显偏高，主因是 main 在 `wait_all(timeout_seconds=600)` 之间反复用 terminal 自验证（190 条 AI 消息、168 次 terminal、约 17.1M input token、17 WARN/7 BLOCK/1 HALT），已由 `dbb2da40` + `da5171c8` 修复：`wait_all` 默认按最大 spawn 深度关键路径计算且为上限，显式内部 timeout 夹在 depth-1 关键路径下限与默认上限之间。
+- 第 13/14/15 题均已 resolved；第 16 题最新重跑 81/82 F2P（P2P 643/643）、成本 $0.2202、未 resolved（剩余为模型补丁语义与 eval commit 指令冲突，非成本/证据门问题）；第 17 题（`claude-code-by-agents-recursive-delegation`，`20261227_112729`，dev `a7a4b15a`）2/7 F2P、31/31 P2P、未 resolved，耗时 927.2s，成本 $0.1415（当前最低；main $0.0267 / 子代理 $0.1148，子代理占 81.1%），token 11.66M（输入 11.66M / 输出 0.106M），cache hit 97.5%（子代理 97.01%），探索率 59.6%，子代理 todo 1/1，patch 22,593 B（5 文件）。flow 为 2 step 线性链（链复用同一 child session `f00a779c…`，run `7d9ebfbb…` → `27058d33…`；无 join，`join_handoff events=0`，汇聚效果仍未实测）。task-anchor 状态快照 `subagent_current_task` 在两个 step 均写入并在结束清理，checkpoint 两条任务消息分别带 `task_run_id`/`task_step_id` 元数据；5 次 T2 `compact_only` 压缩中当前 anchor 一直在保留窗口内，走的是“已存在不重复注入”分支，`task_snapshot=True` 重建分支本次未触发。5 个 F2P 失败均来自模型补丁两处实现错误（续跑缺 `ProviderChatRequest.context` 4 个、unknown-agent 提前 return 1 个），修复补丁后本地完整 verifier 7/7 F2P + 31/31 P2P、resolved=True，非 Sherry 产品问题；首跑 `20261227_105751` 因 `/tmp` 7.7G tmpfs ENOSPC 失败，改用大盘 workroot 重跑成功。第 18 题（`cliffy-config-file-parsing`，`20261227_141215`，dev `eb7cda2f`）**resolved=True**，37/37 F2P、451/451 P2P，耗时 1123.1s，成本 $0.2409（main $0.0243 / 子代理 $0.2165），输入 20.61M / 输出 0.152M token，cache hit 97.09%（子代理 96.92%），prefix breaks 0，子代理 todo 2/2，experience extraction fired；2 步线性 flow `cliffy-config` 均 done：`step-1` 为 head，`step-2` 因 `chain_max_tokens=5M` 触发 rollover 新起 child session，原 head 会话进入 `chain_retired_session_keys`。新增看板队列/跨卡共享在本题未触发（main/child 均 0 次 `board_*` 调用，sandbox `registry.db` 无 `kanban_*`/`task_attachments` 表，run 的 `board_id`/`board_task_id` 为空），本题实际验证的是常规 TaskFlow + Todo + Subagent 路径。第 13/14 轮 cost 口径仍有 `subagents_usd=0` 和链复用重复 run 汇总 bug，表中 main/sub/total 与 token 已按 unique session 去重（括号内为报告原始口径）。第 14 题 $3.543 / 82.03M token 明显偏高，主因是 main 在 `wait_all(timeout_seconds=600)` 之间反复用 terminal 自验证（190 条 AI 消息、168 次 terminal、约 17.1M input token、17 WARN/7 BLOCK/1 HALT），已由 `dbb2da40` + `da5171c8` 修复：`wait_all` 默认按最大 spawn 深度关键路径计算且为上限，显式内部 timeout 夹在 depth-1 关键路径下限与默认上限之间。
 
 ## 1. 目标
 
@@ -270,3 +271,27 @@
 ### 11.3 与历史 cattrs 运行对比
 
 历史容器运行均失败：65/69（1648.3s）、63/69（2852.0s，harness failure）、47/69（544.1s）、62/69（3068.1s）。本次重跑是首次 `resolved=True`、首次 F2P 69/69，耗时 2395.0s 处于历史区间内（低于 2852/3068s、高于 1648s），成本 $0.4145 低于首次失败运行的 $0.509；总 token 31.14M、97.06% cache hit，19 次压缩均无 prefix break。综合看，近期 TaskFlow 规划约束/链复用/子代理解耦改动对第 15 题产生了明确正向影响，但 fork 快照与硬超时路径仍需在有对应结构的题目上单独验证。
+
+## 12. 第 18 题实测与新增机制生效情况（2026-12-27，cliffy-config-file-parsing）
+
+在最新 dev `eb7cda2f`（含持久看板队列、Dispatcher、跨卡共享及结构债基线同步）上运行 `20261227_141215`，结果 **resolved=True**：**37/37 F2P、451/451 P2P**，耗时 **1123.1s**，成本 **$0.2409**（main $0.0243 / subagents $0.2165；子代理占 89.9%），patch **50,148 B**（9 个文件）。
+
+| 指标 | 值 |
+|---|---:|
+| 结果 | **37/37 F2P、451/451 P2P、resolved=True** |
+| 耗时 | 1123.1s |
+| 模型调用（成本口径 main/sub/total） | 55 / 75 / 130 |
+| 总 token（输入 / 输出） | 20.61M / 0.152M（main 3.12M/10.0k；children 17.49M/141.7k） |
+| cache hit / prefix breaks | 97.09% / 0（子代理 96.92%，cache min 0.867，dilution_drops=2） |
+| 总成本（main/child） | **$0.2409**（$0.0243 / $0.2165） |
+| 子代理 | 2 个 child session（2 step / 2 run）；子代理 todo 2/2（100%） |
+| 主 Agent 工具调用 | 63（terminal 35、read_file 13、todo 8、taskflow 4、search_files 1、write_file 1、patch_file 1） |
+| 诊断总工具调用 / 探索 | 349（exploration 337，探索率 67.9%，子代理调用 276） |
+| 改动 / patch | 9 文件 / 50,148 B |
+| TaskFlow | flow `cliffy-config`，2/2 step done，`todolist=8`，`taskflow=4`，orchestration compliant |
+
+### 12.1 最新代码实际生效情况
+
+- **TaskFlow 线性链与 rollover 生效**：两个 step 共享 `chain_id=chain:step-1`（`step-1` head、`step-2` tail）；`step-2` 因累计 session 输入超过 `chain_max_tokens=5M` 走 rollover，新起 child session `140040a5…`，原 head session `436efb4a…` 记入 `chain_retired_session_keys`，flow 正常 `done`（`terminal_reason=completed`）。
+- **新增看板队列/跨卡共享未触发**：main 与 subagent 均无 `board_*` 工具调用；sandbox `stores/registry.db` 无 `kanban_tasks`/`kanban_events`/`kanban_dependencies`/`task_attachments` 表；两个 `subagent_runs` 的 `board_id`/`board_task_id` 均为 `None`。本题走常规 TaskFlow + Todo + Subagent 路径，不能用于评价 Board Dispatcher/跨卡功能；需要在显式创建并派发 board task 的单独场景中验证。
+- **其他运行事实**：`verify_phase1=0`、`taskflow_finish=0` 失败；main 端 0 次拦截，child 端有 `terminal_write_blocked`（echo/printf/rm）与 `grep_blocked` 拦截，最终仍 37/37 F2P；experience extraction 触发并产出 auto skill（`cliffy-command-notes`）。

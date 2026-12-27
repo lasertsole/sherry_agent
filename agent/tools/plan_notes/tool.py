@@ -289,11 +289,12 @@ class _NotesInspectTool(BaseTool):
 
     name: str = "notes_inspect"
     description: str = (
-        "Read-only notes inspection. Safe to run alongside other tools. "
+        "Read-only private notes inspection for THIS session (safe to run alongside other tools). "
         "action='read' reads a file (supports line ranges, negative = from end); "
         "action='search' searches all notes for text; "
         "action='list' lists notes files (supports sorting). "
-        "Use to discover findings from earlier steps or other subagents."
+        "Notes are private per-session state; use board_show/board_comment for cross-card "
+        "handoff and peers_findings for project-level findings when available."
     )
     args_schema: ArgsSchema | None = NotesInspectInput
     _session_id: str = PrivateAttr(default="")

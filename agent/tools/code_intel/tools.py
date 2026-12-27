@@ -1,11 +1,10 @@
-"""LangChain tool wrappers for the code intelligence index — CODE_INTEL_ROLES.
+"""LangChain tool wrappers for the retained code-intelligence library.
 
-The six tools (``explore`` / ``callers`` / ``callees`` / ``impact`` / ``path`` /
-``semantic_code_search``) are never registered in ``_MAIN_TOOLS_BUILDERS``;
-``agent/tools/subagent/spawn/core.py`` injects them into a child agent only when
-its functional role is in ``CODE_INTEL_ROLES`` (researcher / librarian /
-executor / general). Each carries ``metadata={"scope": "code_intel"}`` so the
-tag is visible to policy layers, and the outputs are JSON strings, matching the
+Agent-facing CodeIntel/LSP/ast-grep/semantic tools are no longer injected into
+child agents; ``search_files`` (ripgrep) is the shared retrieval surface.
+These wrappers remain as library/test code (and the index still feeds
+``code_wiki`` / graph consumers). Each carries
+``metadata={"scope": "code_intel"}`` and returns JSON strings, matching the
 rest of the tool surface.
 
 ``semantic_code_search`` is the embedding-backed, concept-level search

@@ -506,42 +506,16 @@ Louvain on demand with a connected-components fallback when networkx is absent).
 The tool name is `path`; the tool set is `scope=code_intel` and never joins
 `_MAIN_TOOLS_BUILDERS` (C5).
 
-Both functional modes (`executor`, `explore`) receive the same full injected
-tool face: the tree-sitter suite plus the nine LSP tools (`lsp_hover` is the
-addition); the main agent does not. The runtime `SubagentToolRoleGate`
-distinguishes the modes: write tools (`write_file`, `patch_file`,
-`python_repl`, PTC) and mutating `lsp_rename(dry_run=False)` /
-`lsp_format(write=True)` carry `metadata["subagent_roles"]=["executor"]` and
-are refused in EXPLORE mode with the current mode named in the error. Read-only
-tools declare both modes (or no restriction). A heavy investigation still
-belongs in an `explore` child; the single-hop spawn allow-list is unchanged
-because code-intel is local analysis and never spawns a child. The LSP manager's
-shared pool is `lsp_max_concurrent_servers = 3`; `lsp_idle_shutdown_s` stays 300.
-
-**Edit-time consistency and auto-diagnostics (2026-11-12)** — `LSPClient`
-`sync_document` sends `didOpen` / `didChange` (FULL text) + `didSave`;
-`patch_file`, `write_file`, `lsp_format(write=true)` and direct-file
-`ast_grep_rewrite` call `agent/tools/pub_base/lsp_sync.py`, which pushes the new
-bytes only to an ALREADY-ACQUIRED server (`LspServerManager.peek`; no server is
-started, so LSP stays lazy). Identical content is a no-op, which also lets
-`lsp_diagnostics` return its cache without waiting instead of depending on the
-server republishing an unchanged file. `lsp_diagnostics` refreshes the server
-from disk and waits for a NEW publish generation
-(`diagnostics_generation` / `wait_diagnostics_since`), so an edit is never
-analyzed as the previous version. A process-level registry
-(`agent/tools/code_intel/lsp/diagnostics.py`) aggregates publishes per file,
-tracks delivery per SESSION, and resets delivery only when the diagnostic
-content actually changed; the `lsp_diagnostics` reminder source (priority 84,
-`transient`, error severity only, capped by files/errors, session-root scoped)
-injects the undelivered errors once per generation. The same edit path schedules
-a debounced background diagnostics pass (`AUTO_DIAGNOSTICS_*` in the LSP
-config) that appends an evidence row (`kind="lsp_diagnostics"`, `auto=true`);
-`taskflow(action="finish")`'s regression gate replays those rows through
-the LSP client (not the shell allowlist): pass → `unmark`, fail → `broken`, no
-server/timeout → skipped. Robustness: a crashed server is restarted at most
-`lsp_max_restarts` (default 3) times before the tools degrade to
-tree-sitter/grep, and `-32801` ContentModified is retried with 500/1000/2000 ms
-backoff (`lsp_content_modified_max_retries` / `_backoff_s`).
+Agent-facing CodeIntel/LSP/ast-grep/semantic tools are disabled (2026-12-27):
+child assembly injects only the role-policy tools plus PTC and private
+`notes`/`notes_inspect`; `search_files` (ripgrep) + `read_file` is the shared
+retrieval surface. The library modules below remain for `code_wiki`/graph
+consumers and tests; `SubagentToolRoleGate` still enforces
+`metadata["subagent_roles"]` for any registered tool that carries it.
+Write-time `lsp_sync` calls were removed from `patch_file`/`write_file`, and
+the `lsp_diagnostics` auto-diagnostics reminder source was removed; the retained
+`pub_base/lsp_sync.py` helper and `code_intel/lsp/diagnostics.py` library code
+remain for direct library tests and historical evidence rows.
 
 **LSP configuration layers (2026-11-12).** The server table is a three-layer
 merge (`agent/tools/code_intel/lsp/config_merge.py`): builtin

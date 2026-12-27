@@ -4,6 +4,10 @@
 
 > The design-level companion to the [Subagent System README](../../agent/tools/subagent/README.md) — the runtime and API reference for the spawn pipeline, role tool policy, and the `sessions_*` tools — and to the [Subagent Design page](../subagent/README.md) — the two-axis role model (depth role × functional role). This page documents the code retrieval framework those roles use: the tree-sitter symbol index, ast-grep structural search and rewrite, the LSP precise-retrieval tools, and the embedding-backed semantic code search.
 
+> **Runtime status (2026-12-27):** Agent-facing CodeIntel/LSP/ast-grep/semantic tools are no longer injected into child agents; `search_files` (ripgrep) + `read_file` is the default retrieval surface. Eval `prebuild_code_intel_index`, the `TerminalGate` rg nudge, write-time `lsp_sync`, and the auto-diagnostics reminder were removed. `CodeIndexer` and the other modules below remain as library/reference code for `code_wiki` / graph consumers and tests.
+
+Eval prebuild and the TerminalGate rg nudge were removed. Agent-facing CodeIntel tools are not injected; `search_files` / rg + `read_file` is the retrieval surface. `CodeIndexer` remains as library code for `code_wiki` / graph consumers.
+
 Source of truth: `agent/tools/code_intel/**`, `config/features/agent_side/code_intel.py`, `config/features/agent_side/code_intel_semantic.py`, `config/features/agent_side/ast_grep.py`, `config/features/agent_side/lsp.py`, `config/path.py`, `agent/tools/subagent/types/functional_role.py`, `agent/tools/subagent/spawn/core.py`, `agent/tools/subagent/spawn/system_prompt.py`, and `agent/tools/subagent/roles/definitions/executor/AGENTS.md`, and `agent/middlewares/subagent_tool_role_gate/core.py`. Every statement below was verified against that code.
 
 ## Table of Contents
@@ -29,10 +33,10 @@ Code Intel answers code-understanding questions with five retrieval engines, eac
 | Layer | Question it answers | Tools | Gate |
 |-------|--------------------|-------|------|
 | **Keyword search** | Where does this literal or regex appear — in contents or in file names? | `search_files` | main agent + `executor` / `explore` |
-| **Tree-sitter symbol index** | Where is a symbol defined, and what calls it? | `explore`, `callers`, `callees`, `impact`, `path` | every subagent (`executor` / `explore`) |
-| **ast-grep** | What code has this structural shape, and how do I rewrite it? | `ast_grep_search`, `ast_grep_rewrite` | every subagent |
-| **LSP** | What does the type checker know about this position? | `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_hover`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` | every subagent (`executor` / `explore`) |
-| **Semantic search** | Which code implements this concept? | `semantic_code_search` | every subagent (`executor` / `explore`) |
+| **Tree-sitter symbol index** | Where is a symbol defined, and what calls it? | `explore`, `callers`, `callees`, `impact`, `path` | not injected |
+| **ast-grep** | What code has this structural shape, and how do I rewrite it? | `ast_grep_search`, `ast_grep_rewrite` | not injected |
+| **LSP** | What does the type checker know about this position? | `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_hover`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` | not injected |
+| **Semantic search** | Which code implements this concept? | `semantic_code_search` | not injected |
 
 The engines compose into one workflow: `explore` locates a symbol and its call paths, `ast_grep_search` finds structural patterns across languages, the LSP tools resolve definitions and references with type awareness, and `semantic_code_search` retrieves by concept when no name matches. All four are built and injected at child-agent assembly time.
 
@@ -240,18 +244,18 @@ Search self-heals the index, embeds the query, ranks every stored chunk by pure-
 
 ## 🧭 Role Model & Tool Surface
 
-Eval drivers warm the index before the first turn: `evals/shared/code_intel_index.py::prebuild_code_intel_index()` builds `<project_root>/.sherry/codeintel/index.db` for the container suite or a task-local DB passed through `SHERRY_CODE_INTEL_DB` for the local driver. Even with a warm index the model defaults to rg, so on a child with code-intel tools and an existing index `TerminalGate` appends an advisory tip after an rg command that looks like a symbol/import/call search, pointing to `explore` / `callers` / `callees` / `impact`; the rg command still runs and main (`include_code_intel=False`) never gets the tip.
+Agent-facing CodeIntel/LSP/ast-grep/semantic tools are **not injected** into child agents. Both functional modes use the shared `search_files` (ripgrep) / `read_file` / `terminal` surface plus `execute_code` (PTC), private `notes` / `notes_inspect`, spawn, and the opt-in coordination tools. The retained CodeIndexer/query/LSP/ast-grep/semantic modules remain library code for `code_wiki` / graph consumers and tests.
 
-The new role merge (`agent/tools/subagent/types/functional_role.py`) has no separate code-intel role list: both merged modes receive the full code-intel suite at child assembly (`agent/tools/subagent/spawn/child_agent_factory.py`), with mutating tools enforced at runtime by `SubagentToolRoleGate`:
+The role merge (`agent/tools/subagent/types/functional_role.py`) still has no separate code-intel role list; child assembly (`agent/tools/subagent/spawn/child_agent_factory.py`) injects no CodeIntel/LSP/ast-grep tools. `SubagentToolRoleGate` still enforces `metadata["subagent_roles"]` for any registered tool that carries it (for example PTC and coordination):
 
 | Functional mode | Tree-sitter suite | LSP tools | ast-grep search | ast-grep rewrite / LSP apply |
 |-----------------|-------------------|-----------|-----------------|------------------------------|
-| `executor` | yes | yes | yes | yes |
-| `explore` | yes | yes | yes | refused unless preview/default |
+| `executor` | not injected | not injected | not injected | not injected |
+| `explore` | not injected | not injected | not injected | not injected |
 
-Both modes share the same injected tools; the system prompt is also shared (a separate role-switch HumanMessage carries `[Mode: EXPLORE]` / `[Mode: EXECUTOR]`, not the task message). `explore` may pass preview flags only: `SubagentToolRoleGate` refuses `lsp_rename(dry_run=False)`, `lsp_format(write=True)`, and executor-only tools. Lightweight lookups can be done directly; a heavy multi-step investigation still belongs in a spawned `explore` child. The single-hop spawn allow-list is untouched because code-intel tools are local analysis and never spawn a child.
+Both modes share the same system prompt (a separate role-switch HumanMessage carries `[Mode: EXPLORE]` / `[Mode: EXECUTOR]`, not the task message). Lightweight lookups use `search_files` / rg + `read_file`; a heavy multi-step investigation still belongs in a spawned `explore` child. The single-hop spawn allow-list is untouched.
 
-The main agent is outside this table entirely: the builders are never added to `_MAIN_TOOLS_BUILDERS`, and the isolation tests assert that `build_lsp_tools` is absent from that list and from the `agent.tools` namespace. The shared definition at `agent/tools/subagent/roles/definitions/executor/AGENTS.md` documents the intended research workflow — clone with `terminal` when needed, then index and search with `explore` and `semantic_code_search`, and answer with permalinks. `search_files` is the keyword surface: a main tool (it is in `_MAIN_TOOLS_BUILDERS`) available to children, so keyword retrieval is the one search surface the main agent shares with subagents. The two-axis role model itself (depth role × functional mode) is documented in the [Subagent Design page](../subagent/README.md), and the shared tool face in the [Subagent System README](../../agent/tools/subagent/README.md).
+The main agent never sees the library wrappers either: the builders are never added to `_MAIN_TOOLS_BUILDERS`. `search_files` is the keyword surface: a main tool (it is in `_MAIN_TOOLS_BUILDERS`) available to children, so keyword retrieval is the one search surface the main agent shares with subagents. The two-axis role model itself (depth role × functional mode) is documented in the [Subagent Design page](../subagent/README.md), and the shared tool face in the [Subagent System README](../../agent/tools/subagent/README.md).
 
 ## ⚙️ Configuration
 
@@ -262,7 +266,7 @@ The main agent is outside this table entirely: the builders are never added to `
 | `AST_GREP` | `config/features/agent_side/ast_grep.py` | pinned `0.43.0`, 50 matches, 16 KiB pattern, 30 s run timeout, 64 paths, 60 s provision timeout, 5 s version-probe timeout |
 | `LSP` | `config/features/agent_side/lsp.py` | request 10 s, start 15 s, diagnostics 15 s, 3 concurrent servers, 300 s idle shutdown, 50 results, 32 opened files, 1 MB per file, auto-install off |
 | `RIPGREP` | `config/features/agent_side/ripgrep.py` | enabled, `SHERRY_RG_PATH`, runtime dir, 5 s version-probe timeout, 5 s / 5 s reap graces; the scan budget and match cap live in `TOOLS_TIMEOUTS` |
-| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | runtime metadata `subagent_roles`; both `executor` / `explore` receive the shared code-intel face |
+| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | runtime metadata `subagent_roles`; CodeIntel tools are not injected | |
 
 The index database follows the SESSION's project directory: a spawn indexes into `<project_root>/.sherry/codeintel/index.db` (`agent/tools/code_intel/roots.py::index_db_for_root`), so alternating between projects no longer rebuilds one shared index (the stored paths are project-relative and collide across roots). The shared `CODE_INTEL_DIR / "index.db"` (`CODE_INTEL_DIR = APP_HOME / ".codeintel"` in `config/path.py`) stays the fallback for a call with no project root, `code_intel_index_db_path` pins one explicitly, and `SHERRY_CODE_INTEL_DB` overrides the path at call time (as does `SHERRY_CODE_INTEL_ROOT` for the root).
 

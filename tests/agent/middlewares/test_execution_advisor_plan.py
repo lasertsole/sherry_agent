@@ -284,43 +284,28 @@ async def test_an_accepted_spawn_still_resets_every_plan_flag(gate):
     assert state.has_todowrite is False
 
 
-async def _code_intel_messages(gate, monkeypatch, *, ready: bool) -> tuple[str, str]:
-    """Drive the gate to its 7-read warn and 12-read escalation."""
-    from agent.middlewares.terminal_gate import availability
-
-    monkeypatch.setattr(availability, "code_intel_ready", lambda: ready)
-    monkeypatch.setattr(gate_core, "code_intel_ready", lambda: ready, raising=False)
+@pytest.mark.asyncio
+async def test_messages_mention_code_intel_when_ready(gate, monkeypatch):
+    """Removed: the execution advisor no longer advertises code-intel tools."""
     monkeypatch.setitem(EXECUTION_ADVISOR, "warn_after", 7)
     monkeypatch.setitem(EXECUTION_ADVISOR, "block_after", 12)
     _available(gate, todo_tool=True, taskflow=True)
-
     await _reads(gate, 7)
-    await _model(gate)  # the 5-read plan nudge owns the first injection
+    await _model(gate)
     warn = await _model(gate)
     assert warn is not None and "sessions_spawn" in warn
-
-    await _reads(gate, 5)
-    escalated = await _model(gate)
-    assert escalated is not None and "ESCALATED" in escalated
-    return warn, escalated
-
-
-@pytest.mark.asyncio
-async def test_messages_mention_code_intel_when_ready(gate, monkeypatch):
-    warn, escalated = await _code_intel_messages(gate, monkeypatch, ready=True)
-
-    for text in (warn, escalated):
-        assert "explore" in text.lower()
-        assert "EXPLORE subagents carry code-intel tools" in text
+    assert "code-intel" not in warn.lower()
 
 
 @pytest.mark.asyncio
 async def test_messages_omit_code_intel_when_unavailable(gate, monkeypatch):
-    warn, escalated = await _code_intel_messages(gate, monkeypatch, ready=False)
+    monkeypatch.setitem(EXECUTION_ADVISOR, "warn_after", 7)
+    monkeypatch.setitem(EXECUTION_ADVISOR, "block_after", 12)
+    _available(gate, todo_tool=True, taskflow=True)
+    await _reads(gate, 7)
+    await _model(gate)
+    warn = await _model(gate)
 
-    for text in (warn, escalated):
-        # The base delegation advice names explore; only the availability-gated
-        # hint (which also names explore) must disappear.
-        assert "explore" in text.lower()
-        assert "subagents carry code-intel tools" not in text.lower()
-        assert "EXPLORE subagents carry" not in text
+    assert warn is not None
+    assert "explore" in warn.lower()
+    assert "code-intel" not in warn.lower()

@@ -130,8 +130,6 @@ class ChildBuildContext:
     iteration_limit: int
     summary_total_max_tokens: int
     compression_threshold: int
-    #: Whether the child role has code-intel tools (hint gate is silent without them).
-    code_intel_available: bool = True
     #: False on the level-1/2 self-JSON rungs (their model already carries
     #: response_format=json_object; do not force a structured-output tool).
     structured_output_inject_response_format: bool = True
@@ -629,14 +627,8 @@ SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
     MiddlewareSpec(
         name="TerminalGate",
         cls=TerminalGate,
-        main=ProfileBinding(
-            32,
-            lambda _ctx: TerminalGate(include_code_intel=False),
-        ),
-        child=ProfileBinding(
-            17,
-            lambda ctx: TerminalGate(code_intel_available=ctx.code_intel_available),
-        ),
+        main=ProfileBinding(32, lambda _ctx: TerminalGate()),
+        child=ProfileBinding(17, lambda _ctx: TerminalGate()),
     ),
     # Main-agent-only soft delegation pressure, appended when its feature flag
     # (or the eval override) is on. Children never receive it.

@@ -120,16 +120,16 @@ def _role(value: str):
     return FunctionalRole(value)
 
 
-class TestEveryRoleGetsAstGrep:
+class TestNoAstGrepInjection:
     @pytest.mark.parametrize("role_name", ["executor", "explore"])
-    def test_all_functional_roles_get_ast_grep(self, _wiring: dict, role_name: str) -> None:
+    def test_no_functional_role_gets_ast_grep(self, _wiring: dict, role_name: str) -> None:
         _build(
             tools=[_StubTool("read_file")],
             tool_allow=[],
             tool_deny=[],
             functional_role=_role(role_name),
         )
-        assert {"ast_grep_search", "ast_grep_rewrite"} <= _tool_names(_wiring)
+        assert {"ast_grep_search", "ast_grep_rewrite"}.isdisjoint(_tool_names(_wiring))
 
 
 class TestMainAgentHasNoAstGrep:
@@ -146,7 +146,7 @@ class TestMainAgentHasNoAstGrep:
         import agent.tools as agent_tools
 
         assert not hasattr(agent_tools, "build_ast_grep_tools")
-        source = Path(agent_tools.__file__).read_text(encoding="utf-8")
+        source = Path("agent/tools/__init__.py").read_text(encoding="utf-8")
         assert "ast_grep" not in source
 
 

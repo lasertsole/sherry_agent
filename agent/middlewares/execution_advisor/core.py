@@ -130,31 +130,6 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
         #: main tool list at import would run every tool builder for nothing.
         self._tool_availability: tuple[bool, bool] | None = None
         self._tools_by_name: dict[str, Any] | None = None
-        #: In-memory only: None=unprobed; False=no code-intel wording in this graph build.
-        self._code_intel_ready: bool | None = None
-
-    def _code_intel_hint(self) -> str:
-        """Code-intel hint for subagent workers; empty string when unavailable (in-memory cache, never persisted)."""
-        if self._code_intel_ready is None:
-            try:
-                from agent.middlewares.terminal_gate.availability import (
-                    code_intel_ready,
-                )
-
-                self._code_intel_ready = code_intel_ready()
-            except Exception:  # noqa: BLE001 - wording enhancement must not affect the gate
-                self._code_intel_ready = False
-        if not self._code_intel_ready:
-            return ""
-        return (
-            "\nEXPLORE subagents carry code-intel tools (explore, callers, "
-            "callees, semantic_code_search, ast_grep_search, LSP); executor "
-            "subagents also have lsp_goto_definition / lsp_find_references / "
-            "ast_grep_search / lsp_format. Use them for ANY code repository, "
-            "regardless of size — they are more precise than read_file + grep "
-            "for code exploration. Delegate the search instead of grepping "
-            "yourself."
-        )
 
     @staticmethod
     def _session_id(state: AgentState) -> str:
@@ -226,9 +201,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
             "without creating a task plan. Before diving deeper, consider:\n"
             + "\n".join(tips)
             + "\nA plan helps you track progress, delegate effectively, and avoid "
-            "missing steps."
-            + self._code_intel_hint()
-            + "\nThis is advisory — proceed without a plan if the task "
+            "missing steps." + "\nThis is advisory — proceed without a plan if the task "
             "is simple enough."
         )
 
@@ -277,9 +250,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
             f"You have made {calls} read/exploration calls this turn.\n"
             "Consider delegating the remaining work: call `sessions_spawn` with\n"
             "functional_role='explore' for read-only research, or 'executor' for\n"
-            "implementation/test work. Tools remain available."
-            + self._code_intel_hint()
-            + no_write_suffix
+            "implementation/test work. Tools remain available." + no_write_suffix
         )
 
     def _escalated_message(self, calls: int, gate: _PressureState) -> str:
@@ -317,9 +288,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
             "for read-only research, or 'executor' for implementation/test work.\n"
             "Then use `sessions_messages` / `subagents_list` / `sessions_yield` to\n"
             "collect the result. Tools remain available, but continuing to read\n"
-            "instead of delegating will waste the turn's time budget."
-            + self._code_intel_hint()
-            + no_write_suffix
+            "instead of delegating will waste the turn's time budget." + no_write_suffix
         )
 
     @staticmethod

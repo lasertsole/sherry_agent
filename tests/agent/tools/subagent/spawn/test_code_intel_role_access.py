@@ -1,7 +1,8 @@
-"""Shared tool face: both runtime modes receive code-intel/LSP/ast-grep/PTC.
+"""Shared tool face: both runtime modes receive PTC + private notes.
 
-Mode differences are enforced at runtime by SubagentToolRoleGate, not by
-filtering the registered tool definitions (so prompt/tools stay cache-shared).
+CodeIntel/LSP/ast-grep/semantic tools are no longer injected into child agents;
+`search_files` (ripgrep) is the shared code retrieval surface. Mode differences
+for PTC are enforced at runtime by SubagentToolRoleGate.
 """
 
 from __future__ import annotations
@@ -35,12 +36,13 @@ def _tool_names(role: FunctionalRole, monkeypatch) -> set[str]:
 
 
 @pytest.mark.parametrize("role", [FunctionalRole.EXECUTOR, FunctionalRole.EXPLORE])
-def test_both_modes_get_shared_full_tool_face(role, monkeypatch):
+def test_both_modes_share_rg_and_notes_without_code_intel(role, monkeypatch):
     names = _tool_names(role, monkeypatch)
-    assert CODE_INTEL_NAMES <= names
-    assert LSP_NAMES <= names
-    assert {"ast_grep_search", "ast_grep_rewrite"} <= names
+    assert CODE_INTEL_NAMES.isdisjoint(names)
+    assert LSP_NAMES.isdisjoint(names)
+    assert {"ast_grep_search", "ast_grep_rewrite"}.isdisjoint(names)
     assert "execute_code" in names
+    assert {"notes", "notes_inspect"} <= names
 
 
 def test_role_spawn_allow_list():

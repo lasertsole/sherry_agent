@@ -209,14 +209,11 @@ class TestRegistration:
             source_id for source_id, source in _isolated_catalog["real"].items() if source.transient
         }
 
-        # LSP errors are one-shot per diagnostic generation: a later turn must
-        # not re-read a stale snapshot of a file the agent may have fixed.
-        # A paused TaskFlow's decision request is likewise one-shot per turn:
-        # it must stay visible while stalled without accumulating across turns.
+        # A paused TaskFlow's decision request is one-shot per turn: it must
+        # stay visible while stalled without accumulating across turns.
         assert transient == {
             "project_instructions",
             "current_time",
-            "lsp_diagnostics",
             "skill_review_notice",
             "taskflow_stall",
         }
