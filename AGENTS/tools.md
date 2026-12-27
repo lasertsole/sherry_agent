@@ -2,7 +2,7 @@
 
 Part of [AGENTS.md](../AGENTS.md) index.
 
-The model-facing tool surface: web search/fetch, browser, MCP, media pipeline, code intelligence, background commands and the skill index.
+The model-facing tool surface: web search/fetch, browser, MCP, media pipeline, background commands and the skill index (code-intel modules are retained library code, not injected).
 
 ## MCP Servers (`agent/tools/mcp_plugin.py`)
 

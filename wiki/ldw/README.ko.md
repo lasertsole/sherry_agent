@@ -29,7 +29,7 @@ main agent에는 main-only `workflow_replay` 도구가 있습니다:
 - `status`는 리플레이 횟수, 최소 임계값, 컴파일된 스크립트 경로, 현재 session에 읽을 수 있는 TaskFlow DAG가 있는지를 반환합니다.
 - `compile`은 현재 TaskFlow flow DAG에서 `ldw__<plan_key>.py`를 생성합니다.
 - `replay`는 리플레이 횟수를 늘린 뒤 `LDW["min_replays"]` 미만이면 TaskFlow에 머물고, 그 이상이면 LDW를 실행합니다. LDW의 부분 실패는 자동으로 TaskFlow 강등으로 들어갑니다.
-- 반환 JSON은 구조화되어 있습니다: `status=ok|taskflow|degraded|partial|no_workflow|no_plan|disabled|error`와 `failed_steps`, `journal_hits`, `leaf_calls`, `degraded`, 해당되는 repair 필드. `ok`는 `ok`, `taskflow`, `degraded`에서 참입니다.
+- 반환 JSON은 구조화되어 있습니다: `status=ok|taskflow|degraded|partial|no_workflow|no_plan|disabled|error`와 `failed_steps`, `journal_hits`, `leaf_calls`, `degraded`, 해당되는 repair 필드. `ok`는 `ok`, `taskflow`, `degraded`에서 참입니다. todo 행에 `flow_id`가 없으면 계획 해석이 세션의 최신 비-superseded TaskFlow로 폴백하므로 명시적 `plan_key`도 해석됩니다.
 
 리플레이 임계값은 의도적으로 지연됩니다. 빈도가 낮은 계획은 LDW 준비 비용을 지불하지 않습니다. 계획은 임계값(기본 3)에 도달할 때 현재 TaskFlow flow에서 컴파일되며, skill review가 미리 컴파일하지 않습니다.
 

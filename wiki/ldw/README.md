@@ -29,7 +29,7 @@ The main agent has a `workflow_replay` tool (main-only):
 - `status` reports the replay count, the minimum threshold, the compiled script path, and whether the session currently has a readable TaskFlow DAG.
 - `compile` builds `ldw__<plan_key>.py` from the current TaskFlow flow DAG.
 - `replay` increments the replay count, then either stays on TaskFlow (below `LDW["min_replays"]`) or runs LDW; a partial LDW run automatically enters the TaskFlow fallback.
-- The returned JSON is structured: `status=ok|taskflow|degraded|partial|no_workflow|no_plan|disabled|error`, plus `failed_steps`, `journal_hits`, `leaf_calls`, `degraded`, and repair fields where applicable. `ok` is true for `ok`, `taskflow`, and `degraded`.
+- The returned JSON is structured: `status=ok|taskflow|degraded|partial|no_workflow|no_plan|disabled|error`, plus `failed_steps`, `journal_hits`, `leaf_calls`, `degraded`, and repair fields where applicable. `ok` is true for `ok`, `taskflow`, and `degraded`. When no todo row carries a `flow_id`, plan resolution falls back to the session's newest non-superseded TaskFlow so an explicit `plan_key` still resolves.
 
 The replay threshold is deliberately lazy: low-frequency plans never pay the LDW setup cost. A plan is compiled at the threshold (default 3) from its current TaskFlow flow, not eagerly by skill review.
 

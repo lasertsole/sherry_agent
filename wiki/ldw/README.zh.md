@@ -29,7 +29,7 @@ LDW 核心整体 vendored 在 `vendor/ldw/`，导入时安装最小的 `deepagen
 - `status` 返回重放次数、最小阈值、已编译脚本路径，以及当前 session 是否有可读取的 TaskFlow DAG。
 - `compile` 从当前 TaskFlow flow DAG 生成 `ldw__<plan_key>.py`。
 - `replay` 先增加重放计数，然后低于 `LDW["min_replays"]` 时继续走 TaskFlow，否则运行 LDW；LDW 部分失败会自动进入 TaskFlow 降级。
-- 返回的 JSON 是结构化的：`status=ok|taskflow|degraded|partial|no_workflow|no_plan|disabled|error`，并带 `failed_steps`、`journal_hits`、`leaf_calls`、`degraded` 以及适用时的 repair 字段。`ok` 对 `ok`、`taskflow`、`degraded` 为真。
+- 返回的 JSON 是结构化的：`status=ok|taskflow|degraded|partial|no_workflow|no_plan|disabled|error`，并带 `failed_steps`、`journal_hits`、`leaf_calls`、`degraded` 以及适用时的 repair 字段。`ok` 对 `ok`、`taskflow`、`degraded` 为真。当没有 todo 行携带 `flow_id` 时，计划解析会回退到会话最新非 superseded 的 TaskFlow，因此显式 `plan_key` 仍能解析。
 
 重放阈值刻意保持惰性：低频计划永远不用承担 LDW 的装配成本。计划在达到阈值（默认 3）时才从当前 TaskFlow flow 编译，而不是由 skill review 提前编译。
 

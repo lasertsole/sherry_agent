@@ -29,7 +29,7 @@ main agent には main-only の `workflow_replay` ツールがあります:
 - `status` はリプレイ回数、最小しきい値、コンパイル済みスクリプトのパス、現在の session に読める TaskFlow DAG があるかを返します。
 - `compile` は現在の TaskFlow flow DAG から `ldw__<plan_key>.py` を生成します。
 - `replay` はリプレイ回数を増やし、`LDW["min_replays"]` 未満なら TaskFlow のまま、それ以上なら LDW を実行します。LDW の部分失敗は自動的に TaskFlow 降格へ入ります。
-- 返り値の JSON は構造化されています: `status=ok|taskflow|degraded|partial|no_workflow|no_plan|disabled|error` と `failed_steps`、`journal_hits`、`leaf_calls`、`degraded`、該当する repair フィールド。`ok` は `ok`、`taskflow`、`degraded` で真です。
+- 返り値の JSON は構造化されています: `status=ok|taskflow|degraded|partial|no_workflow|no_plan|disabled|error` と `failed_steps`、`journal_hits`、`leaf_calls`、`degraded`、該当する repair フィールド。`ok` は `ok`、`taskflow`、`degraded` で真です。todo 行に `flow_id` がない場合、計画解決はセッションの最新の非 superseded TaskFlow にフォールバックするため、明示的な `plan_key` でも解決できます。
 
 リプレイしきい値は意図的に遅延させています。低頻度の計画が LDW の組み立てコストを払うことはありません。計画はしきい値（既定 3）に達した時点で現在の TaskFlow flow からコンパイルされ、skill review が事前にコンパイルするわけではありません。
 

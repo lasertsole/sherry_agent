@@ -45,14 +45,14 @@
 
 标志本身看不到 completed todo 的原地修改，因此 trigger 还比较 `_plan_snapshot_hash`（id + content + status + plan_ref）与上次**已消费** pass 后存入 `skill_review_snapshot_hash` 的值（成功抽取，或预判断判定为不可泛化）——内容变化才重新抽取，计划未变则跳过，失败 pass 在 cooldown 后重试。
 
-`skill_review_enabled` 与 `skill_review_enabled` 都开启时，hook 以 fire-and-forget 方式在 BACKGROUND_REVIEW 车道运行 `_run_skill_review`：
+`skill_review_enabled` 与 `skill_review_enabled` 都开启时，hook 以 fire-and-forget 方式在 BACKGROUND_REVIEW 车道运行 `_run_skill_review`；除了 `skill_review_lock`，per-session in-flight 槽会串行化并发触发（第二个触发通过 `_claim_skill_review` 等待在途 pass，不会启动重复评审）：
 
 1. `_build_plan_context` 读取 plan 文件、todos、子代理 runs（result_text 截断 24 KB），以及有界 `feedback`：最近消息中的 `skill_view` 调用 + `.usage.json` 最近条目（`loaded_skills`），以及最近回合的用户纠正（`user_corrections`）。internal carrier、system reminder、workspace notice 都被排除。没有 todo 返回 `{}`，pass 跳过。
 2. LLM 之前先把原始合并 handoff tree 原子写入 `handoff-tree.json` 审计；它不是面向模型的知识读取入口。
 3. `_SKILL_REVIEW_PROMPT` 用压缩上下文渲染，交给专用 agent（辅助模型，temperature=0，**不带对话**）。工具面显式绑定 `skill_list` / `skill_view` / `skill_manage`；`knowledge` 和 `memory` 不在其中，因此不能写知识或 FACTS。
 4. Prompt 明确映射证据：`success_steps` → 步骤/验证，`failed_branches` → pitfalls / `when_not_to_use`，`hard_constraints` → guardrails，`locked_decisions` → rationale，`user_corrections` → body / `when_to_use`。优先 patch 本次加载的 skill，其次已有类级 umbrella，再次支持文件，最后才新建类级 skill。只有带具体理由才允许 no-op。可见性上默认**省略** `scope`（主代理与子代理均可见），只有当流程依赖主代理专属能力（`sessions_spawn` / `taskflow_*` 等委托编排、`skill_manage`；`todo` 已是 `scope=both`）时才写 `main_only`，只有纯子代理执行套路才写 `subagent_only`；质量 judge 返回 `scope_valid`，声明与正文矛盾时判定失败并带反馈重试。
 
-实现细节：`summarization/background_reviews.py` 的 `_run_skill_review` 使用 `_create_skill_review_agent`，在 `skill_review_lock` 下运行；`state_register_db` 保存指纹，`outcome` 来自 subagent runs，失败标志为 `False`。
+实现细节：`summarization/background_reviews.py` 的 `_run_skill_review` 通过 `fork_agent` 的 light fork（辅助模型 temperature=0）运行，在 `skill_review_lock` 与 `_SKILL_REVIEW_INFLIGHT` 串行槽下保护；`state_register_db` 保存指纹，`outcome` 来自 subagent runs，失败标志为 `False`。
 
 在 LLM 工作之前，一次**任务级预判断**（`_judge_task_generalizability`）先筛选计划：一次简短的辅助模型调用只收到计划目标与已完成 todo 摘要（不含 handoff 证据），回答 `{"should_extract": bool, "reason": str}`。返回 `false` 时在构建 handoff tree 与评审 agent 之前直接返回，并把快照指纹记为已消费——即成功路径写的同一个 `skill_review_snapshot_hash`——因此同一计划不会重复预判断。预判断返回格式错误、不可用或调用失败时**fail-open 为继续抽取**：完整评审与质量 judge 仍负责技能内容质量，预判断只决定「任务类别」是否值得评审。
 
@@ -131,7 +131,7 @@ UI 可通过 `POST /curator/run` 强制触发一次运行，它在工作线程�
 | `background_review_memory` 执行门禁（`metadata["background_review_memory"] is True`，`_BackgroundReviewLimitTool(allowed_metadata_key="background_review_memory")`） | 第一波可以为 cache-warm 复刻会话工具面，但只有 `memory` 可执行；删除后 `knowledge` 与 plan 工具被拒绝。 |
 | 绑定主会话的 `todo` 垫片 | fork 图运行在派生键下，因此由状态注入的真实 `todo` 会解析到错误会话。垫片逐字复用真实工具的 `args_schema` 与 `description`（零 schema 漂移），丢弃注入的 `session_id`，并绑定构建时捕获的主会话 id。 |
 | 只读 fork、无 checkpointer | 每个后台评审 / 技能评审 fork 的结果消息都只记录并丢弃。fork 无 checkpointer，无法写主图状态。 |
-| 每会话防重入锁 | `background_review_memory_lock`、`skill_review_lock`、`compression_todo_update_lock` 阻止同一抽取路径重叠运行。任一评审锁被持有时，压缩调度器完全跳过派发（不排队）。 |
+| 每会话防重入锁 | `background_review_memory_lock`、`skill_review_lock`、`_SKILL_REVIEW_INFLIGHT`、`compression_todo_update_lock` 阻止同一抽取路径重叠运行。第二次技能评审触发会等待在途任务；任一评审锁被持有时，压缩调度器完全跳过派发（不排队）。 |
 | fail-open 边界 | 每条路径都用 `try/except` 包裹工作、记录日志并返回。任何抽取失败都不会传播进回合、压缩或其它抽取。 |
 | 后台任务引用保留 | `_COMPRESSION_TODO_TASKS` 与 `_SESSION_END_REVIEW_TASKS` 集合持有强引用，防止 asyncio 回收在途任务。 |
 

@@ -45,14 +45,14 @@
 
 플래그만으로는 completed todo의 in-place 편집을 볼 수 없으므로 `_plan_snapshot_hash`(id + content + status + plan_ref)를 마지막 **소비된** pass(성공한 추출 또는 사전 판단이 비일반화로 판정한 계획)의 `skill_review_snapshot_hash`와 비교합니다. 내용이 바뀌면 다시 추출하고, 그대로면 건너뛰며, 실패 pass는 cooldown 후 재시도합니다.
 
-`skill_review_enabled`와 `skill_review_enabled`가 켜져 있으면 hook이 BACKGROUND_REVIEW 레인에서 `_run_skill_review`을 fire-and-forget으로 실행합니다:
+`skill_review_enabled`와 `skill_review_enabled`가 켜져 있으면 hook이 BACKGROUND_REVIEW 레인에서 `_run_skill_review`을 fire-and-forget으로 실행합니다. `skill_review_lock` 외에 per-session in-flight 슬롯이 동시 트리거를 직렬화합니다(두 번째 트리거는 `_claim_skill_review`로 진행 중인 패스를 기다리고 중복 리뷰를 시작하지 않습니다):
 
 1. `_build_plan_context`는 plan 파일, todos, 자식 Agent runs(result_text 24 KB 제한), 그리고 제한된 `feedback`(최근 메시지의 `skill_view` 호출 + `.usage.json` 최근 항목 = `loaded_skills`, 최근 턴의 사용자 수정 = `user_corrections`)을 모읍니다. internal carrier, system reminder, workspace notice는 제외합니다. todo가 없으면 `{}`를 반환해 pass를 건너뜁니다.
 2. LLM 전에 원본 merged handoff tree를 `handoff-tree.json`에 원자적으로 써서 감사용으로 남깁니다. 모델 대상 지식 읽기 경로가 아닙니다.
 3. `_SKILL_REVIEW_PROMPT`를 압축 컨텍스트로 렌더링해 전용 agent(보조 모델, temperature=0, **대화 없음**)에 넘깁니다. 도구 면은 `skill_list` / `skill_view` / `skill_manage`만; `knowledge`와 `memory`는 없어 지식이나 FACTS를 쓸 수 없습니다.
 4. Prompt는 증거를 명시적으로 매핑합니다: `success_steps` → 절차/검증, `failed_branches` → pitfalls / `when_not_to_use`, `hard_constraints` → guardrails, `locked_decisions` → rationale, `user_corrections` → body / `when_to_use`. 이번에 로드한 skill, 기존 class-level umbrella, support file, 마지막으로 새 class-level skill 순서. 구체적 이유가 있는 no-op만 허용합니다. 가시성은 기본적으로 `scope`를 **생략**하며(메인 에이전트와 서브에이전트 모두 보임), 절차가 메인 전용 능력(`sessions_spawn` / `taskflow_*` 같은 위임 오케스트레이션, `skill_manage`; `todo`는 `scope=both`)에 의존할 때만 `main_only`, 순수 워커 실행 플레이북일 때만 `subagent_only`를 씁니다. 품질 judge는 `scope_valid`를 반환하며, 선언이 본문과 모순되면 실패로 처리하고 피드백과 함께 재시도합니다.
 
-구현: `summarization/background_reviews.py`의 `_run_skill_review`이 `_create_skill_review_agent`를 `skill_review_lock` 아래에서 사용합니다. `state_register_db`가 지문을 저장하고, `outcome`은 subagent runs에서 오며, 실패 플래그는 `False`입니다.
+구현: `summarization/background_reviews.py`의 `_run_skill_review`은 `fork_agent`의 light fork(보조 모델 temperature=0)를 사용하며 `skill_review_lock`과 `_SKILL_REVIEW_INFLIGHT` 직렬 슬롯으로 보호됩니다. `state_register_db`가 지문을 저장하고, `outcome`은 subagent runs에서 오며, 실패 플래그는 `False`입니다.
 
 LLM 작업 전에 **작업 수준 사전 판단**(`_judge_task_generalizability`)이 계획을 한 번 선별합니다. 짧은 보조 모델 호출 한 번에 계획 목표와 완료된 todo 요약만 전달하고(handoff 증거는 제외) `{"should_extract": bool, "reason": str}`를 받습니다. `false`이면 handoff tree와 리뷰 에이전트를 만들기 전에 반환하고 스냅샷 지문을 소비됨으로 기록합니다——성공 경로가 쓰는 것과 같은 `skill_review_snapshot_hash`——따라서 같은 계획에서 사전 판단이 다시 실행되지 않습니다. 응답이 잘못되었거나 사용할 수 없거나 호출이 실패하면 **추출을 계속하는 fail-open**입니다. 스킬 내용 품질은 기존의 전체 리뷰와 judge가 담당하고, 사전 판단은 "작업 종류"가 리뷰할 가치가 있는지만 결정합니다.
 
@@ -131,7 +131,7 @@ UI에서는 `POST /curator/run`으로 강제 실행할 수 있으며, 워커 스
 | `background_review_memory` 실행 게이트(`metadata["background_review_memory"] is True`, `_BackgroundReviewLimitTool(allowed_metadata_key="background_review_memory")`) | 1파는 cache-warm을 위해 세션 도구 면을 재현할 수 있지만 실행 가능한 것은 `memory`뿐입니다. 삭제 후 `knowledge`와 plan 도구는 거부됩니다. |
 | 메인 세션 바인딩 `todo` 심 | fork 그래프는 파생 키로 돌기 때문에, 상태 주입된 실제 `todo`는 잘못된 세션을 해석합니다. 심은 실제 도구의 `args_schema`와 `description`을 그대로 재사용하고(스키마 드리프트 제로), 주입된 `session_id`를 버리며, 빌드 시점에 캡처한 메인 세션 id를 바인딩합니다. |
 | 읽기 전용 fork, checkpointer 없음 | 각 백그라운드 리뷰 / 스킬 리뷰 fork의 결과 메시지는 로그만 남기고 버립니다. fork에는 checkpointer가 없어 메인 그래프 상태를 쓸 수 없습니다. |
-| 세션별 재진입 락 | `background_review_memory_lock`, `skill_review_lock`, `compression_todo_update_lock`이 같은 추출 경로의 중복 실행을 막습니다. 리뷰 락이 잡혀 있는 동안 압축 스케줄러는 디스패치를 완전히 건너뜁니다(큐잉 없음). |
+| 세션별 재진입 락 | `background_review_memory_lock`, `skill_review_lock`, `_SKILL_REVIEW_INFLIGHT`, `compression_todo_update_lock`이 같은 추출 경로의 중복 실행을 막습니다. 두 번째 스킬 리뷰 트리거는 진행 중인 태스크를 기다립니다. 리뷰 락이 잡혀 있는 동안 압축 스케줄러는 디스패치를 완전히 건너뜁니다(큐잉 없음). |
 | fail-open 경계 | 각 경로는 `try/except`로 작업을 감싸고, 기록하고 반환합니다. 어떤 추출 실패도 턴, 압축, 다른 추출로 전파되지 않습니다. |
 | 백그라운드 작업 참조 유지 | `_COMPRESSION_TODO_TASKS`와 `_SESSION_END_REVIEW_TASKS` 집합이 강한 참조를 유지해 asyncio가 진행 중 작업을 GC하지 못하게 합니다. |
 
