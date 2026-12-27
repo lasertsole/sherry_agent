@@ -37,7 +37,7 @@
     "agent/tools/subagent/spawn/lifecycle.py::_execute_subagent_scoped": 183,
     "agent/tools/subagent/spawn/lifecycle.py::_run_goal_loop": 134,
     "agent/tools/subagent/spawn/ptc_prefill.py::_try_ptc_prefill": 173,
-    "agent/tools/subagent/spawn/system_prompt.py::build_subagent_system_prompt_from_context": 230,
+    "agent/tools/subagent/spawn/system_prompt.py::build_subagent_system_prompt_from_context": 201,
     "agent/tools/taskflow/tools/_dispatch.py::dispatch_child": 160,
     "agent/tools/taskflow/tools/_resume_persistence.py::decide_resume_outcome": 124,
     "agent/tools/taskflow/tools/_resume_persistence.py::persist_resume_state": 137,
