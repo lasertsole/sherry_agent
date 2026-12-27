@@ -85,8 +85,6 @@ class LspConfig(TypedDict):
     lsp_auto_diagnostics_max_files: int
     lsp_auto_diagnostics_timeout_s: float
     lsp_auto_diagnostics_debounce_s: float
-    lsp_diagnostics_inject_max_files: int
-    lsp_diagnostics_inject_max_errors: int
 
 
 LSP: LspConfig = {
@@ -294,12 +292,4 @@ LSP: LspConfig = {
     "lsp_auto_diagnostics_max_files": _env_int("AUTO_DIAGNOSTICS_MAX_FILES", 20, os.environ),
     "lsp_auto_diagnostics_timeout_s": _env_float("AUTO_DIAGNOSTICS_TIMEOUT_S", 5.0, os.environ),
     "lsp_auto_diagnostics_debounce_s": _env_float("AUTO_DIAGNOSTICS_DEBOUNCE_S", 0.4, os.environ),
-    # Passive injection caps: the reminder layer carries only error-severity
-    # diagnostics, newest first, bounded by files and total entries.
-    "lsp_diagnostics_inject_max_files": _env_int(
-        "LSP_DIAGNOSTICS_INJECT_MAX_FILES", 10, os.environ
-    ),
-    "lsp_diagnostics_inject_max_errors": _env_int(
-        "LSP_DIAGNOSTICS_INJECT_MAX_ERRORS", 20, os.environ
-    ),
 }
