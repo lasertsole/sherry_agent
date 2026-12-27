@@ -113,6 +113,12 @@ from .work_admission import (
     run_with_work_admission,
     pending_root_work_count,
 )
+from .run_view import (
+    SubagentRunView,
+    get_run_view,
+    get_run_view_by_child_session_key,
+    list_run_views,
+)
 
 __all__ = [
     "get_run",
@@ -214,4 +220,8 @@ __all__ = [
     "resolve_completion_from_session",
     "resolve_completion_from_session_entry",
     "resolve_run_orphan_reason",
+    "SubagentRunView",
+    "get_run_view",
+    "get_run_view_by_child_session_key",
+    "list_run_views",
 ]
