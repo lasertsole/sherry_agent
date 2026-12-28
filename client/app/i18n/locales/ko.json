@@ -752,7 +752,13 @@
     "recentClosedEmpty": "최근에 닫은 탭이 없습니다",
     "i18n": "국제화",
     "tokenBudget": "토큰 예산",
-    "whiteboard": "화이트보드"
+    "whiteboard": "화이트보드",
+    "highRiskGuard": "고위험 보호",
+    "webSearch": "모델 검색",
+    "trajectory": "이벤트 원장",
+    "expertSession": "전문가 세션",
+    "expertEdit": "전문가 편집",
+    "teamEdit": "팀 명단"
   },
   "progressFloat": {
     "status": {

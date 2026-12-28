@@ -7,7 +7,11 @@
       </div>
       <span
         class="rounded px-2 py-1 text-xs"
-        :class="error ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'"
+        :class="
+          error
+            ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+            : 'bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300'
+        "
         data-test="superagent-status">
         {{
           error || (!state ? t('workbench.loading') : state.paused ? t('superagent.paused') : t('superagent.healthy'))
@@ -43,7 +47,7 @@
               class="w-full rounded border px-2 py-2 text-left text-xs"
               :class="
                 history.selectedRun.value?.run_id === run.run_id
-                  ? 'border-theme-main bg-blue-50 dark:bg-blue-950'
+                  ? 'border-theme-main bg-theme-main/10 text-theme-main'
                   : 'border-gray-200 dark:border-gray-700'
               "
               data-test="superagent-run-select"
@@ -53,7 +57,11 @@
               <span class="mt-1 flex items-center gap-2 text-[11px] text-gray-400">
                 <span
                   class="rounded px-1"
-                  :class="run.active ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'"
+                  :class="
+                    run.active
+                      ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+                      : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'
+                  "
                   >{{ run.execution.status }}</span
                 >
                 <span>{{ formatTime(run.startedAt) }}</span>
@@ -104,7 +112,11 @@
               :key="detail"
               type="button"
               class="rounded border px-2 py-1"
-              :class="detailTab === detail ? 'border-theme-main' : 'border-gray-200 dark:border-gray-700'"
+              :class="
+                detailTab === detail
+                  ? 'border-theme-main bg-theme-main/10 text-theme-main'
+                  : 'border-gray-200 dark:border-gray-700'
+              "
               :data-test="`superagent-detail-tab-${detail}`"
               @click="detailTab = detail">
               {{ t(`superagent.runConsole.${detail}`) }}
@@ -219,7 +231,11 @@
         :key="tab"
         type="button"
         class="rounded border px-3 py-1"
-        :class="active === tab ? 'border-blue-500 bg-blue-50' : 'border-gray-200'"
+        :class="
+          active === tab
+            ? 'border-theme-main bg-theme-main/10 text-theme-main'
+            : 'border-gray-200 dark:border-gray-700 dark:text-gray-300'
+        "
         :data-test="`superagent-tab-${tab}`"
         @click="active = tab">
         {{ t(`superagent.${tab}`) }}

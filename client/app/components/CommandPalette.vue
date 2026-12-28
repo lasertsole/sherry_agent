@@ -23,67 +23,73 @@
         @keydown="onKeydown" />
     </div>
 
-    <!-- Empty query: the last few commands the user ran (Dexie). -->
+    <!-- One scroll container: recent commands above the always-visible full list. -->
     <div
-      v-if="!query.trim() && recentHistory.length"
-      class="px-2 py-2"
-      data-test="command-palette-recent"
-      ref="listRef">
-      <div class="px-2 pb-1 text-xs text-gray-400 dark:text-gray-500">{{ t('commandPalette.recent') }}</div>
-      <button
-        v-for="(item, index) in recentHistory"
-        :disabled="!registered.has(item.commandId)"
-        :class="{ 'bg-theme-main/10': activeIndex === index }"
-        @mouseenter="activeIndex = index"
-        :key="item.id"
-        type="button"
-        class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
-        @click="executeById(item.commandId)">
-        <i :class="[item.icon || 'pi pi-history', 'text-xs text-gray-400']" />
-        <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-      </button>
-    </div>
-
-    <!-- Results, one heading per section. -->
-    <div
-      v-if="query.trim() || !recentHistory.length"
       ref="listRef"
       class="max-h-[50vh] overflow-y-auto py-1"
-      data-test="command-palette-results">
-      <template
-        v-for="group in groupedResults"
-        :key="group.section">
-        <div class="px-3 pt-2 pb-1 text-xs text-gray-400 dark:text-gray-500">{{ group.label }}</div>
-        <button
-          v-for="row in group.rows"
-          :key="row.item.entry.id"
-          type="button"
-          :data-command-id="row.item.entry.id"
-          :aria-current="row.index === activeIndex"
-          :class="[
-            'flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm',
-            row.index === activeIndex ? 'bg-theme-main/15 text-theme-main' : 'hover:bg-gray-100 dark:hover:bg-gray-800'
-          ]"
-          @click="execute(row.item.entry)"
-          @mouseenter="activeIndex = row.index">
-          <i :class="[row.item.entry.icon || 'pi pi-angle-right', 'text-xs']" />
-          <!-- Labels come from i18n or a server-side skill/session name.
-               highlightLabel ESCAPES the whole string first and only then wraps
-               the match in <mark>, so the only markup is its own; v-safe-html
-               is the app-wide second net (DOMPurify) and keeps <mark>. -->
-          <span
-            class="min-w-0 flex-1 truncate"
-            v-safe-html="highlightLabel(row.item.entry.label, query)" /><kbd
-            v-if="row.item.entry.id === 'session.new' && newKeys"
-            >{{ newKeys }}</kbd
-          >
-        </button>
-      </template>
+      data-test="command-palette-list">
+      <!-- Empty query: the last few commands the user ran (Dexie). -->
       <div
-        v-if="!flatResults.length"
-        class="px-3 py-6 text-center text-sm text-gray-400 dark:text-gray-500"
-        data-test="command-palette-empty">
-        {{ t('commandPalette.noMatch') }}
+        v-if="showingRecent"
+        class="px-2 py-2"
+        data-test="command-palette-recent">
+        <div class="px-2 pb-1 text-xs text-gray-400 dark:text-gray-500">{{ t('commandPalette.recent') }}</div>
+        <button
+          v-for="item in recentHistory"
+          :disabled="!registered.has(item.commandId)"
+          :aria-current="registered.has(item.commandId) && activeIndex === recentCursorIndex(item.commandId)"
+          :class="{
+            'bg-theme-main/10': registered.has(item.commandId) && activeIndex === recentCursorIndex(item.commandId)
+          }"
+          @mouseenter="activeIndex = Math.max(0, recentCursorIndex(item.commandId))"
+          :key="item.id"
+          type="button"
+          class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+          @click="executeById(item.commandId)">
+          <i :class="[item.icon || 'pi pi-history', 'text-xs text-gray-400']" />
+          <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+        </button>
+      </div>
+
+      <!-- Results, one heading per section (always rendered). -->
+      <div data-test="command-palette-results">
+        <template
+          v-for="group in groupedResults"
+          :key="group.section">
+          <div class="px-3 pt-2 pb-1 text-xs text-gray-400 dark:text-gray-500">{{ group.label }}</div>
+          <button
+            v-for="row in group.rows"
+            :key="row.item.entry.id"
+            type="button"
+            :data-command-id="row.item.entry.id"
+            :aria-current="row.index === activeIndex"
+            :class="[
+              'flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm',
+              row.index === activeIndex
+                ? 'bg-theme-main/15 text-theme-main'
+                : 'hover:bg-gray-100 dark:hover:bg-gray-800'
+            ]"
+            @click="execute(row.item.entry)"
+            @mouseenter="activeIndex = row.index">
+            <i :class="[row.item.entry.icon || 'pi pi-angle-right', 'text-xs']" />
+            <!-- Labels come from i18n or a server-side skill/session name.
+                 highlightLabel ESCAPES the whole string first and only then wraps
+                 the match in <mark>, so the only markup is its own; v-safe-html
+                 is the app-wide second net (DOMPurify) and keeps <mark>. -->
+            <span
+              class="min-w-0 flex-1 truncate"
+              v-safe-html="highlightLabel(row.item.entry.label, query)" /><kbd
+              v-if="row.item.entry.id === 'session.new' && newKeys"
+              >{{ newKeys }}</kbd
+            >
+          </button>
+        </template>
+        <div
+          v-if="!flatResults.length"
+          class="px-3 py-6 text-center text-sm text-gray-400 dark:text-gray-500"
+          data-test="command-palette-empty">
+          {{ t('commandPalette.noMatch') }}
+        </div>
       </div>
     </div>
     <footer>
@@ -127,11 +133,17 @@ const newKeys = computed(() => {
 });
 const registered = computed(() => new Map(all.value.map(item => [item.id, item])));
 const showingRecent = computed(() => !query.value.trim() && recentHistory.value.length > 0);
-const visibleEntries = computed(() =>
-  showingRecent.value
-    ? recentHistory.value.map(row => registered.value.get(row.commandId))
-    : flatResults.value.map(row => row.entry)
+/** Unregistered history rows still render (disabled) but never take a cursor slot. */
+const liveRecent = computed(() =>
+  showingRecent.value ? recentHistory.value.filter(row => registered.value.has(row.commandId)) : []
 );
+const recentOffset = computed(() => liveRecent.value.length);
+const recentCursorIndex = (commandId: string): number => liveRecent.value.findIndex(row => row.commandId === commandId);
+/** Live recent rows occupy the first N cursor slots; the full list follows them. */
+const visibleEntries = computed(() => [
+  ...liveRecent.value.map(row => registered.value.get(row.commandId)!),
+  ...flatResults.value.map(row => row.entry)
+]);
 
 /** Typing a new query puts the cursor back on the best match (index 0). */
 watch(query, () => {
@@ -144,7 +156,7 @@ const SECTIONS: ReadonlyArray<CommandSection> = ['session', 'navigate', 'tools',
 /** Ranked matches, then grouped into the sections above with a flat index each. */
 const groupedResults = computed(() => {
   const matched = searchCommands(query.value, all.value);
-  let index = 0;
+  let index = recentOffset.value;
   return SECTIONS.map(section => {
     const items = matched.filter(scored => scored.entry.section === section);
     const rows = items.map(item => ({ item, index: index++ }));
@@ -215,7 +227,7 @@ function onKeydown(event: KeyboardEvent): void {
 function scrollActiveIntoView(): void {
   void nextTick(() => {
     const container = listRef.value;
-    const active = container?.querySelectorAll<HTMLElement>('button')[activeIndex.value];
+    const active = container?.querySelector<HTMLElement>('[aria-current="true"]');
     active?.scrollIntoView({ block: 'nearest' });
   });
 }
@@ -272,7 +284,6 @@ async function onOpen(): Promise<void> {
   });
   const [, history] = await Promise.all([refreshDynamic(), recentCommandHistory(5)]);
   recentHistory.value = history;
-  if (showingRecent.value) activeIndex.value = Math.max(0, visibleEntries.value.findIndex(Boolean));
 }
 
 /** Dialog closed: the next open starts clean. */

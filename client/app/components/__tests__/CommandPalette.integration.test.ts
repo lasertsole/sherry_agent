@@ -246,8 +246,10 @@ describe('CommandPalette', () => {
     expect(recent.text()).toContain('最近使用');
     expect(recent.text()).toContain('技能');
     expect(recent.text()).toContain('已删除的命令');
-    // The empty query shows history INSTEAD of the full list.
-    expect(wrapper.findAll('[data-command-id]')).toHaveLength(0);
+    // The empty query shows recent history ABOVE the full list (not instead of it).
+    expect(wrapper.find('[data-test="command-palette-list"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="command-palette-results"]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-command-id]').length).toBeGreaterThan(0);
 
     // The dead row is inert: nothing to execute.
     await recent.findAll('button')[1]!.trigger('click');
@@ -257,6 +259,34 @@ describe('CommandPalette', () => {
     await recent.findAll('button')[0]!.trigger('click');
     expect(entry.handler).toHaveBeenCalledTimes(1);
     expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false]);
+  });
+
+  it('walks the cursor continuously from recent rows into the full list', async () => {
+    const recentEntry = command({ id: 'toolbar.recent', label: '最近命令' });
+    const alpha = command({ id: 'toolbar.alpha', label: 'Alpha' });
+    const beta = command({ id: 'toolbar.beta', label: 'Beta' });
+    registerStaticBatch([recentEntry, alpha, beta]);
+    history.recentCommandHistory.mockResolvedValue([
+      { id: 1, commandId: 'toolbar.recent', label: '最近命令', icon: 'pi pi-bolt', executedAt: 1 },
+      { id: 2, commandId: 'gone.command', label: '已删除的命令', executedAt: 2 }
+    ]);
+
+    const wrapper = mountPalette();
+    wrapper.findComponent({ name: 'Dialog' }).vm.$emit('show');
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="command-palette-recent"] button[aria-current="true"]').text()).toContain(
+      '最近命令'
+    );
+    const input = wrapper.find('.palette-input');
+    await input.trigger('keydown', { key: 'ArrowDown' });
+    expect(wrapper.get('[data-command-id="toolbar.recent"]').attributes('aria-current')).toBe('true');
+    await input.trigger('keydown', { key: 'ArrowDown' });
+    expect(wrapper.get('[data-command-id="toolbar.alpha"]').attributes('aria-current')).toBe('true');
+    await input.trigger('keydown', { key: 'ArrowDown' });
+    expect(wrapper.get('[data-command-id="toolbar.beta"]').attributes('aria-current')).toBe('true');
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(beta.handler).toHaveBeenCalledTimes(1);
   });
 
   it('pulls skills and sessions on open and routes a skill row to the skill tab', async () => {

@@ -752,7 +752,13 @@
     "recentClosedEmpty": "No recently closed tabs",
     "i18n": "Language",
     "tokenBudget": "Token budget",
-    "whiteboard": "Whiteboard"
+    "whiteboard": "Whiteboard",
+    "highRiskGuard": "High-risk guard",
+    "webSearch": "Web Search",
+    "trajectory": "Event ledger",
+    "expertSession": "Expert session",
+    "expertEdit": "Expert editor",
+    "teamEdit": "Team roster"
   },
   "progressFloat": {
     "status": {

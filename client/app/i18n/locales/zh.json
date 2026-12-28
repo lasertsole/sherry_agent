@@ -752,7 +752,13 @@
     "recentClosedEmpty": "最近没有关闭的标签页",
     "i18n": "国际化",
     "tokenBudget": "Token 预算",
-    "whiteboard": "白板"
+    "whiteboard": "白板",
+    "highRiskGuard": "高危防护",
+    "webSearch": "模型联网",
+    "trajectory": "事件轨迹",
+    "expertSession": "专家会话",
+    "expertEdit": "专家编辑",
+    "teamEdit": "团队花名册"
   },
   "progressFloat": {
     "status": {

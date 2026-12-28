@@ -960,11 +960,6 @@ body:has(.conn-banner) #main-content {
   background: var(--surface);
   border-radius: 12px;
 }
-:root [data-test='superagent-run-select'][class*='bg-blue-50'] {
-  background: var(--selected);
-  color: var(--accent);
-  border-color: var(--accent);
-}
 :root .wb-panel [data-test^='tab-'][class*='bg-theme-main'] {
   font-weight: 600;
 }

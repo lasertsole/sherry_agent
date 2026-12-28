@@ -752,7 +752,13 @@
     "recentClosedEmpty": "最近閉じたタブはありません",
     "i18n": "国際化",
     "tokenBudget": "トークン予算",
-    "whiteboard": "ホワイトボード"
+    "whiteboard": "ホワイトボード",
+    "highRiskGuard": "高リスク保護",
+    "webSearch": "モデル検索",
+    "trajectory": "イベント履歴",
+    "expertSession": "エキスパート会話",
+    "expertEdit": "エキスパート編集",
+    "teamEdit": "チーム名簿"
   },
   "progressFloat": {
     "status": {
