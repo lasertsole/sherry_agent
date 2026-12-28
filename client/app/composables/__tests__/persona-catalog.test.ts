@@ -31,10 +31,10 @@ vi.mock('~/composables/bridge/agent-config', () => agentBridge);
 
 const db = vi.hoisted(() => ({
   DEFAULT_CACHED_CHARACTER: {
-    aiName: '橘雪莉',
-    aiAvatar: '/avatar/assistant.jpg',
-    userName: '远野汉娜',
-    userAvatar: '/avatar/user.jpg'
+    aiName: '',
+    aiAvatar: '/avatar/default.svg',
+    userName: '',
+    userAvatar: '/avatar/default.svg'
   },
   GLOBAL_SESSION_KEY: '__global__',
   cacheCharacter: vi.fn(async () => undefined)
@@ -49,8 +49,6 @@ vi.mock('@/composables/db', () => db);
 const t = ((key: string, params?: Record<string, unknown>) => {
   const table: Record<string, string> = {
     'config.persona.preset.builtinPureName': '纯净',
-    'config.persona.preset.defaultName': '橘雪莉',
-    'config.persona.preset.defaultBadge': '默认',
     'config.persona.preset.builtinBadge': '内置',
     'config.role.aiLine': '你将扮演{name}。',
     'config.role.userLine': '用户将扮演{name}。'
@@ -81,22 +79,21 @@ describe('persona catalogue', () => {
     vi.clearAllMocks();
   });
 
-  it('lists 纯净 / 橘雪莉, with 橘雪莉 the default', () => {
-    expect(BUILTIN_PRESETS.map(entry => entry.id)).toEqual(['pure', 'sherry']);
-    expect(DEFAULT_PRESET_ID).toBe('sherry');
+  it('lists 纯净 as the sole built-in and default', () => {
+    expect(BUILTIN_PRESETS.map(entry => entry.id)).toEqual(['pure']);
+    expect(DEFAULT_PRESET_ID).toBe('pure');
     const entries = catalogEntries([]);
-    expect(entries.map(entry => entry.id)).toEqual(['pure', 'sherry']);
+    expect(entries.map(entry => entry.id)).toEqual(['pure']);
     expect(entries.every(entry => entry.builtin)).toBe(true);
-    expect(entries.map(entry => entryName(entry, t))).toEqual(['纯净', '橘雪莉']);
-    // Only the default carries the "Default" badge; Pure reads "Built-in".
-    expect(entries.map(entry => t(entry.badgeKey ?? ''))).toEqual(['内置', '默认']);
+    expect(entries.map(entry => entryName(entry, t))).toEqual(['纯净']);
+    expect(entries.map(entry => t(entry.badgeKey ?? ''))).toEqual(['内置']);
   });
 
   it('appends the saved presets after the built-ins', () => {
     const entries = catalogEntries([userPreset(), userPreset({ id: 9, name: 'Second' })]);
 
-    expect(entries.map(entry => entry.id)).toEqual(['pure', 'sherry', userPresetEntryId(7), userPresetEntryId(9)]);
-    expect(entryName(entries[2]!, t)).toBe('我的预设');
+    expect(entries.map(entry => entry.id)).toEqual(['pure', userPresetEntryId(7), userPresetEntryId(9)]);
+    expect(entryName(entries[1]!, t)).toBe('我的预设');
   });
 
   it('composes the ROLE statement per name and drops blank ones', () => {
@@ -113,23 +110,9 @@ describe('persona catalogue', () => {
     expect(composeRoleFile(character('', ''), t)).toBe('');
   });
 
-  it('builds the 橘雪莉 payload from the full template and the default roles', () => {
-    const payload = builtinPayload('sherry', TEMPLATE, t);
-
-    expect(payload.content['AGENTS.md']).toBe(TEMPLATE['AGENTS.md']);
-    expect(payload.content['SOUL.md']).toBe(TEMPLATE['SOUL.md']);
-    // The full preset ships no USER profile; the user fills it in later.
-    expect(payload.content['USER.md']).toBe('');
-    expect(payload.content['ROLE.md']).toBe('# ROLE.md\n\n你将扮演橘雪莉。\n用户将扮演远野汉娜。\n');
-    expect(payload.character.aiName).toBe('橘雪莉');
-    expect(payload.character.userName).toBe('远野汉娜');
-    expect(payload.agent).toEqual({});
-  });
-
   it('builds the 纯净 payload with the full rules but no persona', () => {
     const payload = builtinPayload('pure', TEMPLATE, t);
 
-    // Rules match Full; only SOUL / USER / ROLE and the character stay empty.
     expect(payload.content).toEqual({
       'AGENTS.md': TEMPLATE['AGENTS.md'],
       'SOUL.md': '',
@@ -140,27 +123,25 @@ describe('persona catalogue', () => {
     expect(payload.agent).toEqual({});
   });
 
-  it('pins no skills for either built-in', () => {
+  it('pins no skills for the built-in', () => {
     expect(builtinAgentConfig()).toEqual({});
-    for (const id of ['pure', 'sherry'] as const) {
-      expect(builtinPayload(id, TEMPLATE, t).agent).toEqual({});
-    }
+    expect(builtinPayload('pure', TEMPLATE, t).agent).toEqual({});
   });
 
   it('loads a built-in payload from the language template and a saved preset from its row', async () => {
     bridge.readSystemPromptTemplate.mockResolvedValue(TEMPLATE);
 
-    const builtin = await loadPresetPayload(catalogEntries([])[1]!, 'zh', t);
+    const builtin = await loadPresetPayload(catalogEntries([])[0]!, 'zh', t);
     expect(bridge.readSystemPromptTemplate).toHaveBeenCalledWith('zh');
     expect(builtin.content['AGENTS.md']).toBe(TEMPLATE['AGENTS.md']);
 
-    const user = await loadPresetPayload(catalogEntries([userPreset()])[2]!, 'zh', t);
+    const user = await loadPresetPayload(catalogEntries([userPreset()])[1]!, 'zh', t);
     expect(user.content).toEqual({
       'AGENTS.md': 'A',
       'SOUL.md': 'S',
       'USER.md': 'U',
-      // No character block on the row: the defaults state the roles.
-      'ROLE.md': '# ROLE.md\n\n你将扮演橘雪莉。\n用户将扮演远野汉娜。\n'
+      // No character block on the row and no default persona name.
+      'ROLE.md': ''
     });
   });
 
@@ -170,7 +151,7 @@ describe('persona catalogue', () => {
       Object.assign(written, map);
     });
     bridge.readSystemPrompt.mockImplementation(async () => ({ ...written }));
-    const payload = builtinPayload('sherry', TEMPLATE, t);
+    const payload = builtinPayload('pure', TEMPLATE, t);
 
     await applyPresetPayload(payload);
 
@@ -178,10 +159,10 @@ describe('persona catalogue', () => {
     expect(bridge.writeSystemPrompt).not.toHaveBeenCalled();
     expect(db.cacheCharacter).toHaveBeenCalledWith({
       session_id: '__global__',
-      aiName: '橘雪莉',
-      aiAvatar: '/avatar/assistant.jpg',
-      userName: '远野汉娜',
-      userAvatar: '/avatar/user.jpg'
+      aiName: '',
+      aiAvatar: '',
+      userName: '',
+      userAvatar: ''
     });
   });
 
@@ -236,7 +217,7 @@ describe('persona catalogue', () => {
     bridge.writePresetSystemPrompt.mockResolvedValue(undefined);
     bridge.readSystemPrompt.mockResolvedValue({ 'AGENTS.md': 'something else' });
 
-    await expect(applyPresetPayload(builtinPayload('sherry', TEMPLATE, t))).rejects.toThrow(
+    await expect(applyPresetPayload(builtinPayload('pure', TEMPLATE, t))).rejects.toThrow(
       'applied content verification failed'
     );
     expect(db.cacheCharacter).not.toHaveBeenCalled();

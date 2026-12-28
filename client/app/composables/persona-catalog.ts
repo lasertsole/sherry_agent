@@ -19,7 +19,7 @@ import { logUtil } from '~/utils/log';
 /* eslint-enable @typescript-eslint/no-restricted-imports */
 
 /** Built-in entry ids (the virtual, non-deletable presets). */
-export type BuiltinPresetId = 'pure' | 'sherry';
+export type BuiltinPresetId = 'pure';
 
 /** Translate function shape the catalogue needs (a component's `t`). */
 export type TranslateFn = (key: string, params?: Record<string, unknown>) => string;
@@ -44,13 +44,8 @@ export interface PresetEntry {
 /**
  * The built-in entries, in display order:
  *
- * - Pure (`pure`): the same rules and tool surface as Full, but with no SOUL and
- *   nobody named — a clean agent without a persona;
- * - Full (`sherry`): the DEFAULT — the complete persona (rules + SOUL + the
- *   shipped character).
- *
- * The `sherry` ID is kept as-is: sessions already bound to this built-in store
- * it in their current-session preset binding; only its LABEL changed to the default persona name.
+ * - Pure (`pure`): the default — the same rules and tool surface, but with no
+ *   SOUL and nobody named, a clean agent without a persona.
  */
 export const BUILTIN_PRESETS: ReadonlyArray<{
   id: BuiltinPresetId;
@@ -61,30 +56,23 @@ export const BUILTIN_PRESETS: ReadonlyArray<{
     id: 'pure',
     nameKey: 'config.persona.preset.builtinPureName',
     badgeKey: 'config.persona.preset.builtinBadge'
-  },
-  {
-    id: 'sherry',
-    nameKey: 'config.persona.preset.defaultName',
-    badgeKey: 'config.persona.preset.defaultBadge'
   }
 ];
 
-/** The preset a session gets when nothing else is chosen (Full, the full setup). */
-export const DEFAULT_PRESET_ID: BuiltinPresetId = 'sherry';
+/** The preset a session gets when nothing else is chosen. */
+export const DEFAULT_PRESET_ID: BuiltinPresetId = 'pure';
 
 /**
  * Catalogue entry for the implicit default session.
  *
- * New sessions no longer ask the user to pick between the two built-ins: without
- * an explicit choice they are created straight from this entry. Kept as a helper
- * so the onboarding flow and the new-session dialog share one definition.
+ * Kept as a helper so the onboarding flow and the new-session dialog share one definition.
  */
 export function defaultPresetEntry(): PresetEntry {
   return {
     id: DEFAULT_PRESET_ID,
     builtin: true,
-    nameKey: 'config.persona.preset.defaultName',
-    badgeKey: 'config.persona.preset.defaultBadge'
+    nameKey: 'config.persona.preset.builtinPureName',
+    badgeKey: 'config.persona.preset.builtinBadge'
   };
 }
 
@@ -148,9 +136,8 @@ export function composeRoleFile(character: PresetCharacter, t: TranslateFn): str
 /**
  * The agent block a built-in pins.
  *
- * Both built-ins return `{}` (no opinion): every skill in the index and the
- * same built-in tool/middleware surface. They differ only in persona content
- * and the character block.
+ * Pure returns `{}` (no opinion): every skill in the index and the same
+ * built-in tool/middleware surface.
  * @returns The agent block for the session config.
  */
 export function builtinAgentConfig(): AgentConfig {
@@ -179,13 +166,8 @@ export interface PersonaPresetPayload {
 }
 
 /**
- * The payload of a built-in entry, composed from the language template.
- *
- * - Pure: the full Operating Instructions, a blank SOUL and USER, and nobody
- *   named — rules without a persona;
- * - Full: the same rules plus SOUL and the shipped default character.
- *
- * Neither ships a USER profile: the user fills it in later.
+ * The payload of the built-in Pure entry: the full Operating Instructions,
+ * blank SOUL / USER / ROLE, and nobody named — rules without a persona.
  * @param id Built-in entry id.
  * @param template The language template (`readSystemPromptTemplate`), already fetched.
  * @param t The component's translate function.
@@ -196,20 +178,17 @@ export function builtinPayload(
   template: Record<string, string>,
   t: TranslateFn
 ): PersonaPresetPayload {
-  const named = id === 'sherry';
-  const character: PresetCharacter = named
-    ? { ...DEFAULT_CACHED_CHARACTER }
-    : {
-        // Pure names nobody — both roles render the neutral gray placeholder
-        // (DEFAULT_PLACEHOLDER_AVATAR) instead of an avatar.
-        aiName: '',
-        aiAvatar: '',
-        userName: '',
-        userAvatar: ''
-      };
+  const character: PresetCharacter = {
+    // Pure names nobody — both roles render the neutral gray placeholder
+    // (DEFAULT_PLACEHOLDER_AVATAR) instead of an avatar.
+    aiName: '',
+    aiAvatar: '',
+    userName: '',
+    userAvatar: ''
+  };
   const content: Record<string, string> = {
     'AGENTS.md': template['AGENTS.md'] ?? '',
-    'SOUL.md': id === 'pure' ? '' : (template['SOUL.md'] ?? ''),
+    'SOUL.md': '',
     'USER.md': ''
   };
   content['ROLE.md'] = composeRoleFile(character, t);

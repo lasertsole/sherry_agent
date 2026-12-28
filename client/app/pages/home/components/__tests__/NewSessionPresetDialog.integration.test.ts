@@ -37,10 +37,10 @@ const db = vi.hoisted(() => {
   return {
     presets,
     DEFAULT_CACHED_CHARACTER: {
-      aiName: '橘雪莉',
-      aiAvatar: '/avatar/assistant.jpg',
-      userName: '远野汉娜',
-      userAvatar: '/avatar/user.jpg'
+      aiName: '',
+      aiAvatar: '/avatar/default.svg',
+      userName: '',
+      userAvatar: '/avatar/default.svg'
     },
     GLOBAL_SESSION_KEY: '__global__',
     cacheCharacter: vi.fn(async () => undefined),
@@ -115,7 +115,7 @@ describe('NewSessionPresetDialog', () => {
     vi.clearAllMocks();
   });
 
-  it('lists only saved presets (no built-ins), with the first preselected', async () => {
+  it('lists built-in Pure plus saved presets, with the first preselected', async () => {
     db.presets.push({
       id: 7,
       name: '我的预设',
@@ -126,7 +126,10 @@ describe('NewSessionPresetDialog', () => {
     const { wrapper } = await mountDialog();
 
     const rows = wrapper.findAll('[data-test^="new-session-preset-option-"]');
-    expect(rows.map(row => row.attributes('data-test'))).toEqual(['new-session-preset-option-user:7']);
+    expect(rows.map(row => row.attributes('data-test'))).toEqual([
+      'new-session-preset-option-pure',
+      'new-session-preset-option-user:7'
+    ]);
     // The only saved preset is preselected, so "Create session" is immediately actionable.
     expect(rows[0]!.find('i.pi-check').exists()).toBe(true);
     expect(buttonByText(wrapper, '创建会话').attributes('disabled')).toBeUndefined();
@@ -178,15 +181,15 @@ describe('NewSessionPresetDialog', () => {
 
     await vi.waitFor(() => expect(db.cacheSessionPreset).toHaveBeenCalled());
 
-    // The implicit default is the built-in sherry persona (full rules + character).
+    // The implicit default is the built-in Pure preset (full rules, no persona).
     expect(written['AGENTS.md']).toBe(TEMPLATE['AGENTS.md']);
-    expect(written['SOUL.md']).toBe(TEMPLATE['SOUL.md']);
+    expect(written['SOUL.md']).toBe('');
     expect(written['USER.md']).toBe('');
     const sessionId = (db.cacheSessionPreset.mock.calls[0]![0] as { session_id: string }).session_id;
     expect(db.cacheSessionPreset).toHaveBeenCalledWith({
       session_id: sessionId,
-      preset_id: 'sherry',
-      preset_name: '橘雪莉'
+      preset_id: 'pure',
+      preset_name: '纯净'
     });
     expect(router.push).toHaveBeenCalledWith(`/home/${sessionId}`);
   });
@@ -212,6 +215,7 @@ describe('NewSessionPresetDialog', () => {
 
     const rows = wrapper.findAll('[data-test^="new-session-preset-option-"]');
     expect(rows.map(row => row.attributes('data-test'))).toEqual([
+      'new-session-preset-option-pure',
       'new-session-preset-option-user:7',
       'new-session-preset-option-user:8'
     ]);

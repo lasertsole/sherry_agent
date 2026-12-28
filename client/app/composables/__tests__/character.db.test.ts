@@ -79,13 +79,12 @@ describe('cacheCharacter / readCachedCharacter', () => {
 });
 
 describe('DEFAULT_CACHED_CHARACTER (builtin defaults)', () => {
-  it('carries the four display fields as non-empty strings', () => {
-    // Structural contract only: the concrete default names/avatars live in
-    // defaultCharacter.ts and must not be duplicated here.
-    for (const field of ['userName', 'userAvatar', 'aiName', 'aiAvatar'] as const) {
-      expect(typeof DEFAULT_CACHED_CHARACTER[field]).toBe('string');
-      expect(DEFAULT_CACHED_CHARACTER[field].length).toBeGreaterThan(0);
-    }
+  it('carries blank names and neutral placeholder avatars', () => {
+    // Pure names nobody; the concrete defaults live in defaultCharacter.ts.
+    expect(DEFAULT_CACHED_CHARACTER.aiName).toBe('');
+    expect(DEFAULT_CACHED_CHARACTER.userName).toBe('');
+    expect(DEFAULT_CACHED_CHARACTER.aiAvatar).toBe('/avatar/default.svg');
+    expect(DEFAULT_CACHED_CHARACTER.userAvatar).toBe('/avatar/default.svg');
   });
 
   it('is usable as the fallback shape for a CachedCharacter snapshot', async () => {

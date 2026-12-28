@@ -9,7 +9,10 @@
     :style="{ width: '420px' }"
     data-test="new-session-dialog">
     <div class="flex flex-col gap-3">
-      <p class="wb-dialog-start m-0 text-xs text-gray-500 dark:text-gray-400" tabindex="-1" autofocus>
+      <p
+        class="wb-dialog-start m-0 text-xs text-gray-500 dark:text-gray-400"
+        tabindex="-1"
+        autofocus>
         {{ t('personaPreset.selectHint') }}
       </p>
       <div
@@ -83,11 +86,8 @@ const { presets, refresh } = usePersonaPresets();
 /** The agent-config store: its catalogue feeds the apply path. */
 const agentStore = useAgentConfigStore();
 
-/** Offer the default persona when there are no saved presets. */
-const entries = computed(() => {
-  const saved = catalogEntries(presets.value).filter(entry => !entry.builtin);
-  return saved.length ? saved : [defaultPresetEntry()];
-});
+/** Offer built-in Pure plus any user-saved presets (first one preselected). */
+const entries = computed(() => catalogEntries(presets.value));
 
 /** Chosen saved-preset id (first one preselected; empty when there are none). */
 const selectedId = ref<string>('');
@@ -105,6 +105,7 @@ const creating = ref(false);
  * at the first build, so the files must already hold the preset when it starts.
  * A failed apply keeps the dialog open — a session created without its preset
  * would silently run the previous persona.
+ * @param entry
  */
 const createWith = async (entry: PresetEntry) => {
   if (creating.value) return;

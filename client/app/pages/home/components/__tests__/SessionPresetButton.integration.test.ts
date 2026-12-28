@@ -10,10 +10,10 @@ import SessionPresetButton from '@/pages/home/components/SessionPresetButton.vue
 const db = vi.hoisted(() => ({
   readCachedSessionPreset: vi.fn(),
   DEFAULT_CACHED_CHARACTER: {
-    aiName: '橘雪莉',
-    aiAvatar: '/avatar/assistant.jpg',
-    userName: '远野汉娜',
-    userAvatar: '/avatar/user.jpg'
+    aiName: '',
+    aiAvatar: '/avatar/default.svg',
+    userName: '',
+    userAvatar: '/avatar/default.svg'
   },
   GLOBAL_SESSION_KEY: '__global__',
   cacheCharacter: vi.fn(async () => undefined)
@@ -58,12 +58,12 @@ describe('SessionPresetButton', () => {
   });
 
   it('is icon-only and thins out with the other optional controls on a squeezed column', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     const wrapper = await mountButton();
 
     const trigger = wrapper.get('[data-test="session-preset-trigger"]');
     expect(trigger.text()).toBe('');
-    expect(trigger.attributes('title')).toBe('当前会话预设角色：橘雪莉');
+    expect(trigger.attributes('title')).toBe('当前会话预设角色：我的预设');
     expect(trigger.classes()).toContain('@max-[300px]:hidden!');
   });
 
@@ -75,7 +75,7 @@ describe('SessionPresetButton', () => {
   });
 
   it('opens the session preset tab in the right sidebar instead of a popup', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     const wrapper = await mountButton();
 
     await wrapper.get('[data-test="session-preset-trigger"]').trigger('click');

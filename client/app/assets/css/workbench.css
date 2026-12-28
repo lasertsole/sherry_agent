@@ -290,6 +290,16 @@ button:disabled {
   color: var(--accent);
   box-shadow: inset 0 -2px var(--accent);
 }
+/* PrimeVue 4 tab headers are .p-tabview-tablist-item > button and the active
+   item carries .p-tabview-tablist-item-active; the PrimeVue 3 selector above
+   never matches, leaving the active tab unaccented. */
+:root .p-tabview-tablist-item-active,
+:root .p-tabview-tablist-item-active button {
+  color: var(--accent);
+}
+:root .p-tabview-tablist-item-active button {
+  box-shadow: inset 0 -2px var(--accent);
+}
 :root .p-tabview-panels {
   padding: 16px 0;
 }
@@ -663,6 +673,10 @@ mark {
 .wb-return:hover {
   color: var(--accent);
 }
+[data-resizing] .titlebar,
+[data-resizing] [data-test='session-sidebar'] {
+  transition: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -884,6 +898,12 @@ mark {
 @container (max-width:779px) {
   [data-test='superagent-run-console'] {
     grid-template-rows: minmax(160px, 36%) minmax(240px, 1fr);
+  }
+}
+@container (max-width:320px) {
+  .wb-agent [data-test='superagent-tabs'] button {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.7rem;
   }
 }
 

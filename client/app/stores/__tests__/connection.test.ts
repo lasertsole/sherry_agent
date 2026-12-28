@@ -97,6 +97,22 @@ describe('stores/connection 连通性监控（事件驱动）', () => {
     expect(store.backendStatus).toBe('unknown');
   });
 
+  it('latches initialConnecting until the first successful connection', () => {
+    expect(store.initialConnecting).toBe(true);
+    store.startConnectionWatch();
+    emit('ws:disconnected', undefined);
+    expect(store.backendStatus).toBe('down');
+    expect(store.initialConnecting).toBe(true);
+
+    emit('ws:connected', undefined);
+    expect(store.initialConnectDone).toBe(true);
+    expect(store.initialConnecting).toBe(false);
+
+    // A later disconnect must not bring the splash back.
+    emit('ws:disconnected', undefined);
+    expect(store.initialConnecting).toBe(false);
+  });
+
   it('初始 unknown -> ws:connected -> "ok"，且首连不弹恢复 toast', () => {
     expect(store.backendStatus).toBe('unknown');
 

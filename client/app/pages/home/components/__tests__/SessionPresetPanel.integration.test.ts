@@ -30,10 +30,10 @@ const db = vi.hoisted(() => {
     presets,
     readCachedSessionPreset: vi.fn(),
     DEFAULT_CACHED_CHARACTER: {
-      aiName: '橘雪莉',
-      aiAvatar: '/avatar/assistant.jpg',
-      userName: '远野汉娜',
-      userAvatar: '/avatar/user.jpg'
+      aiName: '',
+      aiAvatar: '/avatar/default.svg',
+      userName: '',
+      userAvatar: '/avatar/default.svg'
     },
     GLOBAL_SESSION_KEY: '__global__',
     cacheCharacter: vi.fn(async () => undefined),
@@ -166,6 +166,13 @@ describe('SessionPresetButton', () => {
 
   beforeEach(() => {
     db.presets.length = 0;
+    db.presets.push({
+      id: 7,
+      name: '我的预设',
+      content: { 'AGENTS.md': 'A', 'SOUL.md': TEMPLATE['SOUL.md'], 'USER.md': '' },
+      createdAt: 0,
+      updatedAt: 0
+    });
     vi.clearAllMocks();
     bridge.readSystemPromptTemplate.mockResolvedValue(TEMPLATE);
     agentStoreState.current = makeAgentStore().store;
@@ -173,12 +180,12 @@ describe('SessionPresetButton', () => {
   });
 
   it('names the bound preset and previews its persona files', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     const wrapper = await mountPanel();
 
     const panel = wrapper.get('[data-test="session-preset-panel"]');
-    expect(panel.get('[data-test="session-preset-bound"]').text()).toBe('橘雪莉');
-    // Preview: the full preset's template content (the built-in resolves).
+    expect(panel.get('[data-test="session-preset-bound"]').text()).toBe('我的预设');
+    // Preview: the saved preset's content.
     // AGENTS.md is not previewed anymore; the two persona files are.
     expect(panel.find('[data-test="session-preset-content-AGENTS.md"]').exists()).toBe(false);
     expect(panel.find('[data-test="session-preset-content-SOUL.md"]').exists()).toBe(true);
@@ -206,7 +213,7 @@ describe('SessionPresetButton', () => {
       createdAt: 0,
       updatedAt: 0
     });
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     const wrapper = await mountPanel();
 
     const panel = wrapper.get('[data-test="session-preset-panel"]');
@@ -235,7 +242,7 @@ describe('SessionPresetButton', () => {
   });
 
   it('shows the session skills READ-ONLY with the two sub-tabs', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     agentStoreState.current = makeAgentStore({ skills: ['alpha'] }).store;
 
     const wrapper = await mountPanel();
@@ -258,7 +265,7 @@ describe('SessionPresetButton', () => {
   });
 
   it('leads with the 代理模型 tab and mirrors 主代理 read-only', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     agentStoreState.current = makeAgentStore({}).store;
 
     const wrapper = await mountPanel();
@@ -282,7 +289,7 @@ describe('SessionPresetButton', () => {
   });
 
   it('switches the session main model from the 主代理 picker, through the same store', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     const selectCalls: Array<[string, unknown]> = [];
     const profiles = makeProfilesStore();
     vi.stubGlobal('useLlmProfilesStore', () => profiles);
@@ -322,7 +329,7 @@ describe('SessionPresetButton', () => {
   });
 
   it('writes a per-role model choice to the SESSION, merged and parked-ready', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     agentStoreState.current = makeAgentStore({}).store;
 
     const store = agentStoreState.current as { save: ReturnType<typeof vi.fn> };
@@ -350,7 +357,7 @@ describe('SessionPresetButton', () => {
   });
 
   it('edits the role profile output cap and keeps the selected profile', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     agentStoreState.current = makeAgentStore({
       subagent_models: {
         executor: {
@@ -388,7 +395,7 @@ describe('SessionPresetButton', () => {
   });
 
   it('flags a parked model choice as 下一轮生效', async () => {
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'user:7', preset_name: '我的预设' });
     agentStoreState.current = makeAgentStore({}, true).store;
 
     const wrapper = await mountPanel();
@@ -403,7 +410,7 @@ describe('SessionPresetButton', () => {
     // The i18n plugin settles the locale after first mount, so a viewer that only
     // watched the session would keep the pre-settle language (live bug: an
     // English template previewed inside a Chinese app).
-    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
+    db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'pure', preset_name: '纯净' });
     const wrapper = await mountPanel();
     expect(bridge.readSystemPromptTemplate).toHaveBeenCalledWith('zh');
 

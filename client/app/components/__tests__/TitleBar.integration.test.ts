@@ -68,8 +68,10 @@ describe('TitleBar.vue (integration, Tauri mocked)', () => {
     await flushPromises();
 
     const bar = wrapper.get('[data-test="titlebar"]');
-    // The shared default sidebar-width store is 360.
-    expect(bar.attributes('style')).toContain('left: 360px');
+    // The left edge now follows the shared --sidebar-frame CSS var, not an inline patch.
+    expect(bar.attributes('style')).not.toContain('left:');
+    expect(bar.classes()).toContain('titlebar');
+    expect(bar.classes()).not.toContain('titlebar--full');
     // The height comes from the shared constant (not a drifting Tailwind class).
     expect(bar.attributes('style')).toContain(`height: ${TITLEBAR_HEIGHT}px`);
 
@@ -98,7 +100,7 @@ describe('TitleBar.vue (integration, Tauri mocked)', () => {
     );
     try {
       const wrapper = mountBar();
-      expect(wrapper.get('[data-test="titlebar"]').attributes('style')).toContain('left: 0px');
+      expect(wrapper.get('[data-test="titlebar"]').attributes('style')).not.toContain('left:');
       wrapper.unmount();
     } finally {
       restore();
@@ -111,7 +113,7 @@ describe('TitleBar.vue (integration, Tauri mocked)', () => {
     );
     try {
       const wrapper = mountBar();
-      expect(wrapper.get('[data-test="titlebar"]').attributes('style')).toContain('left: 0px');
+      expect(wrapper.get('[data-test="titlebar"]').classes()).toContain('titlebar--full');
       wrapper.unmount();
     } finally {
       restore();
@@ -127,7 +129,7 @@ describe('TitleBar.vue (integration, Tauri mocked)', () => {
     }));
     try {
       const wrapper = mountBar();
-      expect(wrapper.get('[data-test="titlebar"]').attributes('style')).toContain('left: 0px');
+      expect(wrapper.get('[data-test="titlebar"]').attributes('style')).not.toContain('left:');
       wrapper.unmount();
     } finally {
       restore();

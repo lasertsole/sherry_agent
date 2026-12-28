@@ -34,7 +34,7 @@
       <div
         class="flex items-center h-15 text-xl"
         data-test="sidebar-title-row">
-        <span class="truncate"><span aria-hidden="true">🍊</span>{{ t('chatBox.defaultAiName') }}</span>
+        <span class="truncate">{{ t('chatBox.defaultAiName') }}</span>
         <button
           type="button"
           class="wb-nav-back"
@@ -106,7 +106,10 @@
       :header="t('experimental.title')"
       :style="{ width: '26rem' }"
       data-test="experimental-dialog">
-      <p class="wb-dialog-start m-0 text-sm leading-relaxed" tabindex="-1" autofocus>
+      <p
+        class="wb-dialog-start m-0 text-sm leading-relaxed"
+        tabindex="-1"
+        autofocus>
         {{ t('experimental.message', { feature: pendingExperimentalLabel }) }}
       </p>
       <template #footer>
@@ -135,7 +138,7 @@ export { ensureSessionCharacter } from './session-character';
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RIGHT_SIDEBAR_MIN_WIDTH, useRightSidebarStore } from '@/stores/right-sidebar';
 import { useSidebarWidthStore } from '@/stores/sidebar-width';
@@ -214,10 +217,16 @@ const props = withDefaults(defineProps<{ extraWidth?: number }>(), { extraWidth:
 const sidebarWidthStore = useSidebarWidthStore();
 const sidebarWidth = computed(() => sidebarWidthStore.width);
 const displayWidth = computed(() => sidebarWidth.value + Math.max(0, props.extraWidth));
+// One CSS variable drives both the sidebar width and the titlebar's left edge,
+// so high-frequency dragging updates both in a single frame with no drift.
+watchEffect(() => {
+  document.documentElement.style.setProperty('--sidebar-frame', (collapsed.value ? 0 : displayWidth.value) + 'px');
+});
 const rightSidebar = useRightSidebarStore();
 const shellReservedWidth = computed(() => 320 + (rightSidebar.collapsed ? 0 : RIGHT_SIDEBAR_MIN_WIDTH));
 
 const resizing = ref(false);
+watch(resizing, active => document.documentElement.toggleAttribute('data-resizing', active));
 let resizeStartX = 0;
 let resizeStartWidth = 0;
 
@@ -254,5 +263,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopResize();
   window.removeEventListener('resize', fitWidthToViewport);
+  document.documentElement.style.removeProperty('--sidebar-frame');
+  document.documentElement.removeAttribute('data-resizing');
 });
 </script>

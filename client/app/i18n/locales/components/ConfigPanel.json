@@ -79,8 +79,6 @@
       "persona": {
         "preset": {
           "builtinPureName": "纯净",
-          "defaultName": "橘雪莉",
-          "defaultBadge": "默认",
           "builtinBadge": "内置",
           "savePreset": "保存预设",
           "apply": "应用",
@@ -390,8 +388,6 @@
       "persona": {
         "preset": {
           "builtinPureName": "Pure",
-          "defaultName": "橘雪莉",
-          "defaultBadge": "Default",
           "builtinBadge": "Built-in",
           "savePreset": "Save Preset",
           "apply": "Apply",
@@ -716,8 +712,6 @@
       "persona": {
         "preset": {
           "builtinPureName": "純粋",
-          "defaultName": "橘雪莉",
-          "defaultBadge": "デフォルト",
           "builtinBadge": "内蔵",
           "savePreset": "プリセット保存",
           "apply": "適用",
@@ -1042,8 +1036,6 @@
       "persona": {
         "preset": {
           "builtinPureName": "순수",
-          "defaultName": "橘雪莉",
-          "defaultBadge": "기본",
           "builtinBadge": "내장",
           "savePreset": "프리셋 저장",
           "apply": "적용",

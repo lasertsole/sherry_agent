@@ -60,6 +60,11 @@ export const useConnectionStore = defineStore('connection', () => {
    *  "edge" determination, used to deduplicate toasts and trigger the "recovered" toast). */
   const lastReachable = ref<boolean | null>(null);
 
+  /** Latched once the first successful backend connection is observed. */
+  const initialConnectDone = ref(false);
+  /** True until the first connection succeeds (drives the connecting splash). */
+  const initialConnecting = computed(() => !initialConnectDone.value);
+
   /** Sync the browser online state once (browser environment). */
   function syncBrowserOnline(): void {
     if (!isClient()) return;
@@ -74,6 +79,7 @@ export const useConnectionStore = defineStore('connection', () => {
    */
   function handleWsUp(): void {
     backendStatus.value = 'ok';
+    initialConnectDone.value = true;
     if (lastReachable.value === false) {
       // Was unavailable before, now recovered
       toastInfo(safeT(BACK_ONLINE_KEY));
@@ -156,6 +162,7 @@ export const useConnectionStore = defineStore('connection', () => {
     // Read the WS singleton's live connection state (no network request): OPEN -> ok
     if (isSessionWsOpen()) {
       backendStatus.value = 'ok';
+      initialConnectDone.value = true;
       return;
     }
     if (backendStatus.value !== 'unknown') {
@@ -163,7 +170,9 @@ export const useConnectionStore = defineStore('connection', () => {
       return;
     }
     try {
-      backendStatus.value = (await checkHealth()).healthy ? 'ok' : 'down';
+      const healthy = (await checkHealth()).healthy;
+      backendStatus.value = healthy ? 'ok' : 'down';
+      if (healthy) initialConnectDone.value = true;
     } catch (e) {
       logUtil.e('[connection] health probe failed:', e);
       backendStatus.value = 'down';
@@ -242,6 +251,7 @@ export const useConnectionStore = defineStore('connection', () => {
     isOnline.value = true;
     backendStatus.value = 'unknown';
     lastReachable.value = null;
+    initialConnectDone.value = false;
     stopConnectionWatch();
   }
 
@@ -249,6 +259,8 @@ export const useConnectionStore = defineStore('connection', () => {
     isOnline,
     backendStatus,
     bannerState,
+    initialConnectDone,
+    initialConnecting,
     startConnectionWatch,
     stopConnectionWatch,
     checkConnectivity,

@@ -1,15 +1,9 @@
 /**
  * Built-in default character display info (avatar + name).
  *
- * The default avatar/name match the pre-refactor values (character.json), but are now
- * fully built into the frontend without backend requests:
- * - User default: Tono Hannah (the string literal keeps the original name) + `/avatar/user.jpg`
- * - Assistant default: Tachibana Sherry (the string literal keeps the original name) + `/avatar/assistant.jpg`
- *
- * The default avatar images ship with the frontend static assets
- * (`client/public/avatar/`), so the default snapshots store the avatar as a relative
- * URL (`/avatar/xxx.jpg`). `<img :src>` natively supports both relative URLs and
- * base64 data URLs, so the render layer does not need to distinguish the two forms.
+ * The Pure built-in names nobody and ships no persona avatar: all defaults point
+ * to the neutral placeholder (`/avatar/default.svg`), so new sessions render
+ * without a character persona.
  */
 
 /** Structure of the built-in default character info (same as `CachedCharacter` minus `session_id`). */
@@ -22,11 +16,11 @@ export interface DefaultCharacterInfo {
   aiAvatar: string;
 }
 
-/** User default avatar relative URL (corresponds to `client/public/avatar/user.jpg`). */
-export const DEFAULT_USER_AVATAR = '/avatar/user.jpg';
+/** User default avatar relative URL (neutral placeholder). */
+export const DEFAULT_USER_AVATAR = '/avatar/default.svg';
 
-/** Assistant default avatar relative URL (corresponds to `client/public/avatar/assistant.jpg`). */
-export const DEFAULT_AI_AVATAR = '/avatar/assistant.jpg';
+/** Assistant default avatar relative URL (neutral placeholder). */
+export const DEFAULT_AI_AVATAR = '/avatar/default.svg';
 
 /**
  * Neutral placeholder avatar (`client/public/avatar/default.svg`): the gray
@@ -39,11 +33,11 @@ export const DEFAULT_AI_AVATAR = '/avatar/assistant.jpg';
  */
 export const DEFAULT_PLACEHOLDER_AVATAR = '/avatar/default.svg';
 
-/** User default name. */
-export const DEFAULT_USER_NAME = '远野汉娜';
+/** User default name (blank: nobody is named in the Pure built-in). */
+export const DEFAULT_USER_NAME = '';
 
-/** Assistant default name. */
-export const DEFAULT_AI_NAME = '橘雪莉';
+/** Assistant default name (blank: nobody is named in the Pure built-in). */
+export const DEFAULT_AI_NAME = '';
 
 /** Built-in default character info. */
 export const DEFAULT_CHARACTER: DefaultCharacterInfo = {

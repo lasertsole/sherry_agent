@@ -31,9 +31,13 @@ const rightSidebar = useRightSidebarStore();
 const binding = ref<SessionPresetBinding | null>(null);
 
 /** Tooltip / accessible name of the trigger. */
-const triggerTitle = computed(() =>
-  binding.value ? t('personaPreset.currentWithName', { name: binding.value.preset_name }) : t('personaPreset.unbound')
-);
+const triggerTitle = computed(() => {
+  if (!binding.value) return t('personaPreset.unbound');
+  const name =
+    binding.value.preset_name ||
+    (binding.value.preset_id === 'pure' ? t('config.persona.preset.builtinPureName') : binding.value.preset_id);
+  return t('personaPreset.currentWithName', { name });
+});
 
 /** Open (or activate) the session preset tab in the right sidebar. */
 const openPresetTab = () => {

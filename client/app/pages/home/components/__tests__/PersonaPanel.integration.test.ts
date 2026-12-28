@@ -38,10 +38,10 @@ const db = vi.hoisted(() => {
   return {
     rows,
     DEFAULT_CACHED_CHARACTER: {
-      aiName: '橘雪莉',
-      aiAvatar: '/avatar/assistant.jpg',
-      userName: '远野汉娜',
-      userAvatar: '/avatar/user.jpg'
+      aiName: '',
+      aiAvatar: '/avatar/default.svg',
+      userName: '',
+      userAvatar: '/avatar/default.svg'
     },
     GLOBAL_SESSION_KEY: '__global__',
     readCachedCharacter: vi.fn(async () => undefined),
@@ -236,9 +236,9 @@ describe('PersonaPanel role tab', () => {
     expect(db.cacheCharacter).toHaveBeenCalledWith({
       session_id: '__global__',
       aiName: '小樱',
-      aiAvatar: '/avatar/assistant.jpg',
+      aiAvatar: '/avatar/default.svg',
       userName: '小明',
-      userAvatar: '/avatar/user.jpg'
+      userAvatar: '/avatar/default.svg'
     });
     expect(wrapper.emitted('saved')).toBeTruthy();
   });
@@ -278,22 +278,9 @@ describe('PersonaPanel role tab', () => {
     const wrapper = await mountPanel();
 
     const builtinRows = wrapper.findAll('[data-test^="builtin-"]');
-    expect(builtinRows.map(row => row.attributes('data-test'))).toEqual(['builtin-pure', 'builtin-sherry']);
+    expect(builtinRows.map(row => row.attributes('data-test'))).toEqual(['builtin-pure']);
     // Non-deletable: the virtual rows never carry a delete button.
     for (const row of builtinRows) expect(row.findAll('button')).toHaveLength(0);
-  });
-
-  it('loads the full template for the 橘雪莉 built-in', async () => {
-    const wrapper = await mountPanel();
-    await wrapper.get('[data-test="builtin-sherry"]').trigger('click');
-    await flushPromises();
-
-    const textareas = wrapper.findAll('textarea').map(t => (t.element as HTMLTextAreaElement).value);
-    // SOUL + USER tabs; the built-in ships no user profile.
-    expect(textareas).toEqual(['TPL-SOUL', '']);
-    // AGENTS.md is not exposed as an editable tab.
-    expect(wrapper.text()).not.toContain('运行守则');
-    expect((wrapper.get('[data-test="persona-role-ai-name"]').element as HTMLInputElement).value).toBe('橘雪莉');
   });
 
   it('loads 纯净 as an empty persona', async () => {
@@ -332,9 +319,9 @@ describe('PersonaPanel role tab', () => {
     expect(content).toEqual({ 'SOUL.md': SOUL, 'USER.md': USER });
     expect(character).toEqual({
       aiName: '小樱',
-      aiAvatar: '/avatar/assistant.jpg',
-      userName: '远野汉娜',
-      userAvatar: '/avatar/user.jpg'
+      aiAvatar: '/avatar/default.svg',
+      userName: '',
+      userAvatar: '/avatar/default.svg'
     });
 
     // A second preset carries its own roles; selecting it restores them.
@@ -361,7 +348,7 @@ describe('PersonaPanel role tab', () => {
 
   it('resets one avatar to the neutral placeholder on 重置头像, leaving the name alone', async () => {
     const wrapper = await mountPanel();
-    // A fresh panel carries the shipped default photos.
+    // A fresh panel carries the neutral placeholder avatars.
     expect(wrapper.get('[alt="assistant avatar"]').attributes('src')).toBe(DEFAULT_AI_AVATAR);
     expect(wrapper.get('[alt="user avatar"]').attributes('src')).toBe(DEFAULT_USER_AVATAR);
 
@@ -371,7 +358,7 @@ describe('PersonaPanel role tab', () => {
     expect(wrapper.get('[alt="assistant avatar"]').attributes('src')).toBe(DEFAULT_PLACEHOLDER_AVATAR);
     expect(wrapper.get('[data-test="persona-role-ai-avatar-reset"]').attributes('disabled')).toBeDefined();
     // Only the avatar moved: the name and the other role are untouched.
-    expect((wrapper.get('[data-test="persona-role-ai-name"]').element as HTMLInputElement).value).toBe('橘雪莉');
+    expect((wrapper.get('[data-test="persona-role-ai-name"]').element as HTMLInputElement).value).toBe('');
     expect(wrapper.get('[alt="user avatar"]').attributes('src')).toBe(DEFAULT_USER_AVATAR);
   });
 
@@ -400,7 +387,7 @@ describe('PersonaPanel role tab', () => {
     await buttonByText(wrapper, '恢复默认').trigger('click');
     await flushPromises();
 
-    expect((wrapper.get('[data-test="persona-role-ai-name"]').element as HTMLInputElement).value).toBe('橘雪莉');
-    expect((wrapper.get('[data-test="persona-role-user-name"]').element as HTMLInputElement).value).toBe('远野汉娜');
+    expect((wrapper.get('[data-test="persona-role-ai-name"]').element as HTMLInputElement).value).toBe('');
+    expect((wrapper.get('[data-test="persona-role-user-name"]').element as HTMLInputElement).value).toBe('');
   });
 });

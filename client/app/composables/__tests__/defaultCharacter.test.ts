@@ -8,14 +8,14 @@ import {
 } from '../defaultCharacter';
 
 describe('defaultCharacter constants', () => {
-  it('exposes the builtin avatar URLs served from the frontend public/ dir', () => {
-    expect(DEFAULT_USER_AVATAR).toBe('/avatar/user.jpg');
-    expect(DEFAULT_AI_AVATAR).toBe('/avatar/assistant.jpg');
+  it('exposes the neutral placeholder avatar served from the frontend public/ dir', () => {
+    expect(DEFAULT_USER_AVATAR).toBe('/avatar/default.svg');
+    expect(DEFAULT_AI_AVATAR).toBe('/avatar/default.svg');
   });
 
-  it('carries the default display names', () => {
-    expect(DEFAULT_USER_NAME).toBe('远野汉娜');
-    expect(DEFAULT_AI_NAME).toBe('橘雪莉');
+  it('carries blank default display names (Pure names nobody)', () => {
+    expect(DEFAULT_USER_NAME).toBe('');
+    expect(DEFAULT_AI_NAME).toBe('');
   });
 
   it('assembles the full DEFAULT_CHARACTER snapshot with matching fields', () => {

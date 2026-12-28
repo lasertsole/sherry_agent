@@ -105,7 +105,7 @@
           </header>
 
           <nav
-            class="mb-2 flex gap-2 text-xs"
+            class="mb-2 flex flex-wrap gap-2 text-xs"
             data-test="superagent-detail-tabs">
             <button
               v-for="detail in detailTabs"
@@ -224,7 +224,7 @@
     </section>
 
     <nav
-      class="flex gap-2 text-sm"
+      class="flex flex-wrap gap-2 text-sm"
       data-test="superagent-tabs">
       <button
         v-for="tab in tabs"

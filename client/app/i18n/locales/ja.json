@@ -174,7 +174,7 @@
     "followEnvWith": "モデル設定に従う（{model}）"
   },
   "chatBox": {
-    "defaultAiName": "シェリー",
+    "defaultAiName": "AI",
     "copy": "コピー",
     "copied": "コピーしました",
     "defaultUserName": "わたし",
@@ -259,7 +259,8 @@
     "offline": "ネットワークが切断されました",
     "backendDown": "バックエンドサービスに接続できません",
     "backOnline": "接続が復帰しました",
-    "reconnecting": "接続が切断されました。再接続中…（{attempt}/{max} 回目）"
+    "reconnecting": "接続が切断されました。再接続中…（{attempt}/{max} 回目）",
+    "connecting": "バックエンドに接続中"
   },
   "history": {
     "noSessions": "会話履歴がありません",
@@ -463,8 +464,6 @@
     "persona": {
       "preset": {
         "builtinPureName": "純粋",
-        "defaultName": "橘雪莉",
-        "defaultBadge": "デフォルト",
         "builtinBadge": "内蔵",
         "savePreset": "プリセット保存",
         "apply": "適用",

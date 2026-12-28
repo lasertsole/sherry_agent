@@ -174,7 +174,7 @@
     "followEnvWith": "Follow the model config ({model})"
   },
   "chatBox": {
-    "defaultAiName": "Sherry",
+    "defaultAiName": "AI",
     "copy": "Copy",
     "copied": "Copied",
     "defaultUserName": "Me",
@@ -259,7 +259,8 @@
     "offline": "Network offline",
     "backendDown": "Backend service unreachable",
     "backOnline": "Connection restored",
-    "reconnecting": "Connection lost, reconnecting… (attempt {attempt}/{max})"
+    "reconnecting": "Connection lost, reconnecting… (attempt {attempt}/{max})",
+    "connecting": "Connecting to backend"
   },
   "history": {
     "noSessions": "No conversations",
@@ -463,8 +464,6 @@
     "persona": {
       "preset": {
         "builtinPureName": "Pure",
-        "defaultName": "橘雪莉",
-        "defaultBadge": "Default",
         "builtinBadge": "Built-in",
         "savePreset": "Save Preset",
         "apply": "Apply",

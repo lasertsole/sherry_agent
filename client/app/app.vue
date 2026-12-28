@@ -1,4 +1,7 @@
 <template>
+  <Transition name="splash-fade">
+    <ConnectingSplash v-if="initialConnecting" />
+  </Transition>
   <NuxtLayout>
     <!-- Top-level <NuxtPage> no longer wraps keepalive: per-session state is cached by the
          KeepAlive of the inner <NuxtPage :page-key="route.params.sid"> inside home/index.vue,
@@ -39,6 +42,7 @@
 
 <script lang="ts" setup>
 import { storeToRefs } from 'pinia';
+import ConnectingSplash from '~/components/ConnectingSplash.vue';
 import { useConnectionStore } from '~/stores/connection';
 import { useLoadGateStore } from '~/stores/load-gate';
 
@@ -93,12 +97,33 @@ useErrorCaptured();
 
 // Network / backend connectivity monitoring (isOnline, backendStatus, startConnectionWatch, etc.).
 const connectionStore = useConnectionStore();
-const { bannerState } = storeToRefs(connectionStore);
+const { bannerState, initialConnecting, initialConnectDone } = storeToRefs(connectionStore);
 const startConnectionWatch = connectionStore.startConnectionWatch;
+
+// Keep the splash up until the first successful connection (or the 20s safety
+// net below); the failure banner only appears once that initial attempt is over.
+const SPLASH_TIMEOUT_MS = 20000;
+let splashTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  initialConnecting,
+  connecting => {
+    if (!connecting) {
+      if (splashTimer !== undefined) clearTimeout(splashTimer);
+      return;
+    }
+    splashTimer = setTimeout(() => {
+      if (initialConnecting.value) initialConnectDone.value = true;
+    }, SPLASH_TIMEOUT_MS);
+  },
+  { immediate: true }
+);
+onBeforeUnmount(() => {
+  if (splashTimer !== undefined) clearTimeout(splashTimer);
+});
 
 // Connection status banner: the store derives it from both signals, preferring
 // live WS evidence over the (unreliable under embedded webviews) navigator hint.
-const showConnectionBanner = computed(() => bannerState.value !== 'hidden');
+const showConnectionBanner = computed(() => bannerState.value !== 'hidden' && !initialConnecting.value);
 const connectionBannerText = computed(() => {
   if (bannerState.value === 'offline') return t('connection.offline');
   return t('connection.backendDown');

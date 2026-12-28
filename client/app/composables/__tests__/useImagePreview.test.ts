@@ -74,8 +74,8 @@ describe('useImagePreview', () => {
     const a = useImagePreview();
     const b = useImagePreview();
 
-    a.openPreview('/avatar/user.jpg');
-    expect(b.previewSrc.value).toBe('/avatar/user.jpg');
+    a.openPreview('/avatar/default.svg');
+    expect(b.previewSrc.value).toBe('/avatar/default.svg');
     expect(b.isPreviewVisible.value).toBe(true);
 
     b.closePreview();

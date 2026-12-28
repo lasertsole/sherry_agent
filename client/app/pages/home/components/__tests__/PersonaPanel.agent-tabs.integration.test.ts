@@ -24,10 +24,10 @@ const db = vi.hoisted(() => {
   return {
     rows,
     DEFAULT_CACHED_CHARACTER: {
-      aiName: '橘雪莉',
-      aiAvatar: '/avatar/assistant.jpg',
-      userName: '远野汉娜',
-      userAvatar: '/avatar/user.jpg'
+      aiName: '',
+      aiAvatar: '/avatar/default.svg',
+      userName: '',
+      userAvatar: '/avatar/default.svg'
     },
     GLOBAL_SESSION_KEY: '__global__',
     readCachedCharacter: vi.fn(async () => undefined),

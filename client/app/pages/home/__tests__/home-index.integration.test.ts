@@ -227,6 +227,8 @@ describe('home/index.vue (integration, backend mocked)', () => {
     await flushPromises();
     await flushPromises();
     expect(wrapper.findComponent(HistoryItem).exists()).toBe(true);
+    // The titlebar's left edge follows the same frame var the sidebar publishes.
+    expect(document.documentElement.style.getPropertyValue('--sidebar-frame')).toBe('360px');
     // The nav row draws real SVG glyphs, not font-backed PrimeIcons placeholders.
     // `files` is opened from the toolbar's folder button; `experts`/`teams` were
     // merged into the asset library, so four registry items render here
@@ -246,7 +248,7 @@ describe('home/index.vue (integration, backend mocked)', () => {
     // Branding present in the sidebar LOGO area.
     // The logo label falls back to the neutral default name when the session has
     // no character name (it is the persona name only when the persona sets one).
-    expect(wrapper.get('[data-test=sidebar-title-row]').text()).toContain('🍊雪莉');
+    expect(wrapper.get('[data-test=sidebar-title-row]').text()).toContain('AI');
   });
 
   it('opens the Ctrl+K command palette, and ignores the Shift/Alt variants', async () => {
@@ -559,6 +561,7 @@ describe('home/index.vue — floating conversation column', () => {
       await nextTick();
       expect(wrapper.get('[data-test="chat-column"]').attributes('data-presentation')).toBe('docked');
       expect(wrapper.get('[data-test="session-sidebar"]').attributes('style')).toContain('width: 360px');
+      expect(document.documentElement.style.getPropertyValue('--sidebar-frame')).toBe('360px');
       expect(wrapper.get('aside').attributes('style')).toContain('width: 420px');
       expect(useChatFloatStore().floating).toBe(false);
     } finally {

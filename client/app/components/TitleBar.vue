@@ -9,9 +9,10 @@
   <div
     v-if="visible"
     class="titlebar fixed top-0 right-0 z-[60] flex select-none items-center border-b border-solid border-gray-light bg-white dark:border-gray-dark dark:bg-[#0a0a0a]"
+    :class="{ 'titlebar--full': rightSidebarStore.maximized }"
     data-test="titlebar"
     :data-maximized="isMaximized ? 'true' : 'false'"
-    :style="{ left: `${leftOffset}px`, height: TITLEBAR_HEIGHT_CSS }">
+    :style="{ height: TITLEBAR_HEIGHT_CSS }">
     <!-- macOS convention: the window controls sit on the left. -->
     <div
       v-if="isMac"
@@ -161,7 +162,6 @@ interface TitlebarButton {
 }
 
 const { t } = useI18n();
-const route = useRoute();
 
 /** The shell draws its own bar only over the desktop window. */
 const isDesktop = isTauriRuntime();
@@ -170,22 +170,10 @@ const visible = isDesktop;
 /** macOS keeps its controls on the left, in the traffic-light order. */
 const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.userAgent);
 
-const uiStore = useUiStore();
 const rightSidebarStore = useRightSidebarStore();
-const sidebarWidthStore = useSidebarWidthStore();
 
 /** Whether the window currently fills the screen (drives the maximize label). */
 const isMaximized = ref(false);
-
-/**
- * The bar's left edge: the left column's width only where the left column is a
- * full-height column of the home shell. Everywhere else (login, a collapsed left
- * column, the right panel's full-window overlay) the bar spans the window.
- */
-const leftOffset = computed(() => {
-  if (!route.path.startsWith('/home') || uiStore.sidebarCollapsed || rightSidebarStore.maximized) return 0;
-  return sidebarWidthStore.width;
-});
 
 /**
  * Run one window-control action through the Tauri window API.
@@ -273,9 +261,13 @@ onBeforeUnmount(() => {
 
 <style lang="scss" scoped>
 .titlebar {
-  // Matches the side columns' 300ms collapse animation, so the left edge slides
-  // with the sidebar instead of jumping.
+  // Shared CSS var from SessionSidebar: one painted frame for both edges.
+  left: var(--sidebar-frame, 0px);
   transition: left 0.3s ease;
+}
+
+.titlebar--full {
+  left: 0 !important;
 }
 
 .titlebar-btn {

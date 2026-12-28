@@ -82,7 +82,7 @@ export function usePersonaPresetCrud(deps: PersonaPresetCrudDeps) {
   /** Reset the dialog's preset state (called when the panel opens). */
   const resetPresetState = () => {
     editingPresetId.value = null;
-    activeBuiltin.value = 'sherry';
+    activeBuiltin.value = 'pure';
     showNameDialog.value = false;
     presetName.value = '';
   };
@@ -90,9 +90,7 @@ export function usePersonaPresetCrud(deps: PersonaPresetCrudDeps) {
   /**
    * Click a built-in entry: load its shipped template through the shared catalogue
    * (the same payload the new-session dialog and the top-bar viewer use).
-   * - Pure → nobody named, no persona content, and only the required tools;
-   * - Companion / Full → the full language template plus the default names/avatars
-   *   (Companion also pins the orchestration surfaces off).
+   * - Pure → nobody named, no persona content, and the full operating rules.
    * @param id
    */
   const selectBuiltin = async (id: BuiltinPresetId) => {

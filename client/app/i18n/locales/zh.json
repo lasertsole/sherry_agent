@@ -174,7 +174,7 @@
     "followEnvWith": "跟随模型配置（{model}）"
   },
   "chatBox": {
-    "defaultAiName": "雪莉",
+    "defaultAiName": "AI",
     "copy": "复制",
     "copied": "已复制",
     "defaultUserName": "我",
@@ -259,7 +259,8 @@
     "offline": "网络已断开",
     "backendDown": "后端服务未连接",
     "backOnline": "网络已恢复",
-    "reconnecting": "连接中断，正在重连…（第 {attempt}/{max} 次）"
+    "reconnecting": "连接中断，正在重连…（第 {attempt}/{max} 次）",
+    "connecting": "正在连接后台"
   },
   "history": {
     "noSessions": "暂无会话记录",
@@ -463,8 +464,6 @@
     "persona": {
       "preset": {
         "builtinPureName": "纯净",
-        "defaultName": "橘雪莉",
-        "defaultBadge": "默认",
         "builtinBadge": "内置",
         "savePreset": "保存预设",
         "apply": "应用",

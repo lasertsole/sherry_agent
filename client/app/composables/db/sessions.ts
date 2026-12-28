@@ -52,7 +52,14 @@ export async function cacheSessionPreset(binding: SessionPresetBinding): Promise
  * @param sessionId Session ID
  */
 export async function readCachedSessionPreset(sessionId: string): Promise<SessionPresetBinding | undefined> {
-  return await db.sessionPresets.get(sessionId);
+  const binding = await db.sessionPresets.get(sessionId);
+  if (!binding) return undefined;
+  // Sessions created before the persona removal may still be bound to 'sherry'.
+  // Map them to the sole built-in so the preset viewer never shows a dead id.
+  if (binding.preset_id === 'sherry') {
+    return { ...binding, preset_id: 'pure', preset_name: '' };
+  }
+  return binding;
 }
 
 /**

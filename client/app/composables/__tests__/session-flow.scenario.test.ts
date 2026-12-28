@@ -51,12 +51,12 @@ describe('scenario: session flow (frontend half)', () => {
     const messages = ref<any[]>([]);
     const { characterInfo, applyCharacterSnapshot } = useSessionLifecycle(messages);
     applyCharacterSnapshot({
-      aiName: '橘雪莉',
-      aiAvatar: '/avatar/assistant.jpg',
+      aiName: '测试角色',
+      aiAvatar: '/avatar/default.svg',
       userName: '远野汉娜',
-      userAvatar: '/avatar/user.jpg'
+      userAvatar: '/avatar/default.svg'
     });
-    expect(characterInfo.value.aiName).toBe('橘雪莉');
+    expect(characterInfo.value.aiName).toBe('测试角色');
     expect(characterInfo.value.userName).toBe('远野汉娜');
     recordScenario('F10', 'session');
   });
