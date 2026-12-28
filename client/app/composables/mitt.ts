@@ -56,6 +56,7 @@ export type WsEventMap = {
   'chat:file-mention': any;
   'session:abort-stream': any;
   'session:created': any;
+  'session:project-dir-changed': { sessionId: string };
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

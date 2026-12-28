@@ -65,8 +65,7 @@
     "previewImage": "Preview image",
     "language": "Language",
     "skipToMain": "Skip to main content",
-    "deleteSession": "Delete session",
-    "toggleTheme": "Toggle theme"
+    "deleteSession": "Delete session"
   },
   "common": {
     "confirmDelete": "Confirm Delete",

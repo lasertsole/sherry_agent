@@ -32,14 +32,12 @@ import { useBusyWatchdog } from './use-busy-watchdog';
 import { useModelRetryStatus } from './use-model-retry-status';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { usePostInterruptReconcile } from './use-post-interrupt-reconcile';
-
 /** One locally-registered send, keyed by its protocol `msg_id`. */
 interface SendEntry {
   turnNum: number;
   userMsg: MessageItem;
   aiMsg: MessageItem;
 }
-
 /** One queued badge (a queued send awaiting its turn). */
 export interface QueueBadge {
   msgId: string;
@@ -49,7 +47,6 @@ export interface QueueBadge {
   /** The message text, so the queue list can show and edit it. */
   text: string;
 }
-
 /** Generate a protocol `msg_id` (RFC4122 v4 UUID, with a non-crypto fallback). */
 export function generateMsgId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -57,7 +54,6 @@ export function generateMsgId(): string {
   }
   return `msg-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
-
 /** Collaborators of the chat stream slice. */
 export interface ChatStreamDeps {
   /** The page's message list (single source of truth). */
@@ -84,6 +80,8 @@ export interface ChatStreamDeps {
   clearMediaSelection: () => void;
   /** Rebuild the history list after the stream completes. */
   loadSessionHistory: LoadSessionHistory;
+  /** Called after a turn ends (the backend may have promoted a parked project dir). */
+  onTurnDone?: (sid: string) => void;
   /** Draft persistence slice. */
   drafts: Pick<
     DraftPersistence,
@@ -568,6 +566,7 @@ export function useChatStream(deps: ChatStreamDeps): UseChatStreamReturn {
       // and without this refetch the continuation stayed invisible until a
       // manual reload. Reloading the newest turn page is the repair.
       void loadSessionHistory(mySid);
+      deps.onTurnDone?.(mySid);
       return;
     }
     // A late done for a turn that is no longer the streaming one settles that
@@ -613,6 +612,7 @@ export function useChatStream(deps: ChatStreamDeps): UseChatStreamReturn {
       .finally(() => {
         dropSendEntries(turn);
         void loadSessionHistory(mySid);
+        deps.onTurnDone?.(mySid);
       });
   };
 

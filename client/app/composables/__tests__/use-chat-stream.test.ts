@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, ref } from 'vue';
 import type { Ref } from 'vue';
-import { mount } from '@vue/test-utils';
+import { mount, flushPromises } from '@vue/test-utils';
 import type { Composer } from 'vue-i18n';
 import { useChatStream, type ChatStreamDeps } from '../use-chat-stream';
 import type { MessageItem } from '../../pages/home/type';
@@ -139,6 +139,7 @@ function makeDeps(): HarnessDeps {
     getPendingMedia: () => ({ images: [], audios: [], videos: [] }),
     clearMediaSelection: vi.fn(),
     loadSessionHistory: vi.fn(async () => null),
+    onTurnDone: vi.fn(),
     drafts: {
       allocateTempId: () => -1,
       activeTurns: () => [],
@@ -463,6 +464,16 @@ describe('useChatStream busy-state recovery', () => {
     expect(state.markRunningToolsFailed).not.toHaveBeenCalled();
     await Promise.resolve(); // flush the fire-and-forget refetch
     expect(harness.deps.loadSessionHistory).toHaveBeenCalledWith('s1');
+    expect(harness.deps.onTurnDone).toHaveBeenCalledWith('s1');
+  });
+
+  it('calls onTurnDone once after a normal turn completes', async () => {
+    const harness = makeHarness();
+    await harness.stream.handleSend('hi');
+    state.sends[0]!.onDone?.({ modelName: 'stub', inputTokens: 1, outputTokens: 1 });
+    await flushPromises();
+    expect(harness.deps.onTurnDone).toHaveBeenCalledTimes(1);
+    expect(harness.deps.onTurnDone).toHaveBeenCalledWith('s1');
   });
 
   it('watchdog settles the turn once the server reports it is no longer active', async () => {

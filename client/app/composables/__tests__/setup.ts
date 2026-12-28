@@ -110,7 +110,7 @@ for (const [name, impl] of Object.entries(vueAutoImports)) {
   updateAccount: vi.fn(async () => true)
 }));
 
-// Nuxt auto-import used by `ModeSwitch.vue` for dark/light theme.
+// Nuxt auto-import used by `home/index.vue` for dark/light theme.
 (globalThis as any).useColorMode = vi.fn(() => ({
   preference: 'light',
   value: 'light'
@@ -122,12 +122,11 @@ for (const [name, impl] of Object.entries(vueAutoImports)) {
 // PrimeVue plugin graph.
 (globalThis as any).useConfirm = vi.fn(() => ({ require: vi.fn() }));
 
-// Nuxt auto-import used by `home/index.vue` / `ModeSwitch.vue` (Pinia UI store,
+// Nuxt auto-import used by `home/index.vue` (Pinia UI store,
 // stores/ui.ts). Faithful to the real store: `setTheme` is the unified theme
 // write entry and forwards to the useColorMode singleton (resolved lazily so
 // suites overriding useColorMode keep working); `toggleSidebar` flips local state.
-// Suites needing to observe setTheme calls should stubGlobal their own instance
-// (see mode-switch tests).
+// Suites needing to observe setTheme calls should stubGlobal their own instance.
 (globalThis as any).useUiStore = vi.fn(() => {
   const state = Vue.reactive({
     sidebarCollapsed: false,

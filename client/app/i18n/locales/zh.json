@@ -65,8 +65,7 @@
     "previewImage": "预览图片",
     "language": "语言",
     "skipToMain": "跳到主内容",
-    "deleteSession": "删除会话",
-    "toggleTheme": "切换主题"
+    "deleteSession": "删除会话"
   },
   "common": {
     "confirmDelete": "确认删除",

@@ -524,9 +524,6 @@ kbd {
   .workbar [data-test='toolbar-right'] > div {
     gap: 1px;
   }
-  .workbar .wb-theme {
-    display: none;
-  }
 }
 [data-test='command-palette'] [data-command-id] {
   padding: 10px 16px;

@@ -202,7 +202,9 @@
         class="wb-batch-exit"
         data-test="batch-mode-exit"
         @click="exitBatchMode">
-        <i class="pi pi-arrow-left" aria-hidden="true"></i>
+        <i
+          class="pi pi-arrow-left"
+          aria-hidden="true"></i>
       </button>
     </div>
     <!-- One menu for the whole list: rows emit their right-click upward. -->
@@ -275,20 +277,16 @@ import type { SessionListVirtualRow } from '@/composables/use-sidebar-virtual-ro
 
 import { ensureSessionCharacter } from '../session-character';
 import AddToExpertDialog from '../asset-library/AddToExpertDialog.vue';
-
 const { t } = useI18n();
-
 /** Session id shown in the main column; synced with the shell/parent. */
 const currentSessionId = defineModel<string | undefined>('currentSessionId');
 /** Extra width added by the floated chat column (affects virtual row heights). */
 const props = withDefaults(defineProps<{ extraWidth?: number }>(), { extraWidth: 0 });
-
 const newSession = useNewSessionStore();
 const router = useRouter();
 const route = useRoute();
 const localePath = useLocalePath();
 const pinnedSessions = usePinnedSessionsStore();
-
 const onSessionCreated = (meta: unknown) => {
   const row = meta as SessionRecord | null;
   if (!row?.id || historyList.value.some(item => item.id === row.id)) return;
@@ -299,7 +297,6 @@ const onSessionCreated = (meta: unknown) => {
 };
 on('session:created', onSessionCreated);
 onBeforeUnmount(() => off('session:created', onSessionCreated));
-
 const historyList = ref<SessionRecord[]>([]);
 const sessionMenuRef = useTemplateRef<{ show: (event: Event) => void }>('sessionMenuRef');
 const sessionMenuItems = ref<Array<{ label: string; icon: string; severity?: string; command: () => void }>>([]);
@@ -783,6 +780,9 @@ const doBatchDeleteSessions = async () => {
 };
 
 ensureSessionCharacter('default');
+const refreshSessionListOnProjectDirChange = () => void loadSessionList();
+on('session:project-dir-changed', refreshSessionListOnProjectDirChange);
+onBeforeUnmount(() => off('session:project-dir-changed', refreshSessionListOnProjectDirChange));
 onMounted(() => {
   const storedView = readStoredPreference(VIEW_MODE_KEY, ['workspace', 'timeline'] as const);
   if (storedView) viewMode.value = storedView;

@@ -65,8 +65,7 @@
     "previewImage": "이미지 미리보기",
     "language": "언어",
     "skipToMain": "메인 콘텐츠로 건너뛰기",
-    "deleteSession": "세션 삭제",
-    "toggleTheme": "테마 전환"
+    "deleteSession": "세션 삭제"
   },
   "common": {
     "confirmDelete": "삭제 확인",

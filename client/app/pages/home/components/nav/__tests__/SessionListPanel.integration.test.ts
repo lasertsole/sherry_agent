@@ -6,11 +6,12 @@
  */
 import 'fake-indexeddb/auto';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
 import SessionListPanel from '../SessionListPanel.vue';
 import { primevueStub } from '../../../__tests__/primevue-stub';
+import { emit } from '~/composables/mitt';
 
 const rows = vi.hoisted(() => [
   // a: old but most recently active; b: newest creation, older activity;
@@ -20,10 +21,14 @@ const rows = vi.hoisted(() => [
   { id: 'c', title: 'C', createTime: '20260102090000', lastTime: '20260102090000' }
 ]);
 
+const sessionListSpy = vi.hoisted(() => ({ getSessionList: vi.fn() }));
 vi.mock('@/composables/messages', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   // Auto-imported by the panel; resolve to the fixture synchronously.
-  getSessionList: async () => rows
+  getSessionList: (...args: unknown[]) => {
+    sessionListSpy.getSessionList(...args);
+    return Promise.resolve(rows);
+  }
 }));
 vi.mock('@/composables/bridge/session', () => ({
   listSideChatLinks: async () => [],
@@ -64,8 +69,11 @@ const stubs = {
   ContextMenu: { template: '<div />', methods: { show() {} } }
 };
 
+const mountedWrappers: Array<{ unmount: () => void }> = [];
+
 async function mountPanel() {
   const wrapper = mount(SessionListPanel, { global: { stubs } });
+  mountedWrappers.push(wrapper);
   await flushPromises();
   return wrapper;
 }
@@ -73,6 +81,11 @@ async function mountPanel() {
 beforeEach(() => {
   localStorage.clear();
   setActivePinia(createPinia());
+  sessionListSpy.getSessionList.mockClear();
+});
+
+afterEach(() => {
+  while (mountedWrappers.length) mountedWrappers.pop()?.unmount();
 });
 
 describe('SessionListPanel view mode', () => {
@@ -149,5 +162,21 @@ describe('SessionListPanel sort', () => {
     localStorage.setItem('sherry:session-sort-by', 'created');
     const wrapper = await mountPanel();
     expect(wrapper.findAll('.hi').map(item => item.attributes('data-sid'))).toEqual(['b', 'c', 'a']);
+  });
+});
+
+describe('SessionListPanel project-dir grouping', () => {
+  it('re-pulls the session list when a project binding changes', async () => {
+    const wrapper = await mountPanel();
+    expect(sessionListSpy.getSessionList).toHaveBeenCalledTimes(1);
+
+    emit('session:project-dir-changed', { sessionId: 'a' });
+    await flushPromises();
+    expect(sessionListSpy.getSessionList).toHaveBeenCalledTimes(2);
+
+    wrapper.unmount();
+    emit('session:project-dir-changed', { sessionId: 'a' });
+    await flushPromises();
+    expect(sessionListSpy.getSessionList).toHaveBeenCalledTimes(2);
   });
 });

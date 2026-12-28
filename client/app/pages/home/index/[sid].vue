@@ -283,7 +283,6 @@
 // → logUtil logs + global toast, return false prevents bubbling up to home/index.vue
 // (03-errorCaptured factory function pattern)
 useErrorCaptured();
-
 // components
 import ChatBox from '../components/ChatBox.vue';
 import SystemNoticeStrip from '~/components/chat/SystemNoticeStrip.vue';
@@ -526,6 +525,7 @@ const stream = useChatStream({
   getPendingMedia,
   clearMediaSelection,
   loadSessionHistory,
+  onTurnDone: sid => void projectDirectory.hydrate(sid),
   drafts,
   chunks,
   hitl

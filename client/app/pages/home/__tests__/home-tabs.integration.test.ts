@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { reactive, ref } from 'vue';
 import homeIndex from '@/pages/home/index.vue';
-import ModeSwitch from '@/pages/home/components/ModeSwitch.vue';
 import { primevueStub } from './primevue-stub';
 
 // The shared setup shim exposes the UI store as a plain reactive object, but
@@ -150,22 +149,17 @@ describe('home/index.vue toolbar registry (integration, backend mocked)', () => 
     expect(bellIn('toolbar-left')).toBe(false);
   });
 
-  it('puts the theme switch just left of the menu button', async () => {
+  it('keeps the theme switch out of the toolbar, only in the menu', async () => {
     const wrapper = mountHome();
     await flushPromises();
 
     const right = wrapper.get('[data-test="toolbar-right"]');
-    expect(right.findComponent(ModeSwitch).exists()).toBe(true);
+    expect(right.find('.wb-theme').exists()).toBe(false);
     // The interface language left the toolbar for the Menu grid's first entry, so
-    // the toolbar keeps exactly one app-wide switch.
+    // the toolbar carries no app-wide theme or locale control.
     expect(right.find('[data-test="toolbar-locale"]').exists()).toBe(false);
-    // The sidebar keeps no copy of the switch.
-    expect(wrapper.get('[data-test="sidebar-title-row"]').findComponent(ModeSwitch).exists()).toBe(false);
-
-    // DOM order inside the right cluster: the switch comes BEFORE the menu button.
-    const toggle = right.findComponent(ModeSwitch).element;
-    const menu = right.get('button[title="菜单"]').element;
-    expect(toggle.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The sidebar keeps no copy of the switch either.
+    expect(wrapper.get('[data-test="sidebar-title-row"]').find('.wb-theme').exists()).toBe(false);
 
     await wrapper.get('button[title="菜单"]').trigger('click');
     expect(wrapper.findAll('.wb-themes button')).toHaveLength(3);

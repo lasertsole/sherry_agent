@@ -23,6 +23,9 @@ vi.mock('~/composables/bridge/session', () => bridge);
 const toast = vi.hoisted(() => ({ toastWarn: vi.fn() }));
 vi.mock('~/composables/toast', () => toast);
 
+const bus = vi.hoisted(() => ({ emit: vi.fn(), on: vi.fn(), off: vi.fn() }));
+vi.mock('~/composables/mitt', () => bus);
+
 const state = (dir: string | null, pending: string | null = null) => ({
   directory: dir,
   effective: dir ?? '/repo',
@@ -36,6 +39,7 @@ describe('stores/project-directory', () => {
     bridge.fetchProjectDirectory.mockReset();
     bridge.setProjectDirectory.mockReset();
     toast.toastWarn.mockReset();
+    bus.emit.mockReset();
   });
 
   it('defaults to unbound before any read', () => {
@@ -152,5 +156,30 @@ describe('stores/project-directory', () => {
 
     expect(bridge.fetchProjectDirectory).not.toHaveBeenCalled();
     expect(bridge.setProjectDirectory).not.toHaveBeenCalled();
+  });
+
+  it('select() emits session:project-dir-changed only for an applied non-pending switch', async () => {
+    const store = useProjectDirectoryStore();
+    bridge.setProjectDirectory.mockResolvedValueOnce({ ok: true, state: state('/p/a'), pending: false });
+
+    await store.select('sid-1', '/p/a');
+    expect(bus.emit).toHaveBeenCalledWith('session:project-dir-changed', { sessionId: 'sid-1' });
+
+    bus.emit.mockReset();
+    bridge.setProjectDirectory.mockResolvedValueOnce({ ok: true, state: state(null, '/p/b'), pending: true });
+    await store.select('sid-1', '/p/b');
+    expect(bus.emit).not.toHaveBeenCalled();
+  });
+
+  it('hydrate() emits session:project-dir-changed only when the directory changes', async () => {
+    const store = useProjectDirectoryStore();
+    bridge.fetchProjectDirectory.mockResolvedValueOnce(state('/p/a'));
+    await store.hydrate('sid-1');
+    expect(bus.emit).toHaveBeenCalledWith('session:project-dir-changed', { sessionId: 'sid-1' });
+
+    bus.emit.mockReset();
+    bridge.fetchProjectDirectory.mockResolvedValueOnce(state('/p/a'));
+    await store.hydrate('sid-1');
+    expect(bus.emit).not.toHaveBeenCalled();
   });
 });

@@ -3,8 +3,8 @@ import { mount } from '@vue/test-utils';
 import ThinkingToggle from '@/pages/home/components/ThinkingToggle.vue';
 
 // The component talks to the per-session thinking store (Nuxt auto-import).
-// Shadow it the same way ModeSwitch tests shadow useUiStore, so tests can
-// drive `mode`/`current` and observe hydrate/setValue calls.
+// Shadow it with a local vi.fn store so tests can drive `mode`/`current` and
+// observe hydrate/setValue calls.
 let storeApi: {
   mode: 'on_off' | 'levels';
   current: ReturnType<typeof vi.fn>;

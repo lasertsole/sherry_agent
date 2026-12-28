@@ -4,7 +4,6 @@ import { reactive, nextTick } from 'vue';
 import homeIndex from '@/pages/home/index.vue';
 import CommandPalette from '@/components/CommandPalette.vue';
 import HistoryItem from '@/pages/home/components/HistoryItem.vue';
-import ModeSwitch from '@/pages/home/components/ModeSwitch.vue';
 import { useSubagentStore } from '@/stores/subagent';
 import { useChatFloatStore } from '@/stores/chat-float';
 import { useNavStore } from '@/stores/nav';
@@ -228,7 +227,6 @@ describe('home/index.vue (integration, backend mocked)', () => {
     await flushPromises();
     await flushPromises();
     expect(wrapper.findComponent(HistoryItem).exists()).toBe(true);
-    expect(wrapper.findComponent(ModeSwitch).exists()).toBe(true);
     // The nav row draws real SVG glyphs, not font-backed PrimeIcons placeholders.
     // `files` is opened from the toolbar's folder button; `experts`/`teams` were
     // merged into the asset library, so four registry items render here

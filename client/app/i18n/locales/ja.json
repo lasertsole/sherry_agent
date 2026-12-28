@@ -65,8 +65,7 @@
     "previewImage": "画像をプレビュー",
     "language": "言語",
     "skipToMain": "メインコンテンツへスキップ",
-    "deleteSession": "セッションを削除",
-    "toggleTheme": "テーマを切り替え"
+    "deleteSession": "セッションを削除"
   },
   "common": {
     "confirmDelete": "削除の確認",

@@ -51,9 +51,15 @@ export const useProjectDirectoryStore = defineStore('projectDirectory', () => {
    */
   async function hydrate(sessionId: string): Promise<void> {
     if (!sessionId) return;
+    const previous = stateFor(sessionId);
     try {
       const state = await fetchProjectDirectory(sessionId);
       _write(sessionId, { ...state, error: null });
+      // A turn boundary may have promoted a parked choice; the sidebar groups
+      // sessions by the backend's durable projectDir, so ask it to re-pull.
+      if (state.directory !== previous.directory) {
+        emit('session:project-dir-changed', { sessionId });
+      }
     } catch {
       // Keep what we have; the next hydrate retries.
     }
@@ -82,6 +88,12 @@ export const useProjectDirectoryStore = defineStore('projectDirectory', () => {
     try {
       const applied = await setProjectDirectory(sessionId, directory);
       _write(sessionId, { ...applied.state, error: applied.ok ? null : previous.error });
+      // Only a live (non-parked) applied switch changes the durable projectDir
+      // the sidebar groups by; a parked choice lands at the turn boundary via
+      // hydrate() instead.
+      if (applied.ok && !applied.pending) {
+        emit('session:project-dir-changed', { sessionId });
+      }
     } catch (e) {
       // The `code` check keeps this robust against bridge mocks that only
       // supply the function exports (Vitest rejects missing module exports).

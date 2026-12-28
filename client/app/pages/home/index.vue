@@ -213,9 +213,9 @@
                 t(openSessionId ? 'nav.chat' : 'workbench.home')
               }}</span>
             </div>
-            <!-- Right: the function button area. The theme switch and the language
-             picker are NOT here any more — both moved into the left sidebar's
-             title row (they are workspace settings, not per-turn controls). -->
+            <!-- Right: the function button area. Theme switching lives only inside
+                 the settings menu Dialog below (light / dark / system); the toolbar
+                 intentionally carries no theme toggle. -->
             <div
               class="flex items-center gap-3"
               data-test="toolbar-right">
@@ -277,9 +277,6 @@
                   class="@max-[300px]:hidden!"
                   data-test="toolbox-button"
                   @click="isToolboxOpen = true" />
-                <!-- The menu also offers explicit light, dark and system preferences. -->
-                <ModeSwitch />
-
                 <Button
                   data-test="workbench-menu"
                   icon="pi pi-th-large"
@@ -464,7 +461,6 @@ import { storeToRefs } from 'pinia';
 import { useChatBackgroundStore } from '~/stores/chat-background';
 import {} from '@/common/floating-window';
 import { headerTools, toolboxTools } from './config';
-import ModeSwitch from './components/ModeSwitch.vue';
 import TenantSwitcher from '~/components/TenantSwitcher.vue';
 import { buildHomeToolbarCommands, type HomeToolbarContext } from './dialogs';
 import { buildNotificationCommandEntries, buildSessionCommandEntries, buildToolbarCommandEntries } from './commands';
