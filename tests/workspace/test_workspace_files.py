@@ -1,10 +1,8 @@
-"""Persona file set invariants — the role statement file (``ROLE.md``).
+"""Persona file set invariants — no default persona ships in the templates.
 
-The role statement ("You will play… / The user will play…") is a persona file exactly like
-SOUL.md: declared in ``ALL_SYSTEM_FILE_NAMES`` so it enters the frozen
-per-session prompt snapshot, shipped as a template in every language so a fresh
-checkout has a sensible default, and editable through the persona API so the
-Preset panel can apply it.
+``SOUL.md`` / ``ROLE.md`` stay editable through the persona API so users can
+still write a role-play, but the shipped language templates carry only neutral
+operating instructions and a blank user profile (the Pure built-in).
 """
 
 import pytest
@@ -30,40 +28,46 @@ def test_role_file_is_editable_through_the_persona_api():
 
 
 @pytest.mark.parametrize("lang", TEMPLATE_LANGS)
-def test_templates_ship_every_declared_system_file(lang):
-    """Every language template directory carries every declared file (a missing ROLE.md is silent otherwise)."""
+def test_templates_ship_neutral_system_files_only(lang):
+    """Templates ship the neutral core files; SOUL.md / ROLE.md are persona-only."""
     from config.path import WORKSPACE_TEMPLATE_DIR
     from workspace import ALL_SYSTEM_FILE_NAMES
 
     template_dir = WORKSPACE_TEMPLATE_DIR / lang
-    for name in ALL_SYSTEM_FILE_NAMES:
+    expected = set(ALL_SYSTEM_FILE_NAMES) - {"SOUL.md", "ROLE.md"}
+    for name in expected:
         path = template_dir / name
         assert path.is_file(), f"{lang} template is missing {name}"
         assert path.read_text(encoding="utf-8").strip(), f"{lang}/{name} is empty"
+    assert not (template_dir / "SOUL.md").exists()
+    assert not (template_dir / "ROLE.md").exists()
 
 
 @pytest.mark.parametrize("lang", TEMPLATE_LANGS)
-def test_role_templates_state_both_roles(lang):
-    """Format contract: ``# ROLE.md`` header + one AI line + one user line."""
+def test_templates_carry_no_persona_name(lang):
+    """The shipped templates never name a default character."""
     from config.path import WORKSPACE_TEMPLATE_DIR
 
-    lines = [
-        line
-        for line in (WORKSPACE_TEMPLATE_DIR / lang / "ROLE.md")
-        .read_text(encoding="utf-8")
-        .splitlines()
-        if line.strip()
-    ]
-    assert lines[0] == "# ROLE.md", f"{lang} ROLE.md header"
-    assert len(lines) == 3, f"{lang} ROLE.md must hold exactly two statements, got {lines!r}"
+    template_dir = WORKSPACE_TEMPLATE_DIR / lang
+    for path in template_dir.iterdir():
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+            for forbidden in (
+                "橘雪莉",
+                "Tachibana Sherry",
+                "远野汉娜",
+                "Tono Hannah",
+                "타치바나 셰리",
+            ):
+                assert forbidden not in text, f"{path} still mentions {forbidden}"
 
 
-def test_role_statement_reaches_the_system_prompt(tmp_path, monkeypatch):
-    """End to end through the real declared list + real template: the sentence lands in the prompt.
+def test_neutral_template_reaches_the_system_prompt(tmp_path, monkeypatch):
+    """End to end through the real declared list + real template: no persona in the prompt.
 
     ``_read_static_files`` lazy-copies missing files from the language template
-    directory first, so an empty workspace must come out with the template's role
-    statement in the assembled prompt.
+    directory first, so an empty workspace must come out with neutral operating
+    instructions and no role-play statement.
     """
     from config.path import WORKSPACE_TEMPLATE_DIR
     from workspace import ALL_SYSTEM_FILE_NAMES
@@ -90,8 +94,9 @@ def test_role_statement_reaches_the_system_prompt(tmp_path, monkeypatch):
 
     prompt = build_system_prompt()
 
-    assert "你将扮演橘雪莉。" in prompt
-    assert "用户将扮演远野汉娜。" in prompt
+    assert "助手会根据用户的指示" in prompt
+    assert "橘雪莉" not in prompt
+    assert "远野汉娜" not in prompt
 
 
 def test_emptied_persona_file_drops_out_of_the_prompt(tmp_path, monkeypatch):
