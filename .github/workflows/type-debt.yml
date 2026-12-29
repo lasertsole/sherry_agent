@@ -1,0 +1,52 @@
+# Type-debt ratchet: basedpyright errors/warnings in the product trees may only
+# go down.
+#
+# Python type checking has three layers, all blocking:
+#   1. Pre-push hook (via the pre-commit framework, basedpyright-incremental):
+#      checks the pushed files plus their import closure on every push.
+#   2. ci.yml `typecheck` job: full product trees on every PR.
+#   3. This workflow: the whole-tree NUMBER the two gates above cannot see — it
+#      ratchets the baseline in scripts/checks/type_debt_baseline.json so debt can
+#      never grow unnoticed. Scheduled weekly rather than per-PR because a full
+#      analysis costs ~10 minutes; run it from the Actions tab (workflow_dispatch)
+#      after a burn-down, or let the weekly run watch for drift.
+# The frontend equivalent is vue-tsc + knip, blocking per-PR in ci.yml.
+#
+# Re-baseline deliberately, and in the same commit that removed a tree from
+# basedpyright's ignore list:  uv run --no-sync python scripts/checks/check_type_debt.py --update
+
+name: Type debt ratchet
+
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: type-debt
+  cancel-in-progress: true
+
+jobs:
+  ratchet:
+    name: Type debt may only decrease
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Ratchet the product-tree type debt
+        run: uv run --no-sync python scripts/checks/check_type_debt.py

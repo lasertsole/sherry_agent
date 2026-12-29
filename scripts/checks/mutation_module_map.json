@@ -1,0 +1,9 @@
+{
+  "agent/tools/taskflow/": [
+    "tests/agent/tools/taskflow/",
+    "tests/agent/tools/test_taskflow_*.py"
+  ],
+  "runtime/lane/": [
+    "tests/runtime/lane/"
+  ]
+}

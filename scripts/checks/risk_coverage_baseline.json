@@ -1,0 +1,34 @@
+{
+  "module_pct": {
+    "agent/checkpointer": 0.72,
+    "agent/middlewares/context_eviction": 0.72,
+    "agent/middlewares/summarization": 0.72,
+    "agent/security": 0.55,
+    "agent/tools/high_risk_guard.py": 0.55,
+    "agent/tools/subagent": 0.72,
+    "agent/tools/taskflow": 0.72,
+    "context_engine": 0.72,
+    "pub/func/estimate_tokens": 0.55,
+    "pub/func/message": 0.55,
+    "runtime/lane": 0.72,
+    "runtime/session": 0.55,
+    "server/service/context_usage_service.py": 0.55,
+    "server/service/stream": 0.72
+  },
+  "p0_modules": [
+    "agent/checkpointer",
+    "agent/middlewares/context_eviction",
+    "agent/middlewares/summarization",
+    "agent/tools/subagent",
+    "agent/tools/taskflow",
+    "context_engine",
+    "runtime/lane",
+    "server/service/stream"
+  ],
+  "schema": 1,
+  "tier_floors": {
+    "P0": 72,
+    "P1": 55
+  },
+  "weighted_score": 0.663333
+}

@@ -1,0 +1,26 @@
+{
+  "include": [
+    "../../agent/checkpointer/thread_safe_checkpointer.py",
+    "../../agent/tools/pub_base/sandbox_win.py",
+    "../../agent/tools/ptc/stub_generator.py",
+    "../../server/utils/ws_helpers.py",
+    "../../agent/tools/code_intel/semantic/indexer.py",
+    "../../agent/tools/code_intel/semantic/search.py",
+    "../../agent/tools/code_intel/tools.py",
+    "../../agent/middlewares/execution_advisor/core.py",
+    "../../agent/middlewares/llm_retry/core.py",
+    "../../agent/wrapper/repetition_guard.py",
+    "../../agent/safe_tool_node.py"
+  ],
+  "exclude": [
+    "../../.venv",
+    "../../client",
+    "**/__pycache__"
+  ],
+  "typeCheckingMode": "standard",
+  "reportAny": "error",
+  "reportExplicitAny": "error",
+  "extraPaths": [
+    "../.."
+  ]
+}
