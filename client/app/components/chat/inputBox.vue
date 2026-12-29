@@ -20,7 +20,7 @@
 
     <div class="sendActions">
       <!-- Discoverable entry for everything the composer can attach or insert:
-          the media/file pickers and the same skill/command pickers as `$` / `/`. -->
+          the media/file pickers and the `$` skill picker. -->
       <Button
         v-if="!disabled"
         icon="pi pi-plus"
@@ -35,9 +35,9 @@
         <div class="insert-menu">
           <!-- Media uploads (merged from the toolbar's former MediaMenu + the
                generic file attachment): one entry point for everything the + can
-               attach, above the `$` / `/` shortcut entries. Hidden on surfaces
+               attach, above the `$` skill shortcut. Hidden on surfaces
                without an attachment pipeline (the side chat keeps only the file
-               reference + trigger shortcuts). -->
+               reference + trigger shortcut). -->
           <template v-if="mediaUploads">
             <button
               type="button"
@@ -93,14 +93,6 @@
             <span>{{ t('chatInput.skillShortcut') }}</span>
             <code>$</code>
           </button>
-          <button
-            type="button"
-            class="insert-item"
-            @click="openCommandsFromMenu">
-            <span class="pi pi-slash" />
-            <span>{{ t('chatInput.commandShortcut') }}</span>
-            <code>/</code>
-          </button>
         </div>
       </Popover>
       <!-- Voice input: mic → record → transcribe → insert at the caret (the
@@ -128,10 +120,8 @@
     <InputTriggerPanel
       v-if="triggerKind"
       ref="triggerPanelRef"
-      :kind="triggerKind"
       :query="triggerQuery"
       :anchor="triggerAnchor"
-      :session-id="sessionId"
       @select="onTriggerSelect"
       @close="closeTrigger" />
   </div>
@@ -145,6 +135,7 @@ import { useI18n } from 'vue-i18n';
 // exports (the repo's `no-restricted-imports` rule keeps value imports out of
 // components).
 import type { FileMentionPayload } from '~/composables/use-file-mention';
+import InputTriggerPanel from './InputTriggerPanel.vue';
 import VoiceRecordButton from './VoiceRecordButton.vue';
 
 const { t } = useI18n();
@@ -154,7 +145,6 @@ const props = withDefaults(defineProps<Props>(), {
   sending: false,
   disabled: false,
   disabledText: '',
-  sessionId: '',
   mediaUploads: true
 });
 
@@ -164,8 +154,6 @@ interface Props {
   disabled?: boolean;
   /** Placeholder text shown in the disabled state (e.g. "Waiting for approval…") */
   disabledText?: string;
-  /** Current session, used for workspace-scoped custom commands. */
-  sessionId?: string;
   /**
    * Whether the + menu offers the image / audio / video uploads. Off for
    * surfaces without a pending-media tray (the side chat): the entries would
@@ -190,7 +178,7 @@ const emit = defineEmits<{
 /** Input area DOM */
 const inputDom: ShallowRef<HTMLElement | null> = useTemplateRef('inputDom');
 
-/** Insert (+ button) popover, and the `$`/`/` candidate panel it can open. */
+/** Insert (+ button) popover, and the `$` skill panel it can open. */
 const insertMenuRef = useTemplateRef<{
   toggle?: (event: Event, target?: HTMLElement) => void;
   hide?: () => void;
@@ -201,7 +189,7 @@ const triggerPanelRef = useTemplateRef<{
   close: () => void;
 }>('triggerPanelRef');
 
-/** `$` / `/` picker state + insertion (the + menu opens the same two pickers). */
+/** `$` skill picker state + insertion (the + menu opens the same picker). */
 const { triggerKind, triggerQuery, triggerAnchor, openTrigger, closeTrigger, syncTriggerFromCaret, onTriggerSelect } =
   useComposerTrigger({ inputDom, isDisabled: () => props.disabled });
 
@@ -296,19 +284,6 @@ function toggleInsertMenu(event: Event): void {
   insertMenuRef.value?.toggle?.(event, (event.target as HTMLElement | null) ?? undefined);
 }
 
-/**
- * Close the + menu, then (once its dismiss animation/overlay is gone) open the
- * matching picker. The ordering matters: opening the picker from inside the
- * click that hides the Popover used to race the overlay, which swallowed the
- * panel's first click — hide first, await one tick, then open.
- * @param kind
- */
-async function closeMenuAndOpenTrigger(kind: 'skill' | 'slash'): Promise<void> {
-  insertMenuRef.value?.hide?.();
-  await nextTick();
-  openTrigger(kind);
-}
-
 function uploadImageFromMenu(): void {
   insertMenuRef.value?.hide?.();
   emit('uploadImage');
@@ -325,11 +300,9 @@ function uploadVideoFromMenu(): void {
 }
 
 async function openSkillsFromMenu(): Promise<void> {
-  await closeMenuAndOpenTrigger('skill');
-}
-
-async function openCommandsFromMenu(): Promise<void> {
-  await closeMenuAndOpenTrigger('slash');
+  insertMenuRef.value?.hide?.();
+  await nextTick();
+  openTrigger();
 }
 
 /** Files: open the OS file picker (ZCode's hidden-input pattern), not the sidebar tree. */
@@ -589,6 +562,25 @@ defineExpose({
     cursor: default;
   }
 
+  // A skill inserted from the `$` picker: the same atomic chip shape, with the
+  // `$name` label visible and the skill name carried in `data-skill` so
+  // `extractTextForSend` sends `$name` verbatim.
+  :deep(.skill-mention-chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0 0.375rem;
+    margin: 0 0.125rem;
+    border-radius: 0.375rem;
+    background-color: color-mix(in srgb, var(--p-primary-color, #0ea5e9) 14%, transparent);
+    color: var(--p-primary-color, #0ea5e9);
+    font-size: 0.75rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    user-select: none;
+    cursor: default;
+  }
+
   // A quoted selection: the same atomic shape as a file mention, tinted as a
   // quote; its `data-quote-text` turns into a blockquote on send.
   :deep(.text-quote-chip) {
@@ -663,7 +655,7 @@ defineExpose({
 }
 
 /* Separates the attachment group (image / audio / video / file) from the
-   trigger shortcuts ($ / /). */
+   `$` skill shortcut. */
 :global(.insert-menu .insert-menu-divider) {
   height: 1px;
   margin: 4px 0;

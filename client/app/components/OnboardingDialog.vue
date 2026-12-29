@@ -1,8 +1,9 @@
 <template>
   <!-- First-run onboarding: welcome → core controls → start. No preset choice:
        sessions start from the default persona. Not dismissable by mask/Esc: the
-       last step (or Skip) records the persistent `onboarding_completed` flag,
-       so a stray click cannot silently drop the user into an empty UI. -->
+       last step (or Skip on earlier steps) records the persistent
+       `onboarding_completed` flag, so a stray click cannot silently drop the
+       user into an empty UI. -->
   <Dialog
     :visible="visible"
     modal
@@ -79,7 +80,10 @@
           @click="step -= 1" />
         <span v-else />
         <div class="flex items-center gap-2">
+          <!-- On the ready step the only exit is "Start": no redundant Skip
+               that would hand the user back to the ordinary new-session dialog. -->
           <Button
+            v-if="step < 2"
             :label="t('onboarding.skip')"
             size="small"
             text
@@ -119,9 +123,10 @@ import { logUtil } from '~/utils/log';
 
 /**
  * First-run onboarding (3 steps): welcome → controls → ready. No preset choice:
- * the session is created from the default persona. The LAST step (or Skip)
- * creates the session and records the persistent flag, so the flow never
- * reappears on a later visit.
+ * the session is created from the default persona. Only the LAST step creates
+ * the session and records the persistent flag; Skip is offered on earlier steps
+ * and records the flag before handing over the new-session dialog, so the flow
+ * never reappears on a later visit.
  *
  * The flag is written through `useAppFlags` (Dexie `appFlags` + a localStorage
  * mirror): a browser whose IndexedDB is blocked still remembers that the tour

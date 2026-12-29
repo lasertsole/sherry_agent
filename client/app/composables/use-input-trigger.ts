@@ -1,5 +1,5 @@
 /**
- * Composer trigger detection for `$skill` and `/command` references.
+ * Composer trigger detection for `$skill` references.
  *
  * The composer stays a plain contenteditable: this module only parses the text
  * before the caret, scores candidates and performs the small DOM operations the
@@ -12,8 +12,8 @@
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { extractTextForSend } from './use-file-mention';
 
-/** The two panel kinds this module opens (file `@` keeps its existing mentions). */
-export type TriggerKind = 'skill' | 'slash';
+/** The panel kind this module opens (file `@` keeps its existing mentions). */
+export type TriggerKind = 'skill';
 
 /** One detected trigger immediately before the caret. */
 export interface TriggerMatch {
@@ -24,7 +24,7 @@ export interface TriggerMatch {
   tokenLength: number;
 }
 
-const TRIGGER_RE = /(^|\s)([/$¥￥])([^\s/$¥￥]*)$/;
+const TRIGGER_RE = /(^|\s)([$¥￥])([^\s$¥￥]*)$/;
 
 /**
  * Detect a trigger at the end of the text before the caret.
@@ -35,18 +35,15 @@ export function detectTrigger(text: string, caretOffset: number): TriggerMatch |
   const before = text.slice(0, Math.max(0, caretOffset));
   const match = before.match(TRIGGER_RE);
   if (!match) return null;
-  const raw = match[2];
-  const char = raw === '¥' || raw === '￥' ? '$' : raw;
-  const kind: TriggerKind = char === '/' ? 'slash' : 'skill';
   const query = match[3] ?? '';
-  return { kind, query, tokenLength: 1 + query.length };
+  return { kind: 'skill', query, tokenLength: 1 + query.length };
 }
 
 /**
  * Score a candidate for the panel. Empty query matches everything; prefix beats
  * substring beats description/keyword hits. No subsequence matching — the same
  * coarse scale as the command palette.
- * @param label Primary label (skill/command name).
+ * @param label Primary label (skill name).
  * @param description Secondary text.
  * @param query Lowercased or raw query.
  */
@@ -178,23 +175,5 @@ export function createSkillChip(name: string): HTMLElement {
   chip.dataset.skill = name;
   chip.textContent = `$${name}`;
   chip.title = `$${name}`;
-  return chip;
-}
-
-/**
- * Build the atomic command chip. The expanded prompt body rides in
- * `data-command-body`, which `extractTextForSend` uses instead of the visible
- * `/name` label.
- * @param name Command name.
- * @param body Expanded prompt template.
- */
-export function createCommandChip(name: string, body: string): HTMLElement {
-  const chip = document.createElement('span');
-  chip.className = 'command-mention-chip';
-  chip.contentEditable = 'false';
-  chip.dataset.command = name;
-  chip.dataset.commandBody = body;
-  chip.textContent = `/${name}`;
-  chip.title = `/${name}`;
   return chip;
 }

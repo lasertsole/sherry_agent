@@ -10,9 +10,14 @@ describe('detectTrigger', () => {
     expect(detectTrigger('use $review', 11)).toEqual({ kind: 'skill', query: 'review', tokenLength: 7 });
   });
 
-  it('detects a slash command and normalizes the yen aliases', () => {
-    expect(detectTrigger('/rev', 4)).toEqual({ kind: 'slash', query: 'rev', tokenLength: 4 });
+  it('normalizes the yen aliases and ignores slash commands', () => {
+    expect(detectTrigger('/rev', 4)).toBeNull();
     expect(detectTrigger('¥rev', '¥rev'.length)).toEqual({
+      kind: 'skill',
+      query: 'rev',
+      tokenLength: 4
+    });
+    expect(detectTrigger('￥rev', '￥rev'.length)).toEqual({
       kind: 'skill',
       query: 'rev',
       tokenLength: 4

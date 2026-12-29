@@ -151,20 +151,13 @@
     "voiceFailed": "语音识别失败，请重试",
     "insertTrigger": "插入",
     "skillShortcut": "技能",
-    "commandShortcut": "命令",
     "uploadImage": "图片上传",
     "uploadAudio": "音频上传",
     "uploadVideo": "视频上传",
     "uploadFile": "添加文件",
     "skillPickerTitle": "技能",
-    "commandPickerTitle": "命令",
     "noSkills": "未找到技能",
-    "noCommands": "未找到命令",
-    "loadingTriggers": "加载中…",
-    "commandArguments": "命令参数",
-    "commandApply": "应用",
-    "customCommand": "自定义",
-    "builtinCommand": "内置"
+    "loadingTriggers": "加载中…"
   },
   "sessionModelPicker": {
     "pending": "下一轮生效",
@@ -174,7 +167,7 @@
     "followEnvWith": "跟随模型配置（{model}）"
   },
   "chatBox": {
-    "defaultAiName": "AI",
+    "defaultAiName": "雪莉",
     "copy": "复制",
     "copied": "已复制",
     "defaultUserName": "我",

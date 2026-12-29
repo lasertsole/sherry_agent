@@ -1,13 +1,11 @@
 /**
- * Composer input-trigger wiring: the `$` skill picker and the `/` command
- * picker as the composer drives them.
+ * Composer input-trigger wiring: the `$` skill picker as the composer drives it.
  *
  * A trigger is detected at the caret after every composer input, anchored to
  * the composer's top edge, and dismissed on an outside pointerdown. Choosing a
- * row inserts an atomic chip at the caret (or runs a built-in command); the
- * detection/scoring/chip-building helpers stay in `use-input-trigger` /
- * `use-file-mention` — this slice owns the panel's open/close state and the
- * insertion.
+ * row inserts an atomic chip at the caret; the detection/scoring/chip-building
+ * helpers stay in `use-input-trigger` / `use-file-mention` — this slice owns
+ * the panel's open/close state and the insertion.
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Ref } from 'vue';
@@ -37,7 +35,7 @@ type UseComposerTriggerReturn = {
     { left: number; top: number; width: number } | null,
     TriggerAnchor | { left: number; top: number; width: number } | null
   >;
-  openTrigger: (kind: TriggerKind, query?: string, tokenLength?: number) => void;
+  openTrigger: (query?: string, tokenLength?: number) => void;
   closeTrigger: () => void;
   syncTriggerFromCaret: (target: HTMLElement) => void;
   onTriggerSelect: (selection: TriggerSelection) => void;
@@ -60,13 +58,12 @@ export function useComposerTrigger(options: ComposerTriggerOptions): UseComposer
   }
 
   /**
-   * Open the `$`/`/` picker, optionally seeding the query (the + button path).
-   * @param kind
+   * Open the `$` skill picker, optionally seeding the query (the + button path).
    * @param query
    * @param tokenLength
    */
-  function openTrigger(kind: TriggerKind, query = '', tokenLength = 0): void {
-    triggerKind.value = kind;
+  function openTrigger(query = '', tokenLength = 0): void {
+    triggerKind.value = 'skill';
     triggerQuery.value = query;
     triggerTokenLength = tokenLength;
     triggerAnchor.value = currentAnchor();
@@ -95,32 +92,17 @@ export function useComposerTrigger(options: ComposerTriggerOptions): UseComposer
       closeTrigger();
       return;
     }
-    openTrigger(match.kind, match.query, match.tokenLength);
+    openTrigger(match.query, match.tokenLength);
   }
 
   /**
-   * Insert the selected skill/command (or run a built-in command).
+   * Insert the selected skill chip.
    * @param selection
    */
   function onTriggerSelect(selection: TriggerSelection): void {
     const tokenLength = triggerTokenLength;
     if (tokenLength > 0) removeTriggerChars(tokenLength);
-
-    if (selection.kind === 'skill') {
-      insertChipAtCaret(options.inputDom.value, createSkillChip(selection.name));
-      closeTrigger();
-      return;
-    }
-
-    const command = selection.command;
-    if (command?.kind === 'builtin') {
-      options.inputDom.value?.focus();
-      options.inputDom.value?.dispatchEvent(new InputEvent('input', { bubbles: true }));
-      void command.entry?.handler?.();
-    } else {
-      const body = (command?.body ?? '').replaceAll('$ARGUMENTS', selection.args ?? '');
-      insertChipAtCaret(options.inputDom.value, createCommandChip(selection.name, body || `/${selection.name}`));
-    }
+    insertChipAtCaret(options.inputDom.value, createSkillChip(selection.name));
     closeTrigger();
   }
 

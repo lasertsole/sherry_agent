@@ -73,12 +73,16 @@ describe('OnboardingDialog', () => {
     const wrapper = mountTour();
 
     expect(wrapper.text()).toContain('欢迎使用 Sherry');
+    expect(wrapper.find('[data-test="onboarding-skip"]').exists()).toBe(true);
     await clickLabel(wrapper, '下一步');
     expect(wrapper.text()).toContain('核心操作');
     expect(wrapper.text()).not.toContain('选择一个预设开始');
+    expect(wrapper.find('[data-test="onboarding-skip"]').exists()).toBe(true);
     await clickLabel(wrapper, '下一步');
     expect(wrapper.text()).toContain('一切就绪');
     expect(wrapper.text()).toContain('开始使用');
+    // Ready step: only "Start" remains, no redundant Skip.
+    expect(wrapper.find('[data-test="onboarding-skip"]').exists()).toBe(false);
   });
 
   it('跳过 records the flag, closes, and hands over the new-session dialog', async () => {

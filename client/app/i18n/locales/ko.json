@@ -151,20 +151,13 @@
     "voiceFailed": "음성 인식에 실패했습니다. 다시 시도하세요",
     "insertTrigger": "삽입",
     "skillShortcut": "스킬",
-    "commandShortcut": "명령",
     "uploadImage": "이미지 업로드",
     "uploadAudio": "오디오 업로드",
     "uploadVideo": "동영상 업로드",
     "uploadFile": "파일 추가",
     "skillPickerTitle": "스킬",
-    "commandPickerTitle": "명령",
     "noSkills": "스킬 없음",
-    "noCommands": "명령 없음",
-    "loadingTriggers": "불러오는 중…",
-    "commandArguments": "명령 인수",
-    "commandApply": "적용",
-    "customCommand": "사용자 정의",
-    "builtinCommand": "내장"
+    "loadingTriggers": "불러오는 중…"
   },
   "sessionModelPicker": {
     "pending": "다음 턴에 적용",
@@ -174,7 +167,7 @@
     "followEnvWith": "모델 설정 따르기 ({model})"
   },
   "chatBox": {
-    "defaultAiName": "AI",
+    "defaultAiName": "셰리",
     "copy": "복사",
     "copied": "복사됨",
     "defaultUserName": "나",

@@ -246,9 +246,9 @@ describe('home/index.vue (integration, backend mocked)', () => {
     // in [sid].vue behind the nested NuxtPage and no longer mounts on the shell.
     expect(wrapper.text()).toContain('第一次对话');
     // Branding present in the sidebar LOGO area.
-    // The logo label falls back to the neutral default name when the session has
+    // The logo label falls back to the i18n default AI name when the session has
     // no character name (it is the persona name only when the persona sets one).
-    expect(wrapper.get('[data-test=sidebar-title-row]').text()).toContain('AI');
+    expect(wrapper.get('[data-test=sidebar-title-row]').text()).toContain('雪莉');
   });
 
   it('opens the Ctrl+K command palette, and ignores the Shift/Alt variants', async () => {

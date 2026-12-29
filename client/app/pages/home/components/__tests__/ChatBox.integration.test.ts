@@ -132,9 +132,8 @@ describe('ChatBox.vue (integration, backend mocked)', () => {
         messages: [base({ id: 1, role: CHAT_ROLE.AI, content: '**bold** world' })]
       }
     });
-    // No character name on the prop → the neutral default label (adapted from the shipped persona:
-    // the persona name must never stand in for a nameless preset).
-    expect(wrapper.text()).toContain('AI');
+    // No character name on the prop → the localized default AI name.
+    expect(wrapper.text()).toContain('雪莉');
     expect(wrapper.text()).toContain('world');
     // markdown-it turns **bold** into <strong> inside the sanitized v-html
     expect(wrapper.find('.w-fit').html()).toContain('<strong>bold</strong>');

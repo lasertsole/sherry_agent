@@ -7,8 +7,8 @@
       :style="panelStyle"
       @mousedown.prevent>
       <div class="trigger-head">
-        <span>{{ kind === 'skill' ? t('chatInput.skillPickerTitle') : t('chatInput.commandPickerTitle') }}</span>
-        <span class="trigger-query">{{ kind === 'skill' ? '$' : '/' }}{{ query }}</span>
+        <span>{{ t('chatInput.skillPickerTitle') }}</span>
+        <span class="trigger-query">${{ query }}</span>
       </div>
 
       <div
@@ -39,30 +39,13 @@
         <div
           v-if="!rows.length && !loading"
           class="trigger-empty">
-          {{ kind === 'skill' ? t('chatInput.noSkills') : t('chatInput.noCommands') }}
+          {{ t('chatInput.noSkills') }}
         </div>
         <div
           v-if="loading"
           class="trigger-empty">
           {{ t('chatInput.loadingTriggers') }}
         </div>
-      </div>
-
-      <div
-        v-if="argumentCommand"
-        class="trigger-argument">
-        <InputText
-          ref="argumentInput"
-          v-model="argumentValue"
-          class="w-full"
-          :placeholder="argumentCommand.argumentHint || t('chatInput.commandArguments')"
-          data-test="trigger-argument-input"
-          @keydown.enter.prevent="confirmArgument"
-          @keydown.esc.prevent="cancelArgument" />
-        <Button
-          :label="t('chatInput.commandApply')"
-          size="small"
-          @click="confirmArgument" />
       </div>
     </div>
   </Teleport>
@@ -71,32 +54,26 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { CommandCandidate } from '~/composables/use-command-trigger';
-import type { TriggerKind } from '~/composables/use-input-trigger';
 import type { SkillInfo } from '~/composables/bridge/skills';
 
-type Row =
-  | { kind: 'skill'; key: string; name: string; label: string; description: string; badge: string }
-  | { kind: 'command'; key: string; command: CommandCandidate; label: string; description: string; badge: string };
-
-export interface TriggerSelection {
-  kind: 'skill' | 'command';
+interface Row {
+  key: string;
   name: string;
   label: string;
-  /** Custom command body / args; built-ins execute their registry entry. */
-  command?: CommandCandidate;
-  args?: string;
+  description: string;
+  badge: string;
 }
 
-const props = withDefaults(
-  defineProps<{
-    kind: TriggerKind;
-    query: string;
-    anchor: { left: number; top: number; width: number } | null;
-    sessionId?: string;
-  }>(),
-  { sessionId: '' }
-);
+export interface TriggerSelection {
+  kind: 'skill';
+  name: string;
+  label: string;
+}
+
+const props = defineProps<{
+  query: string;
+  anchor: { left: number; top: number; width: number } | null;
+}>();
 
 const emit = defineEmits<{
   (e: 'select', value: TriggerSelection): void;
@@ -105,45 +82,23 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const { skills } = useSkillsList();
-const { candidates } = useCommandTrigger();
 const loading = ref(false);
 const activeIndex = ref(0);
 const listRef = useTemplateRef<HTMLElement>('listRef');
-const argumentInput = useTemplateRef<{ $el?: HTMLElement }>('argumentInput');
-const argumentCommand = ref<CommandCandidate | null>(null);
-const argumentValue = ref('');
 
-const rows = computed<Row[]>(() => {
-  if (props.kind === 'skill') {
-    return (skills.value as SkillInfo[])
-      .map(skill => ({ skill, score: scoreTriggerMatch(skill.name, skill.description ?? '', props.query) }))
-      .filter(item => item.score >= 0)
-      .sort((a, b) => b.score - a.score)
-      .map(({ skill }) => ({
-        kind: 'skill' as const,
-        key: `skill:${skill.name}`,
-        name: skill.name,
-        label: `$${skill.name}`,
-        description: skill.description ?? '',
-        badge: skill.category
-      }));
-  }
-  return candidates.value
-    .map(command => ({
-      command,
-      score: scoreTriggerMatch(command.label, command.description, props.query)
-    }))
+const rows = computed<Row[]>(() =>
+  (skills.value as SkillInfo[])
+    .map(skill => ({ skill, score: scoreTriggerMatch(skill.name, skill.description ?? '', props.query) }))
     .filter(item => item.score >= 0)
     .sort((a, b) => b.score - a.score)
-    .map(({ command }) => ({
-      kind: 'command' as const,
-      key: `command:${command.kind}:${command.name}`,
-      command,
-      label: `/${command.label}`,
-      description: command.description,
-      badge: command.kind === 'custom' ? t('chatInput.customCommand') : t('chatInput.builtinCommand')
-    }));
-});
+    .map(({ skill }) => ({
+      key: `skill:${skill.name}`,
+      name: skill.name,
+      label: `$${skill.name}`,
+      description: skill.description ?? '',
+      badge: skill.category
+    }))
+);
 
 const panelStyle = computed(() => {
   if (!props.anchor) return {};
@@ -181,44 +136,11 @@ function selectActive(): void {
 }
 
 /**
- * Select one row. Custom commands with an argument hint enter argument mode.
+ * Select one skill row.
  * @param row
  */
 function choose(row: Row): void {
-  if (row.kind === 'skill') {
-    emit('select', { kind: 'skill', name: row.name, label: row.label });
-    return;
-  }
-  const command = row.command;
-  if (command.kind === 'custom' && command.argumentHint) {
-    argumentCommand.value = command;
-    argumentValue.value = '';
-    void nextTick(() => {
-      const el = argumentInput.value?.$el;
-      el?.focus();
-    });
-    return;
-  }
-  emit('select', { kind: 'command', name: command.name, label: row.label, command, args: '' });
-}
-
-/** Confirm the custom command's arguments. */
-function confirmArgument(): void {
-  const command = argumentCommand.value;
-  if (!command) return;
-  emit('select', {
-    kind: 'command',
-    name: command.name,
-    label: `/${command.label}`,
-    command,
-    args: argumentValue.value.trim()
-  });
-}
-
-/** Cancel only the argument step; the panel stays open. */
-function cancelArgument(): void {
-  argumentCommand.value = null;
-  argumentValue.value = '';
+  emit('select', { kind: 'skill', name: row.name, label: row.label });
 }
 
 /** Close the panel from the parent's Escape handler. */
@@ -227,11 +149,9 @@ function close(): void {
 }
 
 watch(
-  () => [props.kind, props.query],
+  () => props.query,
   () => {
     activeIndex.value = 0;
-    argumentCommand.value = null;
-    argumentValue.value = '';
     void revealActive();
   }
 );
@@ -239,8 +159,7 @@ watch(
 onMounted(async () => {
   loading.value = true;
   try {
-    if (props.kind === 'skill') await ensureSkillsLoaded();
-    else await ensureCommandsLoaded(props.sessionId);
+    await ensureSkillsLoaded();
   } finally {
     loading.value = false;
   }
@@ -321,11 +240,5 @@ defineExpose({ move, selectActive, close });
   text-align: center;
   font-size: 0.78rem;
   color: var(--p-text-muted-color, #6b7280);
-}
-.trigger-argument {
-  display: flex;
-  gap: 0.4rem;
-  border-top: 1px solid var(--p-content-border-color, #e5e7eb);
-  padding: 0.5rem;
 }
 </style>

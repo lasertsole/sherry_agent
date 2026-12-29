@@ -102,6 +102,8 @@ export interface CachedSessionMeta {
   createTime: string;
   /** Local sort timestamp (used for newest-first merge sorting) */
   updatedAt: number;
+  /** Bound project directory, mirrored for group ordering before the first server message. */
+  projectDir?: string;
 }
 
 /**

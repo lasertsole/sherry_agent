@@ -264,6 +264,7 @@ import { isValidSessionTitle, SESSION_TITLE_MAX_LENGTH } from '@/common/utils';
 import { useNewSessionStore } from '@/stores/new-session';
 import { useRightSidebarStore } from '@/stores/right-sidebar';
 import { usePinnedSessionsStore } from '@/stores/pinned-sessions';
+import { useProjectDirectoryStore } from '@/stores/project-directory';
 import ContextMenu from 'primevue/contextmenu';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { discardSideChatSession } from '~/composables/use-side-chat';
@@ -287,6 +288,7 @@ const router = useRouter();
 const route = useRoute();
 const localePath = useLocalePath();
 const pinnedSessions = usePinnedSessionsStore();
+const projectDirectoryStore = useProjectDirectoryStore();
 const onSessionCreated = (meta: unknown) => {
   const row = meta as SessionRecord | null;
   if (!row?.id || historyList.value.some(item => item.id === row.id)) return;
@@ -592,10 +594,18 @@ const loadSessionList = async () => {
     }
     const localById = new Map<string, SessionRecord>();
     for (const p of placeholders) {
-      localById.set(p.id, { id: p.id, title: p.title, createTime: p.createTime });
+      // Empty sessions have no server row yet; their project binding is mirrored
+      // in the Dexie placeholder (or the live store) so they group immediately.
+      const projectDir = p.projectDir || projectDirectoryStore.stateFor(p.id).directory || '';
+      localById.set(p.id, { id: p.id, title: p.title, createTime: p.createTime, projectDir });
     }
     for (const s of localPlaceholders) {
-      if (!localById.has(s.id)) localById.set(s.id, s);
+      const cached = localById.get(s.id);
+      localById.set(s.id, {
+        ...s,
+        ...cached,
+        projectDir: s.projectDir || cached?.projectDir || ''
+      });
     }
     localPlaceholders = Array.from(localById.values());
     localPlaceholders.sort((a, b) => (b.createTime < a.createTime ? -1 : 1));
@@ -622,7 +632,14 @@ const loadSessionList = async () => {
     try {
       const placeholders = await readCachedSessionMetaList();
       const localById = new Map<string, SessionRecord>();
-      for (const p of placeholders) localById.set(p.id, { id: p.id, title: p.title, createTime: p.createTime });
+      for (const p of placeholders) {
+        localById.set(p.id, {
+          id: p.id,
+          title: p.title,
+          createTime: p.createTime,
+          projectDir: p.projectDir || projectDirectoryStore.stateFor(p.id).directory || ''
+        });
+      }
       for (const s of historyList.value) if (!localById.has(s.id)) localById.set(s.id, s);
       const overrides = await readSessionTitleOverrides();
       historyList.value = Array.from(localById.values()).map(item =>
@@ -780,7 +797,21 @@ const doBatchDeleteSessions = async () => {
 };
 
 ensureSessionCharacter('default');
-const refreshSessionListOnProjectDirChange = () => void loadSessionList();
+const refreshSessionListOnProjectDirChange = (meta: { sessionId: string }) => {
+  const directory = projectDirectoryStore.stateFor(meta.sessionId).directory || '';
+  // Move the row into its project bucket without waiting for the re-pull (an
+  // empty session has no server row, so /sessions alone cannot regroup it).
+  if (historyList.value.some(s => s.id === meta.sessionId)) {
+    historyList.value = historyList.value.map(s => (s.id === meta.sessionId ? { ...s, projectDir: directory } : s));
+  }
+  void loadSessionList();
+  // Mirror the binding into the Dexie placeholder so the group survives a
+  // refresh before the session has its first server-side message.
+  void db.sessions
+    .get(meta.sessionId)
+    .then(cached => (cached ? cacheSessionMeta({ ...cached, projectDir: directory }) : undefined))
+    .catch(() => {});
+};
 on('session:project-dir-changed', refreshSessionListOnProjectDirChange);
 onBeforeUnmount(() => off('session:project-dir-changed', refreshSessionListOnProjectDirChange));
 onMounted(() => {

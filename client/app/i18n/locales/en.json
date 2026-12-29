@@ -151,20 +151,13 @@
     "voiceFailed": "Speech recognition failed — please retry",
     "insertTrigger": "Insert",
     "skillShortcut": "Skills",
-    "commandShortcut": "Commands",
     "uploadImage": "Upload image",
     "uploadAudio": "Upload audio",
     "uploadVideo": "Upload video",
     "uploadFile": "Add file",
     "skillPickerTitle": "Skills",
-    "commandPickerTitle": "Commands",
     "noSkills": "No skills found",
-    "noCommands": "No commands found",
-    "loadingTriggers": "Loading…",
-    "commandArguments": "Command arguments",
-    "commandApply": "Apply",
-    "customCommand": "Custom",
-    "builtinCommand": "Built-in"
+    "loadingTriggers": "Loading…"
   },
   "sessionModelPicker": {
     "pending": "Applies next turn",
@@ -174,7 +167,7 @@
     "followEnvWith": "Follow the model config ({model})"
   },
   "chatBox": {
-    "defaultAiName": "AI",
+    "defaultAiName": "Sherry",
     "copy": "Copy",
     "copied": "Copied",
     "defaultUserName": "Me",

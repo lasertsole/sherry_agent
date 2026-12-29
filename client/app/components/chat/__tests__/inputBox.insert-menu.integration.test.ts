@@ -1,11 +1,11 @@
 /**
- * The composer's + menu: one entry point for attachments and the `$` / `/`
- * pickers.
+ * The composer's + menu: one entry point for attachments and the `$` skill
+ * picker.
  *
  * The menu absorbed the toolbar's former MediaMenu (image / audio / video) and
  * the file entry now opens the OS picker instead of revealing the sidebar tree,
  * so this suite pins the emitted events the session page binds to its hidden
- * inputs, plus the two picker entries that open the in-composer panel.
+ * inputs, plus the skill picker entry that opens the in-composer panel.
  */
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi } from 'vitest';
@@ -15,6 +15,37 @@ import inputBox from '@/components/chat/inputBox.vue';
 vi.mock('~/composables/bridge/voice', () => ({
   fetchVoiceStatus: vi.fn(async () => ({ model_dir_present: false, daemon_ready: false })),
   requestTranscription: vi.fn(async () => '')
+}));
+
+vi.mock('~/composables/bridge/skills', () => ({
+  listSkills: vi.fn(async () => ({
+    skills: [
+      {
+        name: 'code-wiki',
+        description: 'Generate wiki docs',
+        location: './skills/builtin/code_wiki/SKILL.md',
+        category: 'builtin',
+        active: true,
+        scope: 'all'
+      },
+      {
+        name: 'hidden-skill',
+        description: 'Subagent only',
+        location: './skills/auto/hidden/SKILL.md',
+        category: 'auto',
+        active: true,
+        scope: 'subagent_only'
+      },
+      {
+        name: 'disabled-skill',
+        description: 'Inactive',
+        location: './skills/auto/off/SKILL.md',
+        category: 'auto',
+        active: false,
+        scope: 'all'
+      }
+    ]
+  }))
 }));
 
 const ButtonStub = {
@@ -40,18 +71,18 @@ const PopoverStub = {
 
 const TriggerPanelStub = {
   name: 'InputTriggerPanel',
-  props: ['kind', 'query', 'anchor', 'sessionId'],
-  template: '<div data-test="trigger-panel-stub" :data-kind="kind" />'
+  props: ['query', 'anchor'],
+  template: '<div data-test="trigger-panel-stub" />'
 };
 
-function mountComposer(props: Record<string, unknown> = {}) {
+function mountComposer(props: Record<string, unknown> = {}, stubPanel = true) {
   return mount(inputBox, {
     props,
     global: {
       stubs: {
         Button: ButtonStub,
         Popover: PopoverStub,
-        InputTriggerPanel: TriggerPanelStub
+        ...(stubPanel ? { InputTriggerPanel: TriggerPanelStub } : {})
       }
     }
   });
@@ -60,7 +91,7 @@ function mountComposer(props: Record<string, unknown> = {}) {
 /**
  * The menu entries in template order.
  * @param wrapper The mounted composer.
- * @returns The six `.insert-item` buttons.
+ * @returns The five `.insert-item` buttons.
  */
 const items = (wrapper: ReturnType<typeof mountComposer>) => wrapper.findAll('.insert-item');
 
@@ -80,17 +111,16 @@ describe('inputBox.vue + menu (integration, pickers stubbed)', () => {
     expect(toggleCalls[0]!.target).toBe(trigger.element);
   });
 
-  it('offers the three uploads, the file entry, a separator and the two pickers', () => {
+  it('offers the three uploads, the file entry, a separator and the skill picker', () => {
     const wrapper = mountComposer();
     const labels = items(wrapper).map(item => item.text());
 
-    expect(labels).toHaveLength(6);
+    expect(labels).toHaveLength(5);
     expect(labels[0]).toContain('图片上传');
     expect(labels[1]).toContain('音频上传');
     expect(labels[2]).toContain('视频上传');
     expect(labels[3]).toContain('添加文件');
     expect(labels[4]).toContain('技能');
-    expect(labels[5]).toContain('命令');
 
     // The file entry carries the paperclip (not the old folder/@ shortcut).
     const file = items(wrapper)[3]!;
@@ -103,10 +133,9 @@ describe('inputBox.vue + menu (integration, pickers stubbed)', () => {
     const wrapper = mountComposer({ mediaUploads: false });
     const labels = items(wrapper).map(item => item.text());
 
-    expect(labels).toHaveLength(3);
+    expect(labels).toHaveLength(2);
     expect(labels[0]).toContain('添加文件');
     expect(labels[1]).toContain('技能');
-    expect(labels[2]).toContain('命令');
     expect(wrapper.find('.insert-menu-divider').exists()).toBe(false);
   });
 
@@ -125,16 +154,36 @@ describe('inputBox.vue + menu (integration, pickers stubbed)', () => {
     expect(wrapper.emitted('uploadFile')).toHaveLength(1);
   });
 
-  it('opens the skill / command picker panel after the menu hides', async () => {
+  it('opens the skill picker panel after the menu hides', async () => {
     const wrapper = mountComposer();
     const menuItems = items(wrapper);
 
     await menuItems[4]!.trigger('click');
     await flushPromises();
-    expect(wrapper.get('[data-test="trigger-panel-stub"]').attributes('data-kind')).toBe('skill');
+    expect(wrapper.find('[data-test="trigger-panel-stub"]').exists()).toBe(true);
+  });
 
-    await menuItems[5]!.trigger('click');
+  it('lists active main-visible skills and inserts the chosen skill chip into the composer', async () => {
+    // Not stubbing InputTriggerPanel pins its explicit import: Nuxt's auto-import
+    // resolves `ChatInputTriggerPanel` (directory prefix), so `<InputTriggerPanel>`
+    // would silently fail to resolve without the local import.
+    const wrapper = mountComposer({}, false);
+    await items(wrapper)[4]!.trigger('click');
     await flushPromises();
-    expect(wrapper.get('[data-test="trigger-panel-stub"]').attributes('data-kind')).toBe('slash');
+
+    const rows = Array.from(document.querySelectorAll('.trigger-row'));
+    expect(rows.map(row => row.textContent)).toEqual([expect.stringContaining('$code-wiki')]);
+    expect(document.querySelector('.trigger-empty')).toBeNull();
+
+    (rows[0] as HTMLElement).click();
+    await flushPromises();
+
+    expect(document.querySelector('[data-test="input-trigger-panel"]')).toBeNull();
+    const chips = wrapper.findAll('.inputBox .skill-mention-chip');
+    expect(chips).toHaveLength(1);
+    expect(chips[0]!.text()).toBe('$code-wiki');
+    expect(chips[0]!.attributes('data-skill')).toBe('code-wiki');
+    expect(wrapper.get('.inputBox').text()).toContain('$code-wiki');
+    wrapper.unmount();
   });
 });

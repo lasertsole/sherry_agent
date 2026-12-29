@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
 import SessionListPanel from '../SessionListPanel.vue';
+import { useProjectDirectoryStore } from '@/stores/project-directory';
 import { primevueStub } from '../../../__tests__/primevue-stub';
 import { emit } from '~/composables/mitt';
 
@@ -37,9 +38,12 @@ vi.mock('@/composables/bridge/session', () => ({
 vi.mock('@/pages/home/components/session-character', () => ({
   ensureSessionCharacter: vi.fn()
 }));
+const placeholderCache = vi.hoisted(() => ({
+  rows: [] as Array<{ id: string; title: string; createTime: string; updatedAt: number; projectDir?: string }>
+}));
 vi.mock('@/composables/db', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  readCachedSessionMetaList: async () => [],
+  readCachedSessionMetaList: async () => placeholderCache.rows,
   readSessionTitleOverrides: async () => new Map<string, string>()
 }));
 
@@ -82,6 +86,7 @@ beforeEach(() => {
   localStorage.clear();
   setActivePinia(createPinia());
   sessionListSpy.getSessionList.mockClear();
+  placeholderCache.rows = [];
 });
 
 afterEach(() => {
@@ -178,5 +183,42 @@ describe('SessionListPanel project-dir grouping', () => {
     emit('session:project-dir-changed', { sessionId: 'a' });
     await flushPromises();
     expect(sessionListSpy.getSessionList).toHaveBeenCalledTimes(2);
+  });
+
+  it('regroups a locally cached empty session when its directory is bound', async () => {
+    placeholderCache.rows = [{ id: 'empty', title: 'New chat', createTime: '20260105090000', updatedAt: 1 }];
+    const wrapper = await mountPanel();
+    expect(wrapper.get('[data-test="session-group-未分组项目"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="session-group-anon"]').exists()).toBe(false);
+
+    useProjectDirectoryStore().bySession = {
+      empty: {
+        directory: '/work/anon',
+        effective: '/work/anon',
+        source: 'session',
+        pendingDirectory: null,
+        error: null
+      }
+    };
+    emit('session:project-dir-changed', { sessionId: 'empty' });
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="session-group-anon"]').exists()).toBe(true);
+    expect(wrapper.findAll('.hi').map(item => item.attributes('data-sid'))).toContain('empty');
+  });
+
+  it('restores the project group from the cached placeholder after a refresh', async () => {
+    placeholderCache.rows = [
+      {
+        id: 'empty',
+        title: 'New chat',
+        createTime: '20260105090000',
+        updatedAt: 1,
+        projectDir: '/work/anon'
+      }
+    ];
+    const wrapper = await mountPanel();
+    expect(wrapper.get('[data-test="session-group-anon"]').exists()).toBe(true);
+    expect(wrapper.findAll('.hi').map(item => item.attributes('data-sid'))).toContain('empty');
   });
 });
