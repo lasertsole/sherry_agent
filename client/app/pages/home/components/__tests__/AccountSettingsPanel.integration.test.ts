@@ -24,7 +24,11 @@ const bridge = vi.hoisted(() => ({
   enableAuthRequest: vi.fn(),
   fetchTenants: vi.fn(),
   switchTenantRequest: vi.fn(),
-  fetchWsTicket: vi.fn()
+  fetchWsTicket: vi.fn(),
+  revokeRememberRequest: vi.fn(),
+  fetchAdminUsers: vi.fn(),
+  createAdminUserRequest: vi.fn(),
+  deleteAdminUserRequest: vi.fn()
 }));
 vi.mock('~/composables/bridge/auth', () => bridge);
 
@@ -43,6 +47,20 @@ const stubs = {
     props: ['label', 'disabled', 'loading'],
     emits: ['click'],
     template: '<button class="btn" :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>'
+  },
+  TabView: {
+    template: '<div class="tabs"><slot /></div>'
+  },
+  TabPanel: {
+    props: ['value', 'header'],
+    template: '<div class="tab" :data-test="`tab-${value}`"><slot /></div>'
+  },
+  Select: {
+    props: ['modelValue', 'options'],
+    emits: ['update:modelValue'],
+    template:
+      '<select class="sel" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)">' +
+      '<option v-for="o in options" :key="o" :value="o">{{ o }}</option></select>'
   }
 };
 
@@ -178,5 +196,91 @@ describe('AccountSettingsPanel', () => {
 
     expect(bridge.enableAuthRequest).toHaveBeenCalledWith('hunter2-long');
     expect(wrapper.get('[data-test="auth-status"]').text()).toContain('已启用');
+  });
+
+  function mockAdmin() {
+    bridge.fetchAuthStatus.mockResolvedValue({
+      authRequired: true,
+      authEnabled: true,
+      hasAccount: true,
+      usernameRequired: true
+    });
+    bridge.fetchMe.mockResolvedValue({ id: 1, username: 'admin', role: 'admin' });
+  }
+
+  it('hides the admin tab for a non-admin account', async () => {
+    bridge.fetchAuthStatus.mockResolvedValue({
+      authRequired: true,
+      authEnabled: true,
+      hasAccount: true,
+      usernameRequired: true
+    });
+    bridge.fetchMe.mockResolvedValue({ id: 2, username: 'alice', role: 'user' });
+    const wrapper = await mountPanel();
+
+    expect(wrapper.find('[data-test="tab-admin"]').exists()).toBe(false);
+    expect(bridge.fetchAdminUsers).not.toHaveBeenCalled();
+  });
+
+  it('renders the admin tab, lists accounts and creates/deletes a user', async () => {
+    mockAdmin();
+    bridge.fetchAdminUsers
+      .mockResolvedValueOnce([
+        { id: 1, username: 'admin', role: 'admin', tenant_id: 'admin' },
+        { id: 2, username: 'alice', role: 'user', tenant_id: 'alice' }
+      ])
+      .mockResolvedValueOnce([
+        { id: 1, username: 'admin', role: 'admin', tenant_id: 'admin' },
+        { id: 2, username: 'alice', role: 'user', tenant_id: 'alice' },
+        { id: 3, username: 'bob', role: 'user', tenant_id: 'bob' }
+      ])
+      .mockResolvedValueOnce([
+        { id: 1, username: 'admin', role: 'admin', tenant_id: 'admin' },
+        { id: 3, username: 'bob', role: 'user', tenant_id: 'bob' }
+      ]);
+    bridge.createAdminUserRequest.mockResolvedValue({ id: 3 });
+    bridge.deleteAdminUserRequest.mockResolvedValue(undefined);
+    const wrapper = await mountPanel();
+
+    expect(wrapper.find('[data-test="tab-admin"]').exists()).toBe(true);
+    expect(wrapper.get('[data-test="admin-user-2"]').text()).toContain('alice');
+    expect(wrapper.get('[data-test="admin-delete-1"]').attributes('disabled')).toBeDefined();
+
+    await wrapper.get('[data-test="admin-username"]').setValue('bob');
+    await wrapper.get('[data-test="admin-password"]').setValue('hunter2-long');
+    await wrapper.get('[data-test="admin-create"]').trigger('click');
+    await flushPromises();
+
+    expect(bridge.createAdminUserRequest).toHaveBeenCalledWith({
+      username: 'bob',
+      password: 'hunter2-long',
+      role: 'user',
+      tenantId: undefined
+    });
+    expect(wrapper.get('[data-test="admin-user-3"]').text()).toContain('bob');
+
+    await wrapper.get('[data-test="admin-delete-2"]').trigger('click');
+    await flushPromises();
+
+    expect(bridge.deleteAdminUserRequest).toHaveBeenCalledWith(2);
+    expect(wrapper.find('[data-test="admin-user-2"]').exists()).toBe(false);
+  });
+
+  it('offers to cancel persistent auto-login when remember is active', async () => {
+    mockAdmin();
+    bridge.fetchAdminUsers.mockResolvedValue([]);
+    bridge.revokeRememberRequest.mockResolvedValue(undefined);
+    const wrapper = await mountPanel();
+    const auth = useAuthStore();
+    auth.rememberEnabled = true;
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="auth-revoke-remember"]').exists()).toBe(true);
+    await wrapper.get('[data-test="auth-revoke-remember"]').trigger('click');
+    await flushPromises();
+
+    expect(bridge.revokeRememberRequest).toHaveBeenCalledTimes(1);
+    expect(auth.rememberEnabled).toBe(false);
+    expect(wrapper.find('[data-test="auth-revoke-remember"]').exists()).toBe(false);
   });
 });

@@ -175,3 +175,84 @@ async def test_admin_user_crud_and_role_gate(tmp_path: Path):
         assert await store.get_user_by_id(alice["id"]) is None
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_delete_user_cascades_tenants_and_refresh_tokens(tmp_path: Path):
+    store = FleetStore(tmp_path / "fleet.db")
+    await store.init()
+    alice = await store.create_user("alice", "password123", tenant_id="alice")
+    await store.add_user_tenant(alice["id"], "team-a")
+    await store.save_refresh("jti-alice", alice["id"], 2**31 - 1)
+    assert await store.refresh_active("jti-alice", alice["id"]) is True
+    assert len(await store.list_user_tenants(alice["id"])) >= 2
+
+    assert await store.delete_user(alice["id"]) is True
+    assert await store.get_user_by_id(alice["id"]) is None
+    assert await store.list_user_tenants(alice["id"]) == []
+    assert await store.refresh_active("jti-alice", alice["id"]) is False
+
+
+@pytest.mark.asyncio
+async def test_admin_routes_enforce_limit_and_last_admin(tmp_path: Path):
+    config = _config(tmp_path)
+    store = FleetStore(config.db_path)
+    await store.init()
+    admin = await store.create_user("boss", "password123", tenant_id="boss", role="admin")
+    second = await store.create_user("vice", "password123", tenant_id="vice", role="admin")
+    manager = _FakeManager()
+    app = await create_app(config, store, cast(Any, manager))
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        assert (
+            await client.post("/auth/login", json={"username": "boss", "password": "password123"})
+        ).status == 200
+        # Cannot delete self, and cannot delete the last remaining admin.
+        assert (await client.delete(f"/auth/admin/users/{admin['id']}")).status == 403
+        assert (await client.delete(f"/auth/admin/users/{second['id']}")).status == 200
+        assert await store.count_admins() == 1
+
+        # Fill to the 30-account cap, then the next creation is refused.
+        for i in range(29):
+            created = await client.post(
+                "/auth/admin/users",
+                json={"username": f"user{i:02d}", "password": "password123"},
+            )
+            assert created.status == 201
+        assert await store.count_users() == 30
+        refused = await client.post(
+            "/auth/admin/users",
+            json={"username": "overflow", "password": "password123"},
+        )
+        assert refused.status == 403
+        assert (await refused.json())["error"] == "user_limit"
+
+        # list_users exposes cell/membership metadata for the admin tab.
+        listed = await (await client.get("/auth/admin/users")).json()
+        assert len(listed["users"]) == 30
+        assert all("tenants" in u and "created_at" in u for u in listed["users"])
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_login_without_remember_uses_short_refresh_cookie(tmp_path: Path):
+    config = _config(tmp_path)
+    store = FleetStore(config.db_path)
+    await store.init()
+    await store.create_user("alice", "password123", tenant_id="alice")
+    manager = _FakeManager()
+    app = await create_app(config, store, cast(Any, manager))
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        res = await client.post(
+            "/auth/login", json={"username": "alice", "password": "password123"}
+        )
+        assert res.status == 200
+        assert (await res.json())["remember"] is False
+        assert int(res.cookies[refresh_cookie(config)]["max-age"]) == config.refresh_ttl_s
+        assert config.refresh_ttl_s < REMEMBER_REFRESH_TTL_S
+    finally:
+        await client.close()

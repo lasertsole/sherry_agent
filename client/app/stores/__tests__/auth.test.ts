@@ -23,7 +23,11 @@ const bridge = vi.hoisted(() => ({
   enableAuthRequest: vi.fn(),
   fetchTenants: vi.fn(),
   switchTenantRequest: vi.fn(),
-  fetchWsTicket: vi.fn()
+  fetchWsTicket: vi.fn(),
+  revokeRememberRequest: vi.fn(),
+  fetchAdminUsers: vi.fn(),
+  createAdminUserRequest: vi.fn(),
+  deleteAdminUserRequest: vi.fn()
 }));
 
 vi.mock('~/composables/bridge/auth', () => bridge);
@@ -255,5 +259,64 @@ describe('useAuthStore', () => {
 
     expect(store.errorCode).toBeNull();
     expect(store.errorMessage).toBeNull();
+  });
+
+  it('revokes persistent auto-login and clears the local flag without dropping the session', async () => {
+    const store = useAuthStore();
+    store.rememberEnabled = true;
+    store.user = { id: 1, username: 'admin' };
+    bridge.revokeRememberRequest.mockResolvedValue(undefined);
+
+    expect(await store.revokeRemember()).toBe(true);
+    expect(bridge.revokeRememberRequest).toHaveBeenCalledTimes(1);
+    expect(store.rememberEnabled).toBe(false);
+    expect(store.user).toEqual({ id: 1, username: 'admin' });
+  });
+
+  it('keeps rememberEnabled when the revoke call fails', async () => {
+    const store = useAuthStore();
+    store.rememberEnabled = true;
+    bridge.revokeRememberRequest.mockRejectedValue(new Error('offline'));
+
+    expect(await store.revokeRemember()).toBe(false);
+    expect(store.rememberEnabled).toBe(true);
+    expect(store.errorCode).toBe('revoke_remember_failed');
+  });
+
+  it('loads, creates and deletes admin accounts, refreshing the list after each write', async () => {
+    const store = useAuthStore();
+    bridge.fetchAdminUsers
+      .mockResolvedValueOnce([{ id: 1, username: 'admin', role: 'admin', tenant_id: 'admin' }])
+      .mockResolvedValueOnce([
+        { id: 1, username: 'admin', role: 'admin', tenant_id: 'admin' },
+        { id: 2, username: 'alice', role: 'user', tenant_id: 'alice' }
+      ])
+      .mockResolvedValueOnce([{ id: 1, username: 'admin', role: 'admin', tenant_id: 'admin' }]);
+    bridge.createAdminUserRequest.mockResolvedValue({ id: 2 });
+    bridge.deleteAdminUserRequest.mockResolvedValue(undefined);
+
+    await store.loadAdminUsers();
+    expect(store.adminUsers.map(u => u.username)).toEqual(['admin']);
+
+    expect(await store.adminCreateUser({ username: 'alice', password: 'hunter2-long', role: 'user' })).toBe(true);
+    expect(bridge.createAdminUserRequest).toHaveBeenCalledWith({
+      username: 'alice',
+      password: 'hunter2-long',
+      role: 'user'
+    });
+    expect(store.adminUsers.map(u => u.username)).toEqual(['admin', 'alice']);
+
+    expect(await store.adminDeleteUser(2)).toBe(true);
+    expect(bridge.deleteAdminUserRequest).toHaveBeenCalledWith(2);
+    expect(store.adminUsers.map(u => u.username)).toEqual(['admin']);
+  });
+
+  it('surfaces the backend error code when admin creation is refused', async () => {
+    const store = useAuthStore();
+    bridge.createAdminUserRequest.mockRejectedValue(Object.assign(new Error('limit reached'), { code: 'user_limit' }));
+
+    expect(await store.adminCreateUser({ username: 'overflow', password: 'hunter2-long', role: 'user' })).toBe(false);
+    expect(store.errorCode).toBe('user_limit');
+    expect(store.adminUsers).toEqual([]);
   });
 });
