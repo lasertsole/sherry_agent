@@ -69,7 +69,6 @@ const stubs = {
     props: ['historyRecord'],
     template: '<div class="hi" :data-sid="historyRecord.id" />'
   },
-  AddToExpertDialog: { template: '<div />' },
   ContextMenu: { template: '<div />', methods: { show() {} } }
 };
 

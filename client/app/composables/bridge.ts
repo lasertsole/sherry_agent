@@ -49,7 +49,7 @@ export type { AgentSocket, AgentSocketHandlers, QueuedAckInfo, TurnStartedInfo }
 export { acquireAgentSocket, releaseAgentSocket, closeAllAgentSockets } from './bridge/agent-socket';
 
 // ── Session & subagents ─────────────────────────────────
-export type { ExpertSnapshot, SubagentRun } from './bridge/session';
+export type { SubagentRun } from './bridge/session';
 export type { AgentCatalog, AgentConfigState, AgentRoleEntry } from './bridge/agent-config';
 export { fetchAgentCatalog, fetchAgentConfig, setAgentConfig } from './bridge/agent-config';
 export {
@@ -59,7 +59,6 @@ export {
   deleteSubagentRunSubtree,
   steerSubagentRun,
   getHistory,
-  getExpertSnapshot,
   createSessionFromExpert
 } from './bridge/session';
 

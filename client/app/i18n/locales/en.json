@@ -1082,10 +1082,6 @@
     "sourceName": "Skill name",
     "newVersion": "New version",
     "invalid": "Operation failed. Check your input and retry.",
-    "addSessionToExperts": "Add to expert library",
-    "confirmAddToExperts": "Confirm add",
-    "role": "Role",
-    "personaPlaceholder": "Expert persona inherited from the session.",
     "newSessionFromExpert": "New session from expert",
     "selectExpert": "Select expert",
     "delete": "Delete"

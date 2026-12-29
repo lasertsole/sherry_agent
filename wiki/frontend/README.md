@@ -95,7 +95,7 @@ The entry chain is `app.vue` → `layouts/default.vue` → `pages/home/index.vue
 └──────────────────┴──────────────────────────────┴──────────────────┘
 ```
 
-This is not a PrimeVue `Splitter`. `common/layout.ts` and the two sidebar stores calculate the bands: the left column has an approximately 280px floor and half-viewport ceiling; the middle is at least `max(320px, 35% viewport)`; the right has an approximately 280px floor and 65% viewport ceiling, less the left column and middle floor. `use-auto-collapse.ts` retracts the right and left columns around the 480px/360px thresholds.
+This is not a PrimeVue `Splitter`. `common/layout.ts` and the two sidebar stores calculate the bands: the left column has a 340px floor and half-viewport ceiling; the middle is at least `max(320px, 35% viewport)`; the right has an approximately 280px floor and 65% viewport ceiling, less the left column and middle floor. `use-auto-collapse.ts` retracts the right and left columns around the 480px/360px thresholds.
 
 Keep these constraints when optimizing layout:
 

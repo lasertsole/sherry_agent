@@ -1082,10 +1082,6 @@
     "sourceName": "技能名称",
     "newVersion": "新版本号",
     "invalid": "操作失败，请检查输入后重试",
-    "addSessionToExperts": "添加到专家库",
-    "confirmAddToExperts": "确认添加",
-    "role": "角色",
-    "personaPlaceholder": "从会话继承的专家人设。",
     "newSessionFromExpert": "从专家创建会话",
     "selectExpert": "选择专家",
     "delete": "删除"

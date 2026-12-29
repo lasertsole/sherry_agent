@@ -1,4 +1,4 @@
-"""User-defined slash commands (``/name``) for the composer.
+"""User-defined slash commands (``/name``) discovered from Markdown files.
 
 Commands live in two flat Markdown trees:
 
@@ -7,8 +7,8 @@ Commands live in two flat Markdown trees:
 
 The file name is the command name (nested directories join with ``:``), the
 frontmatter carries ``description`` / ``argument-hint``, and the body is the
-prompt template. ``$ARGUMENTS`` is replaced on the CLIENT before the text is
-sent; this module only reads and normalizes the files.
+prompt template. ``GET /commands`` exposes these templates; this module only
+reads and normalizes the files (no client-side expansion is performed here).
 """
 
 from __future__ import annotations

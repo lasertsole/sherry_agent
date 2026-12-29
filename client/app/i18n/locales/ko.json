@@ -1082,10 +1082,6 @@
     "sourceName": "스킬 이름",
     "newVersion": "새 버전",
     "invalid": "작업에 실패했습니다. 입력을 확인하고 다시 시도하세요.",
-    "addSessionToExperts": "전문가 라이브러리에 추가",
-    "confirmAddToExperts": "추가 확인",
-    "role": "역할",
-    "personaPlaceholder": "세션에서 상속된 전문가 페르소나입니다.",
     "newSessionFromExpert": "전문가로 새 세션 만들기",
     "selectExpert": "전문가 선택",
     "delete": "삭제"

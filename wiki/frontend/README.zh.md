@@ -95,7 +95,7 @@ client/
 └──────────────────┴──────────────────────────────┴──────────────────┘
 ```
 
-布局不是 PrimeVue `Splitter`。`common/layout.ts` 和两个 sidebar store 共同计算边界：左栏最小约 280px、最大为视口约一半；中栏至少 `max(320px, 35% viewport)`；右栏最小约 280px、最大约为视口 65%，还要扣除左栏和中栏最小宽度。窄窗口会由 `use-auto-collapse.ts` 在约 480px/360px 阈值自动收起右栏/左栏。
+布局不是 PrimeVue `Splitter`。`common/layout.ts` 和两个 sidebar store 共同计算边界：左栏最小 340px、最大为视口约一半；中栏至少 `max(320px, 35% viewport)`；右栏最小约 280px、最大约为视口 65%，还要扣除左栏和中栏最小宽度。窄窗口会由 `use-auto-collapse.ts` 在约 480px/360px 阈值自动收起右栏/左栏。
 
 优化布局时必须保留以下约束：
 

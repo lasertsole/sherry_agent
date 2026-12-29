@@ -570,7 +570,7 @@ const SIDEBAR_FILES_HINT_KEY = 'sherry.sidebarFilesHintShown';
  * Switch the left sidebar's body, hinting once that the sidebar can collapse.
  *
  * Entering files mode usually means opening a file next to it, and at 1280px the
- * fixed chrome (left 280 + right 420) squeezes the chat column hard — the plan's
+ * fixed chrome (left 340 + right 420) squeezes the chat column hard — the plan's
  * fixed-chrome measurement. The hint costs one toast and is remembered locally.
  */
 const toggleSidebarBodyWithHint = (): void => {

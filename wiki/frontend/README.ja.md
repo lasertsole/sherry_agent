@@ -92,7 +92,7 @@ entry は `app.vue` → `layouts/default.vue` → `pages/home/index.vue` → `pa
 └──────────────────┴──────────────────────────────┴──────────────────┘
 ```
 
-PrimeVue `Splitter` は使いません。左は約 280px floor と half viewport ceiling、中央は `max(320px, 35% viewport)`、右は約 280px floor と 65% ceiling です。`common/layout.ts`、`stores/sidebar-width.ts`、`stores/right-sidebar.ts`、`use-auto-collapse.ts` が境界を計算します。collapsed は width ではなく state であり、`storeToRefs` の writable ref を使い、`computed` だけで置き換えません。`fixed inset-0`、`min-width`、`overflow-hidden`、`shrink` を使う右 panel の mode と、480/360 threshold を壊さないことが重要です。詳細は `AGENTS/frontend.md` を参照してください。
+PrimeVue `Splitter` は使いません。左は 340px floor と half viewport ceiling、中央は `max(320px, 35% viewport)`、右は約 280px floor と 65% ceiling です。`common/layout.ts`、`stores/sidebar-width.ts`、`stores/right-sidebar.ts`、`use-auto-collapse.ts` が境界を計算します。collapsed は width ではなく state であり、`storeToRefs` の writable ref を使い、`computed` だけで置き換えません。`fixed inset-0`、`min-width`、`overflow-hidden`、`shrink` を使う右 panel の mode と、480/360 threshold を壊さないことが重要です。詳細は `AGENTS/frontend.md` を参照してください。
 
 ## データフローと状態境界
 

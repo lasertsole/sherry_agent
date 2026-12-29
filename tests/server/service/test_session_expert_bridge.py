@@ -1,4 +1,4 @@
-"""Session ⇄ expert bridges keep config isolation as a one-time snapshot."""
+"""Creating a session from an expert keeps config isolation as a one-time snapshot."""
 
 from __future__ import annotations
 
@@ -8,27 +8,9 @@ from typing import Any
 import pytest
 
 from runtime import StateKey
-from server.service.session import expert_snapshot as snapshot_mod
 from server.service.session import from_expert as from_mod
 
 pytestmark = [pytest.mark.unit]
-
-
-def test_snapshot_reads_persisted_session_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    values = {
-        StateKey.LLM_MAIN_MODEL: "gpt-test",
-        StateKey.LLM_THINKING_ENABLED: "high",
-        StateKey.AGENT_CONFIG: {"skills": ["alpha"], "persona_prompt": "be terse"},
-    }
-    monkeypatch.setattr(snapshot_mod, "read_value", lambda sid, key: values.get(key))
-
-    expert = snapshot_mod.build_expert_snapshot("sess-1", "My expert")
-
-    assert expert["name"] == "My expert"
-    assert expert["model"] == "gpt-test"
-    assert expert["thinking"] == "high"
-    assert expert["skills"] == ["alpha"]
-    assert expert["persona_prompt"] == "be terse"
 
 
 def test_from_expert_dual_writes_binding_and_override(

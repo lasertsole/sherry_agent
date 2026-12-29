@@ -1,4 +1,4 @@
-"""Custom slash-command discovery for the composer."""
+"""Custom slash-command discovery from Markdown files."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Slash-command discovery for the composer.
+"""Slash-command discovery from user and workspace Markdown files.
 
 ``GET /commands?session_id=…`` returns the user- and workspace-scoped Markdown
 commands. They are prompt templates only — no shell expansion is performed.

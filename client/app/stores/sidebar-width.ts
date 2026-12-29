@@ -11,27 +11,26 @@ import { ref } from 'vue';
  * model, mirrored).
  *
  * The band follows ZCode's workspace shell: a fixed floor and a half-viewport
- * ceiling, so the sidebar can never crowd the conversation out. The floor stays
- * sherry's own 280px (its `md` width) rather than ZCode's 264px — the minimum
- * is the narrowest width the list was ever laid out at.
+ * ceiling, so the sidebar can never crowd the conversation out. The floor is
+ * 340px — wide enough for project group headers and directory names without
+ * clipping — while still leaving 20px of slack below the 360px desktop default.
  */
 
-/** Narrowest allowed: the old `md` width, kept so nothing that fit before now clips. */
-export const SIDEBAR_MIN_WIDTH = 280;
+/** Narrowest allowed: room for project group headers and bound directory names. */
+export const SIDEBAR_MIN_WIDTH = 340;
 /** Ceiling as a fraction of the viewport (ZCode's `WORKSPACE_SIDEBAR_MAX_WIDTH_RATIO`). */
 export const SIDEBAR_MAX_WIDTH_RATIO = 0.5;
 /** Fallback ceiling when no viewport is known (SSR / a test without a window). */
 export const SIDEBAR_FALLBACK_MAX_WIDTH = 720;
-/** Width a fresh profile opens at below the `lg` breakpoint. */
-export const SIDEBAR_MD_WIDTH = 280;
+/** Width a fresh profile opens at below the `lg` breakpoint (matches the floor). */
+export const SIDEBAR_MD_WIDTH = 340;
 /** Width a fresh profile opens at `lg` and up — the old responsive default. */
 export const SIDEBAR_LG_WIDTH = 360;
 /** `lg` in Tailwind terms: the breakpoint the old `lg:w-[360px]` class used. */
 export const SIDEBAR_LG_BREAKPOINT = 1024;
 
 /**
- * Default width for a fresh profile: the same choice the responsive classes
- * used to make (360 on a desktop-width window, 280 otherwise).
+ * Default width for a fresh profile: 360 on a desktop-width window, 340 otherwise.
  * @param viewportWidth Window width in px.
  * @returns The width a fresh profile opens at.
  */

@@ -92,7 +92,7 @@ entry는 `app.vue` → `layouts/default.vue` → `pages/home/index.vue` → `pag
 └──────────────────┴──────────────────────────────┴──────────────────┘
 ```
 
-PrimeVue `Splitter`는 사용하지 않습니다. left는 약 280px floor와 half viewport ceiling, middle은 `max(320px, 35% viewport)`, right는 약 280px floor와 65% ceiling을 갖습니다. `common/layout.ts`, sidebar stores, `use-auto-collapse.ts`가 계산합니다. collapsed는 width가 아닌 state이며 `storeToRefs` writable ref를 사용하고 `computed`로 대체하지 않습니다. `fixed inset-0`, `min-width`, `overflow-hidden`, `shrink`와 480/360 threshold를 깨뜨리면 안 됩니다. 자세한 규칙은 `AGENTS/frontend.md`에 있습니다.
+PrimeVue `Splitter`는 사용하지 않습니다. left는 340px floor와 half viewport ceiling, middle은 `max(320px, 35% viewport)`, right는 약 280px floor와 65% ceiling을 갖습니다. `common/layout.ts`, sidebar stores, `use-auto-collapse.ts`가 계산합니다. collapsed는 width가 아닌 state이며 `storeToRefs` writable ref를 사용하고 `computed`로 대체하지 않습니다. `fixed inset-0`, `min-width`, `overflow-hidden`, `shrink`와 480/360 threshold를 깨뜨리면 안 됩니다. 자세한 규칙은 `AGENTS/frontend.md`에 있습니다.
 
 ## 데이터 흐름과 상태 경계
 

@@ -12,16 +12,17 @@ import {
 } from '../../stores/sidebar-width';
 
 /**
- * The left column's band: a 280px floor (the old md width — nothing that fit
- * before may now clip) and half the viewport at most, minus whatever the rest
- * of the shell needs. These are the numbers the drag can never leave.
+ * The left column's band: a 340px floor (enough room for project group headers
+ * and bound directory names) and half the viewport at most, minus whatever the
+ * rest of the shell needs. These are the numbers the drag can never leave.
  */
 describe('clampSidebarWidth', () => {
   it('keeps a width inside the band untouched', () => {
     expect(clampSidebarWidth(400, 1600)).toBe(400);
   });
 
-  it('never goes below the 280px floor', () => {
+  it('never goes below the 340px floor', () => {
+    expect(SIDEBAR_MIN_WIDTH).toBe(340);
     expect(clampSidebarWidth(120, 1600)).toBe(SIDEBAR_MIN_WIDTH);
   });
 
@@ -39,7 +40,7 @@ describe('clampSidebarWidth', () => {
   });
 
   it('lets the ceiling win when the window cannot hold the floor', () => {
-    // A 500px window has no room for a 280px column plus the conversation: a
+    // A 500px window has no room for a 340px column plus the conversation: a
     // column wider than the window helps nobody, and auto-collapse is closing
     // the side columns there anyway.
     expect(clampSidebarWidth(400, 500, 400)).toBe(100);

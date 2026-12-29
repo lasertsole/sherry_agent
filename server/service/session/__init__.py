@@ -8,10 +8,6 @@ from .dir_sweep import (
     sweep_orphaned_session_dirs as sweep_orphaned_session_dirs,
 )
 
-from .expert_snapshot import (
-    build_expert_snapshot as build_expert_snapshot,
-)
-
 from .from_expert import (
     SessionFromExpertError as SessionFromExpertError,
     create_session_from_expert as create_session_from_expert,
@@ -80,7 +76,6 @@ __all__ = [
     "apply_turn_token_budget_choice",
     "apply_usd_budget_choice",
     "bind_team_session",
-    "build_expert_snapshot",
     "clean_checkpoints_at_boot",
     "clear_custom_thinking_mapping",
     "clear_thinking_value",

@@ -51,7 +51,7 @@
         </div>
       </div>
 
-      <!-- Step 4: ready -->
+      <!-- Step 3: ready -->
       <div
         v-else
         class="flex flex-col items-center gap-2 py-4 text-center">

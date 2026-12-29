@@ -1082,10 +1082,6 @@
     "sourceName": "スキル名",
     "newVersion": "新しいバージョン",
     "invalid": "操作に失敗しました。入力を確認して再試行してください。",
-    "addSessionToExperts": "専門家ライブラリに追加",
-    "confirmAddToExperts": "追加を確認",
-    "role": "役割",
-    "personaPlaceholder": "セッションから継承した専門家ペルソナ。",
     "newSessionFromExpert": "専門家からセッションを作成",
     "selectExpert": "専門家を選択",
     "delete": "削除"

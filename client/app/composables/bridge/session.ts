@@ -4,14 +4,13 @@
  * Explicit re-exports (not `export *`) keep unimport's symbol source pinned
  * to this facade module, matching `vi.mock` targets in unit tests.
  */
-export type { ExpertSnapshot, SubagentRun } from './session-crud';
+export type { SubagentRun } from './session-crud';
 export {
   clearSession,
   createSessionFromExpert,
   deleteSubagentRunSubtree,
   fetchSubagentRunSubtree,
   fetchSubagentRuns,
-  getExpertSnapshot,
   getHistory,
   steerSubagentRun
 } from './session-crud';

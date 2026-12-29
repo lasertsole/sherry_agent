@@ -212,11 +212,6 @@
       ref="sessionMenuRef"
       :model="sessionMenuItems"
       data-test="session-context-menu" />
-    <AddToExpertDialog
-      v-model:visible="addToExpertVisible"
-      :session-id="addToExpertSessionId"
-      :session-title="addToExpertTitle"
-      @created="onAddedToExpert" />
     <!-- Rename moved out of the row: a single-line row has no room for an input. -->
     <Dialog
       v-model:visible="renameDialogVisible"
@@ -277,7 +272,6 @@ import type { SessionGroup } from '@/composables/sessionFilter';
 import type { SessionListVirtualRow } from '@/composables/use-sidebar-virtual-rows';
 
 import { ensureSessionCharacter } from '../session-character';
-import AddToExpertDialog from '../asset-library/AddToExpertDialog.vue';
 const { t } = useI18n();
 /** Session id shown in the main column; synced with the shell/parent. */
 const currentSessionId = defineModel<string | undefined>('currentSessionId');
@@ -302,13 +296,6 @@ onBeforeUnmount(() => off('session:created', onSessionCreated));
 const historyList = ref<SessionRecord[]>([]);
 const sessionMenuRef = useTemplateRef<{ show: (event: Event) => void }>('sessionMenuRef');
 const sessionMenuItems = ref<Array<{ label: string; icon: string; severity?: string; command: () => void }>>([]);
-const addToExpertVisible = ref(false);
-const addToExpertSessionId = ref('');
-const addToExpertTitle = ref('');
-
-function onAddedToExpert(): void {
-  addToExpertVisible.value = false;
-}
 
 /** Pinned rows stay in their own section, never inside a project bucket. */
 const PINNED_KEY = '__pinned__';
@@ -430,15 +417,6 @@ function openSessionMenu(event: MouseEvent, id: string): void {
       label: t('history.editTitle'),
       icon: 'pi pi-pencil',
       command: () => startRename(id)
-    },
-    {
-      label: t('assetLibrary.addSessionToExperts'),
-      icon: 'pi pi-user-plus',
-      command: () => {
-        addToExpertSessionId.value = id;
-        addToExpertTitle.value = historyList.value.find(item => item.id === id)?.title || '';
-        addToExpertVisible.value = true;
-      }
     },
     {
       label: t('common.delete'),
