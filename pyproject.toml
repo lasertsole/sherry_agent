@@ -25,6 +25,11 @@ dependencies = [
     # code-intel CodeEmbedder (Jina v2 Base Code ONNX) — CPU only, lazy import.
     "onnxruntime>=1.31.0",
     "nest-asyncio>=1.6.0",
+    # GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (moderate): Pillow's ImageMath
+    # integer divide/modulo does not guard the INT32_MIN / -1 case. 13.0.0 is
+    # the latest release and carries no fix, so the advisory stays open until
+    # upstream publishes one; the affected operator needs an attacker-supplied
+    # ImageMath expression, which this project never evaluates.
     "pillow>=9.2.0",
     # Bundled QQ channel SDK. The packaged backend cannot pip-install at runtime
     # (no venv, frozen interpreter), so this must be a real build dependency.
@@ -139,6 +144,36 @@ exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
     "@overload",
+]
+
+[tool.uv]
+# Security advisories on transitive packages: the parents (mineru-vl-utils,
+# llama-cpp-python, langgraph-sdk / langsmith / robyn) still declare the
+# vulnerable ranges, so a lockfile refresh alone cannot move them. Each target
+# is the first release carrying the fix, pinned for deterministic frozen-lock
+# CI — the pnpm side does the same for the client (see
+# client/pnpm-workspace.yaml).
+constraint-dependencies = [
+    # GHSA-4j2p-28q2-5m79 / CVE-2026-69112 (medium): accelerate path traversal
+    # in load_checkpoint_in_model / load_checkpoint_and_dispatch. The advisory
+    # covers everything up to 1.14.0, so 1.15.0 clears it. Pin the minor line:
+    # 1.16.0 raises Requires-Python to >=3.11, which breaks the CI pip-audit
+    # gate when its resolver runs on an older interpreter.
+    "accelerate>=1.15.0,<1.16.0",
+    # GHSA-w8v5-vhqr-4h9v / CVE-2025-69872 (high): diskcache pickles values by
+    # default, so a writable cache directory becomes code execution. Fixed in
+    # 5.6.4.
+    "diskcache>=5.6.4",
+    # orjson has NO fixed release for any of its open advisories — the latest
+    # 3.13.0 still carries all of them. The floor comes from robyn
+    # (orjson>=3.11.5,<4.0.0), so the reachable window is 3.11.5..3.13.0.
+    #   GHSA-x24x-6cph-g679 (critical)  >=3.10.6 — unavoidable in that window
+    #   GHSA-8w9h-qcf8-jg86 (high)      >=2.0.10 — unavoidable in that window
+    #   GHSA-xx49-6mph-j9xm (medium)    >=3.5.0  — unavoidable in that window
+    #   GHSA-gxwc-9pfr-x84p (high)      >=3.12.0 — avoidable: stay below 3.12
+    #   GHSA-hx9q-6w63-j58v (high)      <3.11.6  — avoidable: stay above it
+    # so 3.11.9 is the only version with the fewest applicable advisories.
+    "orjson>=3.11.6,<3.12.0",
 ]
 
 [tool.uv.sources]
