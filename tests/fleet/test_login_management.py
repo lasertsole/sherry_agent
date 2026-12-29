@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -57,8 +57,8 @@ async def test_bootstrap_default_admin_is_idempotent(tmp_path: Path):
     await store.init()
     manager = _FakeManager()
 
-    assert await bootstrap_default_admin(store, manager) is True
-    assert await bootstrap_default_admin(store, manager) is False
+    assert await bootstrap_default_admin(store, cast(Any, manager)) is True
+    assert await bootstrap_default_admin(store, cast(Any, manager)) is False
     assert manager.created == [DEFAULT_ADMIN_TENANT]
     assert await store.count_users() == 1
     assert await store.count_admins() == 1
@@ -91,7 +91,7 @@ async def test_remember_me_and_first_login_password_change(tmp_path: Path):
         "admin", "initial-pass-123", tenant_id="admin", role="admin", must_change_password=True
     )
     manager = _FakeManager()
-    app = await create_app(config, store, manager)
+    app = await create_app(config, store, cast(Any, manager))
     client = TestClient(TestServer(app))
     await client.start_server()
     try:
@@ -136,7 +136,7 @@ async def test_admin_user_crud_and_role_gate(tmp_path: Path):
     admin = await store.create_user("boss", "password123", tenant_id="boss", role="admin")
     alice = await store.create_user("alice", "password123", tenant_id="alice")
     manager = _FakeManager()
-    app = await create_app(config, store, manager)
+    app = await create_app(config, store, cast(Any, manager))
     client = TestClient(TestServer(app))
     await client.start_server()
     try:
