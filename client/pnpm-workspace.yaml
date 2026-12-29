@@ -61,10 +61,13 @@ overrides:
   'glob@>=9.0.0 <14.0.2': '14.0.6'
   # GHSA-w3gc-668g-rf8f: cross-spawn Windows batch-file command injection.
   'cross-spawn@>=7.0.0 <7.1.1': '7.1.1'
-  # GHSA-7c32-79xj-j3jp: node-tar path-reservation memory/CPU exhaustion.
+  # GHSA-7c32-79xj-j3jp + GHSA-hjrx-998g-jwmr + GHSA-9pfw-68pj-348w +
+  # GHSA-2h56-6pjq-xv8m + GHSA-5vw7-xqq4-x9hg + GHSA-q6pp-gp3x-fc7h +
+  # GHSA-qxp6-2fh7-hvwj: node-tar path-reservation exhaustion, entry-framing
+  # differentials, quadratic header re-encode and two disclosure/exit bugs.
   # Reached only at build time via nitropack > @vercel/nft > @mapbox/node-pre-gyp;
-  # 7.5.x has no backport, so force the 8.0.2 line that carries the fixes.
-  'tar@>=7.5.5 <8.0.2': '8.0.2'
+  # 7.5.x has no backport, so force the 8.x line that carries the fixes.
+  'tar@>=7.5.5 <8.0.2': '8.1.6'
   # GHSA-9qc3-h48f-7h96 + GHSA-786j-gfwp-vhm5: Vue I18n sanitizer bypasses.
   'vue-i18n@<11.4.22': '11.4.22'
   '@intlify/core@<11.4.22': '11.4.22'

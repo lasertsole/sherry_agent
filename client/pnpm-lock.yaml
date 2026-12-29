@@ -16,7 +16,7 @@ overrides:
   minimatch@>=7.0.0 <11.0.1: 11.0.10
   glob@>=9.0.0 <14.0.2: 14.0.6
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
-  tar@>=7.5.5 <8.0.2: 8.0.2
+  tar@>=7.5.5 <8.0.2: 8.1.6
   vue-i18n@<11.4.22: 11.4.22
   '@intlify/core@<11.4.22': 11.4.22
   '@intlify/core-base@<11.4.22': 11.4.22
@@ -6202,8 +6202,8 @@ packages:
   tar-stream@3.2.2:
     resolution: {integrity: sha512-+8NeqHRjQWH9nYlwo2gamAMImZCVzI4UoEgDpWorBt9OEfppiZn+uSkskzQKPWIZyji/C8fpWO7u69G0DX0tbg==}
 
-  tar@8.0.2:
-    resolution: {integrity: sha512-1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==}
+  tar@8.1.6:
+    resolution: {integrity: sha512-OVLuLW96E2xmF6Ch6ej2wp8l0weK3i/fqilEyzsk59B3lCIOEXo4UvM4nTJ/Im2n9f+7MnJTzDY3BItdNkt/+Q==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -8108,7 +8108,7 @@ snapshots:
       node-fetch: 2.7.0
       nopt: 8.1.0
       semver: 7.8.6
-      tar: 8.0.2
+      tar: 8.1.6
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -13851,7 +13851,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  tar@8.0.2: {}
+  tar@8.1.6: {}
 
   teex@1.0.1:
     dependencies:
