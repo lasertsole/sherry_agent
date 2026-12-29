@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "modules": {
+    "agent/tools/taskflow": {
+      "killed": 0,
+      "score": 0.0,
+      "suspicious": 0,
+      "survived": 0,
+      "timeout": 0
+    },
+    "runtime/lane": {
+      "killed": 0,
+      "score": 0.0,
+      "suspicious": 0,
+      "survived": 0,
+      "timeout": 0
+    }
+  }
+}

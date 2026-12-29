@@ -1,0 +1,8 @@
+{
+  "rule": "reportAny + reportExplicitAny on the strict-subset files cleaned in audit 1.2 (B4-B8)",
+  "total": 378,
+  "by_rule": {
+    "reportAny": 241,
+    "reportExplicitAny": 137
+  }
+}

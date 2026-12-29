@@ -1,0 +1,62 @@
+{
+  "zh": {
+    "notification": {
+      "empty": "暂无通知。心跳 / 定时任务完成、或联网搜索后端降级时，通知会显示在这里。",
+      "clear": "清空",
+      "source": {
+        "heartbeat": "心跳任务",
+        "cron": "定时任务",
+        "web_search": "联网搜索降级",
+        "load_gate": "主机负载"
+      },
+      "merge": {
+        "count": "{count} ×"
+      }
+    }
+  },
+  "en": {
+    "notification": {
+      "empty": "No notifications yet. They appear here when heartbeat / scheduled tasks complete or when the web-search backend is downgraded.",
+      "clear": "Clear",
+      "source": {
+        "heartbeat": "Heartbeat Task",
+        "cron": "Scheduled Task",
+        "web_search": "Web-search downgrade",
+        "load_gate": "Host load"
+      },
+      "merge": {
+        "count": "{count} ×"
+      }
+    }
+  },
+  "ja": {
+    "notification": {
+      "empty": "通知はまだありません。ハートビート / 定期タスクの完了時、またはウェブ検索バックエンドの降格時にここに表示されます。",
+      "clear": "クリア",
+      "source": {
+        "heartbeat": "ハートビートタスク",
+        "cron": "定期タスク",
+        "web_search": "ウェブ検索の降格",
+        "load_gate": "ホスト負荷"
+      },
+      "merge": {
+        "count": "{count} ×"
+      }
+    }
+  },
+  "ko": {
+    "notification": {
+      "empty": "알림이 없습니다. 하트비트/정기 작업이 완료되거나 웹 검색 백엔드가 강등될 때 여기에 표시됩니다.",
+      "clear": "지우기",
+      "source": {
+        "heartbeat": "하트비트 태스크",
+        "cron": "정기 태스크",
+        "web_search": "웹 검색 강등",
+        "load_gate": "호스트 부하"
+      },
+      "merge": {
+        "count": "{count} ×"
+      }
+    }
+  }
+}
