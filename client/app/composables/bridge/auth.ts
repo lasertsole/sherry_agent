@@ -28,6 +28,8 @@ export interface AuthUser {
   username?: string;
   role?: string;
   tenant_id?: string;
+  /** Ingress default admin must replace the seeded password at first login. */
+  must_change_password?: boolean;
 }
 
 /** `GET /auth/status`. */
@@ -40,6 +42,19 @@ export interface AuthStatus {
   hasAccount: boolean;
   /** The backend identifies accounts by username too (multi-tenant Ingress). */
   usernameRequired: boolean;
+  /** The session was issued with a persistent 30-day refresh cookie. */
+  remember?: boolean;
+}
+
+/** One Ingress account as returned by the admin API. */
+export interface AdminUser {
+  id: number;
+  username: string;
+  role: string;
+  tenant_id: string;
+  must_change_password?: boolean;
+  created_at?: number;
+  tenants?: string[];
 }
 
 /** One member cell of the signed-in account (`GET /auth/tenants`). */
@@ -112,7 +127,8 @@ export async function fetchAuthStatus(): Promise<AuthStatus> {
     authRequired: payload.auth_required === true,
     authEnabled: payload.auth_enabled === true,
     hasAccount: payload.has_account === true,
-    usernameRequired: payload.username_required === true
+    usernameRequired: payload.username_required === true,
+    remember: payload.remember === true
   };
 }
 
@@ -124,16 +140,23 @@ export async function fetchAuthStatus(): Promise<AuthStatus> {
  * account by username; the single-account cell omits it.
  * @param password
  * @param username Optional account name for a multi-tenant Ingress.
+ * @param remember Persist the refresh cookie for 30 days (Ingress only).
  */
 export async function loginRequest(
   password: string,
-  username?: string
-): Promise<{ user: AuthUser; expiresIn: number }> {
+  username?: string,
+  remember = false
+): Promise<{ user: AuthUser; expiresIn: number; remember: boolean }> {
   const payload = await authRequest('/auth/login', 'post', {
     password,
-    ...(username ? { username } : {})
+    ...(username ? { username } : {}),
+    ...(remember ? { remember: true } : {})
   });
-  return { user: payload.user as AuthUser, expiresIn: Number(payload.expires_in ?? 0) };
+  return {
+    user: payload.user as AuthUser,
+    expiresIn: Number(payload.expires_in ?? 0),
+    remember: payload.remember === true
+  };
 }
 
 /** Rotate the session (refresh cookie only; no body). */
@@ -220,4 +243,46 @@ export async function fetchTenants(): Promise<TenantsPayload> {
  */
 export async function switchTenantRequest(tenantId: string): Promise<void> {
   await authRequest('/auth/tenant', 'post', { tenant_id: tenantId });
+}
+
+/** Cancel 30-day auto-login (revoke refresh cookie; current session continues). */
+export async function revokeRememberRequest(): Promise<void> {
+  await authRequest('/auth/remember/revoke', 'post');
+}
+
+/** List Ingress accounts (admin only). */
+export async function fetchAdminUsers(): Promise<AdminUser[]> {
+  const payload = await authRequest('/auth/admin/users', 'get');
+  return (Array.isArray(payload.users) ? payload.users : []) as AdminUser[];
+}
+
+/**
+ * Provision an Ingress account and its cell (admin only).
+ * @param options
+ * @param options.username
+ * @param options.password
+ * @param options.role
+ * @param options.tenantId
+ */
+export async function createAdminUserRequest(options: {
+  username: string;
+  password: string;
+  role: 'user' | 'admin';
+  tenantId?: string;
+}): Promise<AdminUser> {
+  const payload = await authRequest('/auth/admin/users', 'post', {
+    username: options.username,
+    password: options.password,
+    role: options.role,
+    ...(options.tenantId ? { tenant_id: options.tenantId } : {})
+  });
+  return payload.user as AdminUser;
+}
+
+/**
+ * Delete an Ingress account (admin only).
+ * @param userId
+ */
+export async function deleteAdminUserRequest(userId: number): Promise<void> {
+  await authRequest(`/auth/admin/users/${userId}`, 'delete');
 }

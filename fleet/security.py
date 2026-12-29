@@ -17,6 +17,8 @@ _ALGORITHM = "HS256"
 #: Which member cell the browser is currently using. Kept out of the JWT so a
 #: switch does not re-sign tokens or tear down every WebSocket.
 ACTIVE_TENANT_COOKIE = "sherry_tenant"
+#: Cookie/JWT lifetime when the user ticks "remember me" (30 days).
+REMEMBER_REFRESH_TTL_S = 30 * 24 * 3600
 
 
 def access_cookie(config: IngressConfig) -> str:
@@ -36,10 +38,11 @@ def _claims(
     kind: str,
     ttl: int,
     issuer: str,
+    remember: bool = False,
 ) -> dict[str, Any]:
     now = int(time.time())
     default = tenants[0] if tenants else ""
-    return {
+    claims: dict[str, Any] = {
         "sub": str(user["id"]),
         "username": user["username"],
         # Legacy scalar (the default cell) + the authoritative membership list.
@@ -47,12 +50,16 @@ def _claims(
         "tenants": list(tenants),
         "default_tenant": default,
         "role": user.get("role", "user"),
+        "must_change_password": bool(user.get("must_change_password", False)),
         "typ": kind,
         "iat": now,
         "exp": now + ttl,
         "jti": uuid.uuid4().hex,
         "iss": issuer,
     }
+    if remember:
+        claims["remember"] = True
+    return claims
 
 
 def claims_tenants(claims: dict[str, Any]) -> list[str]:
@@ -68,11 +75,14 @@ def issue_tokens(
     user: dict[str, Any],
     config: IngressConfig,
     tenants: list[str] | None = None,
+    *,
+    remember: bool = False,
 ) -> tuple[str, str, dict[str, Any], dict[str, Any]]:
     """Return ``(access, refresh, access_claims, refresh_claims)``.
 
     ``tenants`` is ordered default-first. Callers that predate membership lists
-    keep working through the legacy scalar fallback.
+    keep working through the legacy scalar fallback. ``remember`` marks the
+    refresh token for a 30-day cookie lifetime.
     """
     ordered: list[str] = []
     seen: set[str] = set()
@@ -85,7 +95,12 @@ def issue_tokens(
         user, ordered, kind=ACCESS_TYPE, ttl=config.access_ttl_s, issuer=config.issuer
     )
     refresh_claims = _claims(
-        user, ordered, kind=REFRESH_TYPE, ttl=config.refresh_ttl_s, issuer=config.issuer
+        user,
+        ordered,
+        kind=REFRESH_TYPE,
+        ttl=REMEMBER_REFRESH_TTL_S if remember else config.refresh_ttl_s,
+        issuer=config.issuer,
+        remember=remember,
     )
     access = jwt.encode(access_claims, config.jwt_secret, algorithm=_ALGORITHM)
     refresh = jwt.encode(refresh_claims, config.jwt_secret, algorithm=_ALGORITHM)
@@ -133,12 +148,19 @@ def refresh_claims(request: web.Request, config: IngressConfig) -> dict[str, Any
     return decode_token(token, config, expected=REFRESH_TYPE)
 
 
+def refresh_is_remembered(request: web.Request, config: IngressConfig) -> bool:
+    """True when the current refresh token was issued with "remember me"."""
+    claims = refresh_claims(request, config)
+    return claims is not None and claims.get("remember") is True
+
+
 def set_auth_cookies(
     response: web.StreamResponse,
     *,
     access: str,
     refresh: str,
     config: IngressConfig,
+    remember: bool = False,
 ) -> None:
     """Set the HttpOnly access/refresh cookies."""
     response.set_cookie(
@@ -153,12 +175,17 @@ def set_auth_cookies(
     response.set_cookie(
         refresh_cookie(config),
         refresh,
-        max_age=config.refresh_ttl_s,
+        max_age=REMEMBER_REFRESH_TTL_S if remember else config.refresh_ttl_s,
         httponly=True,
         secure=config.secure_cookie,
         samesite="Lax",
         path="/",
     )
+
+
+def clear_refresh_cookie(response: web.StreamResponse, config: IngressConfig) -> None:
+    """Delete only the refresh cookie (cancel auto-login without logging out)."""
+    response.del_cookie(refresh_cookie(config), path="/")
 
 
 def clear_auth_cookies(response: web.StreamResponse, config: IngressConfig) -> None:

@@ -9,6 +9,7 @@ per-cell gateway token. The Ingress also owns ``/auth/*`` so a cell's public
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import urllib.parse
 from pathlib import Path
@@ -21,16 +22,18 @@ from loguru import logger
 from server.utils.password import hash_password, password_policy_error
 
 from .config import IngressConfig, load_config
-from .manager import FleetManager
+from .manager import FleetError, FleetManager
 from .security import (
     ACTIVE_TENANT_COOKIE,
     access_claims,
     claims_tenants,
     clear_auth_cookies,
+    clear_refresh_cookie,
     csrf_ok,
     issue_tokens,
     origin_allowed,
     refresh_claims,
+    refresh_is_remembered,
     set_active_tenant_cookie,
     set_auth_cookies,
 )
@@ -140,12 +143,26 @@ def _json(status: int, payload: dict[str, Any]) -> web.Response:
     return web.json_response(payload, status=status)
 
 
+_MAX_ADMIN_USERS = 30
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+
+
+def _is_admin_path(path: str) -> bool:
+    """Routes that require an administrator session (users + remember revoke)."""
+    return (
+        path == "/auth/admin/users"
+        or path.startswith("/auth/admin/users/")
+        or path == "/auth/remember/revoke"
+    )
+
+
 def _public_user(user: dict[str, Any], tenant_id: str | None = None) -> dict[str, Any]:
     return {
         "id": int(user["id"]),
         "username": str(user["username"]),
         "role": str(user["role"]),
         "tenant_id": str(tenant_id if tenant_id is not None else user["tenant_id"]),
+        "must_change_password": bool(user.get("must_change_password", False)),
     }
 
 
@@ -198,7 +215,7 @@ async def auth_middleware(request: web.Request, handler: Any) -> web.StreamRespo
     path = request.path
     if path == "/auth/token":
         return _json(404, {"success": False, "error": "not_found"})
-    if path.startswith("/auth/") and path not in _PUBLIC_PATHS:
+    if path.startswith("/auth/") and path not in _PUBLIC_PATHS and not _is_admin_path(path):
         return _json(404, {"success": False, "error": "not_found"})
     if path in _PUBLIC_PATHS or _static_path(request.app[CONFIG_KEY], path):
         return await handler(request)
@@ -220,6 +237,8 @@ async def auth_middleware(request: web.Request, handler: Any) -> web.StreamRespo
     claims = access_claims(request, request.app[CONFIG_KEY])
     if claims is None:
         return _json(401, {"success": False, "error": "not_authenticated"})
+    if _is_admin_path(path) and str(claims.get("role") or "") != "admin":
+        return _json(403, {"success": False, "error": "admin_required"})
     request[CLAIMS_KEY] = claims
     return await handler(request)
 
@@ -262,7 +281,10 @@ async def login(request: web.Request) -> web.Response:
         )
     tenants = _tenant_ids(rows)
     default = tenants[0]
-    access, refresh, _access_claims, refresh_claims = issue_tokens(user, config, tenants)
+    remember = body.get("remember") is True
+    access, refresh, _access_claims, refresh_claims = issue_tokens(
+        user, config, tenants, remember=remember
+    )
     await store.save_refresh(
         str(refresh_claims["jti"]), int(user["id"]), int(refresh_claims["exp"])
     )
@@ -272,9 +294,10 @@ async def login(request: web.Request) -> web.Response:
             "success": True,
             "user": _public_user(user, default),
             "expires_in": config.access_ttl_s,
+            "remember": remember,
         },
     )
-    set_auth_cookies(response, access=access, refresh=refresh, config=config)
+    set_auth_cookies(response, access=access, refresh=refresh, config=config, remember=remember)
     set_active_tenant_cookie(response, default, config)
     return response
 
@@ -309,7 +332,10 @@ async def refresh(request: web.Request) -> web.Response:
         )
     tenants = _tenant_ids(rows)
     default = tenants[0]
-    access, new_refresh, _access_claims, new_claims = issue_tokens(user, config, tenants)
+    remember = refresh_is_remembered(request, config)
+    access, new_refresh, _access_claims, new_claims = issue_tokens(
+        user, config, tenants, remember=remember
+    )
     await store.revoke_refresh(str(claims["jti"]))
     await store.save_refresh(str(new_claims["jti"]), user_id, int(new_claims["exp"]))
     response = _json(
@@ -320,7 +346,7 @@ async def refresh(request: web.Request) -> web.Response:
             "expires_in": config.access_ttl_s,
         },
     )
-    set_auth_cookies(response, access=access, refresh=new_refresh, config=config)
+    set_auth_cookies(response, access=access, refresh=new_refresh, config=config, remember=remember)
     selected = str(request.cookies.get(ACTIVE_TENANT_COOKIE, "") or "")
     if selected not in tenants:
         set_active_tenant_cookie(response, default, config)
@@ -368,7 +394,9 @@ async def status(request: web.Request) -> web.Response:
             "username": claims.get("username", ""),
             "role": claims.get("role", "user"),
             "tenant_id": tenant,
+            "must_change_password": bool(claims.get("must_change_password", False)),
         }
+        payload["remember"] = refresh_is_remembered(request, config)
     return _json(200, payload)
 
 
@@ -421,7 +449,10 @@ async def me(request: web.Request) -> web.Response:
                     )
                 tenants = _tenant_ids(rows)
                 default = tenants[0]
-                access, refresh, _access, new_refresh = issue_tokens(user, config, tenants)
+                remember = refresh_is_remembered(request, config)
+                access, refresh, _access, new_refresh = issue_tokens(
+                    user, config, tenants, remember=remember
+                )
                 await store.revoke_refresh(str(rotated["jti"]))
                 await store.save_refresh(str(new_refresh["jti"]), user_id, int(new_refresh["exp"]))
                 response = _json(
@@ -432,7 +463,9 @@ async def me(request: web.Request) -> web.Response:
                         "expires_in": config.access_ttl_s,
                     },
                 )
-                set_auth_cookies(response, access=access, refresh=refresh, config=config)
+                set_auth_cookies(
+                    response, access=access, refresh=refresh, config=config, remember=remember
+                )
                 selected = str(request.cookies.get(ACTIVE_TENANT_COOKIE, "") or "")
                 if selected not in tenants:
                     set_active_tenant_cookie(response, default, config)
@@ -497,18 +530,24 @@ async def account(request: web.Request) -> web.Response:
             {"success": False, "error": "password_policy", "message": problem},
         )
     await store.set_password_hash(int(user["id"]), hash_password(new_password))
+    await store.set_must_change_password(int(user["id"]), False)
     await store.revoke_user_refresh_tokens(int(user["id"]))
-    access, refresh, _access, refresh_token = issue_tokens(user, config, tenants)
+    remember = refresh_is_remembered(request, config)
+    updated = dict(user)
+    updated["must_change_password"] = 0
+    access, refresh, _access, refresh_token = issue_tokens(
+        updated, config, tenants, remember=remember
+    )
     await store.save_refresh(str(refresh_token["jti"]), int(user["id"]), int(refresh_token["exp"]))
     response = _json(
         200,
         {
             "success": True,
-            "user": _public_user(user, default),
+            "user": _public_user(updated, default),
             "expires_in": config.access_ttl_s,
         },
     )
-    set_auth_cookies(response, access=access, refresh=refresh, config=config)
+    set_auth_cookies(response, access=access, refresh=refresh, config=config, remember=remember)
     selected = str(request.cookies.get(ACTIVE_TENANT_COOKIE, "") or "")
     if selected not in tenants:
         set_active_tenant_cookie(response, default, config)
@@ -525,6 +564,99 @@ async def account_delete(_request: web.Request) -> web.Response:
             "message": "accounts are managed by the Ingress administrator",
         },
     )
+
+
+async def admin_users(request: web.Request) -> web.Response:
+    """List accounts (GET) or provision one with its own cell (POST)."""
+    config = request.app[CONFIG_KEY]
+    store = request.app[STORE_KEY]
+    manager = request.app[MANAGER_KEY]
+    if not csrf_ok(request, config):
+        return _json(403, {"success": False, "error": "csrf_rejected"})
+    if request.method == "GET":
+        return _json(200, {"success": True, "users": await store.list_users()})
+    try:
+        body = await request.json()
+    except Exception as exc:
+        logger.debug("ingress: rejected invalid JSON body: {}", exc)
+        return _json(400, {"success": False, "error": "invalid_json"})
+    if not isinstance(body, dict):
+        return _json(400, {"success": False, "error": "invalid_json"})
+    username = str(body.get("username", "") or "").strip()
+    password = str(body.get("password", "") or "")
+    role = str(body.get("role", "user") or "user")
+    tenant = str(body.get("tenant_id", "") or "").strip() or username
+    if role not in ("user", "admin"):
+        return _json(400, {"success": False, "error": "invalid_role"})
+    if not _USERNAME_RE.fullmatch(username) or not _USERNAME_RE.fullmatch(tenant):
+        return _json(400, {"success": False, "error": "invalid_username"})
+    problem = password_policy_error(password)
+    if problem:
+        return _json(400, {"success": False, "error": "password_policy", "message": problem})
+    if await store.count_users() >= _MAX_ADMIN_USERS:
+        return _json(403, {"success": False, "error": "user_limit"})
+    if await store.get_user_by_username(username) is not None:
+        return _json(409, {"success": False, "error": "username_taken"})
+    if await store.get_cell(tenant) is None:
+        try:
+            await manager.create(tenant)
+        except FleetError as exc:
+            logger.warning("ingress: failed to create cell {}: {}", tenant, exc)
+            return _json(
+                400, {"success": False, "error": "cell_create_failed", "message": str(exc)}
+            )
+    try:
+        user = await store.create_user(username, password, tenant_id=tenant, role=role)
+    except ValueError as exc:
+        return _json(400, {"success": False, "error": "invalid_user", "message": str(exc)})
+    return _json(201, {"success": True, "user": user})
+
+
+async def admin_user_delete(request: web.Request) -> web.Response:
+    """Delete an account and, when nobody else uses it, its cell."""
+    config = request.app[CONFIG_KEY]
+    store = request.app[STORE_KEY]
+    manager = request.app[MANAGER_KEY]
+    if not csrf_ok(request, config):
+        return _json(403, {"success": False, "error": "csrf_rejected"})
+    claims = request[CLAIMS_KEY]
+    try:
+        target_id = int(request.match_info["user_id"])
+    except (KeyError, TypeError, ValueError):
+        return _json(400, {"success": False, "error": "invalid_user_id"})
+    target = await store.get_user_by_id(target_id)
+    if target is None:
+        return _json(404, {"success": False, "error": "user_not_found"})
+    if target_id == int(claims["sub"]):
+        return _json(403, {"success": False, "error": "cannot_delete_self"})
+    if str(target.get("role")) == "admin" and await store.count_admins() <= 1:
+        return _json(403, {"success": False, "error": "last_admin"})
+    tenant = str(target["tenant_id"])
+    await store.revoke_user_refresh_tokens(target_id)
+    await store.delete_user(target_id)
+    remaining = await store.list_users()
+    if tenant and not any(
+        tenant in item["tenants"] or item["tenant_id"] == tenant for item in remaining
+    ):
+        try:
+            await manager.remove(tenant)
+        except Exception as exc:  # noqa: BLE001 - the account is already gone
+            logger.warning("ingress: failed to remove unused cell {}: {}", tenant, exc)
+    return _json(200, {"success": True, "deleted": target_id})
+
+
+async def revoke_remember(request: web.Request) -> web.Response:
+    """Cancel persistent auto-login (refresh cookie) without ending this session."""
+    config = request.app[CONFIG_KEY]
+    store = request.app[STORE_KEY]
+    if not csrf_ok(request, config):
+        return _json(403, {"success": False, "error": "csrf_rejected"})
+    claims = refresh_claims(request, config)
+    if claims is not None:
+        await store.revoke_refresh(str(claims["jti"]))
+    response = _json(200, {"success": True, "remember": False})
+    clear_refresh_cookie(response, config)
+    return response
 
 
 async def list_tenants(request: web.Request) -> web.Response:
@@ -842,6 +974,10 @@ async def create_app(
     app.router.add_post("/auth/tenant", select_tenant)
     app.router.add_put("/auth/account", account)
     app.router.add_delete("/auth/account", account_delete)
+    app.router.add_get("/auth/admin/users", admin_users)
+    app.router.add_post("/auth/admin/users", admin_users)
+    app.router.add_delete("/auth/admin/users/{user_id}", admin_user_delete)
+    app.router.add_post("/auth/remember/revoke", revoke_remember)
     app.router.add_get("/health", health)
     if config.static_dir is not None:
         app.router.add_get("/", _index)

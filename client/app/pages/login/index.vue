@@ -54,6 +54,18 @@
             @update:model-value="auth.clearError()" />
         </div>
 
+        <label
+          v-if="auth.usernameRequired"
+          class="flex cursor-pointer items-center gap-2 text-sm text-gray-600 dark:text-gray-300"
+          data-test="login-remember">
+          <Checkbox
+            v-model="remember"
+            input-id="auth-remember"
+            :binary="true"
+            :disabled="auth.busy" />
+          <span for="auth-remember">{{ t('auth.login.remember') }}</span>
+        </label>
+
         <p
           v-if="auth.errorMessage"
           class="m-0 break-all text-xs text-red-500 dark:text-red-400"
@@ -85,6 +97,7 @@ const route = useRoute();
 
 const password = ref('');
 const username = ref('');
+const remember = ref(false);
 
 /** A multi-tenant Ingress needs both fields; the single-account cell needs one. */
 const canSubmit = computed(() => !!password.value && (!auth.usernameRequired || !!username.value.trim()));
@@ -103,7 +116,11 @@ const errorText = computed(() => {
 /** Sign in; on success the guard's /home target is where the user was headed. */
 async function submit(): Promise<void> {
   if (!password.value) return;
-  const ok = await auth.login(password.value, auth.usernameRequired ? username.value.trim() : undefined);
+  const ok = await auth.login(
+    password.value,
+    auth.usernameRequired ? username.value.trim() : undefined,
+    auth.usernameRequired && remember.value
+  );
   if (!ok) return;
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/home';
   await navigateTo(redirect);

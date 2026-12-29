@@ -349,6 +349,11 @@ def main() -> None:
 
         config = load_config()
         app = _asyncio.run(create_app(config))
+        from .bootstrap import bootstrap_default_admin
+
+        from .ingress import MANAGER_KEY, STORE_KEY
+
+        _asyncio.run(bootstrap_default_admin(app[STORE_KEY], app[MANAGER_KEY]))
         context = build_ssl_context(config)
         scheme = "https" if context else "http"
         logger.info("Ingress listening on {}://{}:{}", scheme, config.host, config.port)

@@ -22,7 +22,8 @@ _USER_COLUMNS = """(
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user',
     tenant_id TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    must_change_password INTEGER NOT NULL DEFAULT 0
 )"""
 
 _USERS_DDL = f"CREATE TABLE IF NOT EXISTS users {_USER_COLUMNS}"
@@ -96,13 +97,20 @@ _CELL_MIGRATIONS = (
     ("container_name", "TEXT"),
 )
 
+#: Columns added to an existing ``users`` table (SQLite has no ADD COLUMN IF NOT EXISTS).
+_USER_MIGRATIONS = (("must_change_password", "INTEGER NOT NULL DEFAULT 0"),)
+
 
 def _public_user(row: Any, tenant_id: str | None = None) -> dict[str, Any]:
+    keys = set(row.keys()) if hasattr(row, "keys") else set(row)
     return {
         "id": int(row["id"]),
         "username": str(row["username"]),
         "role": str(row["role"]),
         "tenant_id": str(tenant_id if tenant_id is not None else row["tenant_id"]),
+        "must_change_password": bool(row["must_change_password"])
+        if "must_change_password" in keys
+        else False,
     }
 
 
@@ -143,6 +151,14 @@ async def _migrate_cells(db: aiosqlite.Connection) -> None:
             await db.execute(f"ALTER TABLE cells ADD COLUMN {column} {ddl}")
 
 
+async def _migrate_users(db: aiosqlite.Connection) -> None:
+    """Add newer account columns to a pre-existing ``users`` table."""
+    existing = {str(row["name"]) for row in await db.execute_fetchall("PRAGMA table_info('users')")}
+    for column, ddl in _USER_MIGRATIONS:
+        if column not in existing:
+            await db.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl}")
+
+
 class FleetStore:
     """Small SQLite store; one short connection per operation."""
 
@@ -173,6 +189,7 @@ class FleetStore:
             for ddl in _TABLES:
                 await db.execute(ddl)
             await _migrate_cells(db)
+            await _migrate_users(db)
             await db.execute(_USER_TENANTS_INDEX)
             if migrated:
                 # Only the one-time legacy migration seeds memberships; running
@@ -208,6 +225,7 @@ class FleetStore:
         *,
         tenant_id: str,
         role: str = "user",
+        must_change_password: bool = False,
     ) -> dict[str, Any]:
         """Create one account and its first tenant membership.
 
@@ -227,9 +245,9 @@ class FleetStore:
         row = None
         try:
             cursor = await db.execute(
-                "INSERT INTO users(username, password_hash, role, tenant_id, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (name, hash_password(password), role, tenant, now),
+                "INSERT INTO users(username, password_hash, role, tenant_id, created_at, "
+                "must_change_password) VALUES (?, ?, ?, ?, ?, ?)",
+                (name, hash_password(password), role, tenant, now, int(bool(must_change_password))),
             )
             user_id = int(cursor.lastrowid or 0)
             if not user_id:
@@ -475,6 +493,78 @@ class FleetStore:
                 (password_hash, user_id),
             )
             await db.commit()
+        finally:
+            await db.close()
+
+    async def set_must_change_password(self, user_id: int, flag: bool) -> None:
+        """Set/clear the first-login password-change requirement."""
+        db = await self._connect()
+        try:
+            await db.execute(
+                "UPDATE users SET must_change_password = ? WHERE id = ?",
+                (int(bool(flag)), user_id),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+    async def count_users(self) -> int:
+        """Total number of accounts."""
+        db = await self._connect()
+        try:
+            row = await (await db.execute("SELECT COUNT(*) AS n FROM users")).fetchone()
+            return int(row["n"]) if row is not None else 0
+        finally:
+            await db.close()
+
+    async def count_admins(self) -> int:
+        """Total number of administrator accounts."""
+        db = await self._connect()
+        try:
+            row = await (
+                await db.execute("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'")
+            ).fetchone()
+            return int(row["n"]) if row is not None else 0
+        finally:
+            await db.close()
+
+    async def list_users(self) -> list[dict[str, Any]]:
+        """All accounts with their default tenant and tenant memberships."""
+        db = await self._connect()
+        try:
+            rows = await (await db.execute("SELECT * FROM users ORDER BY id ASC")).fetchall()
+            tenants = await (
+                await db.execute(
+                    "SELECT user_id, tenant_id FROM user_tenants ORDER BY created_at ASC"
+                )
+            ).fetchall()
+        finally:
+            await db.close()
+        by_user: dict[int, list[str]] = {}
+        for row in tenants:
+            by_user.setdefault(int(row["user_id"]), []).append(str(row["tenant_id"]))
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = _public_user(row)
+            item["created_at"] = int(row["created_at"])
+            item["tenants"] = by_user.get(item["id"], [])
+            result.append(item)
+        return result
+
+    async def delete_user(self, user_id: int) -> bool:
+        """Delete one account, its memberships and its refresh-token rows."""
+        db = await self._connect()
+        try:
+            await db.execute("BEGIN IMMEDIATE")
+            await db.execute("DELETE FROM refresh_tokens WHERE user_id = ?", (user_id,))
+            await db.execute("DELETE FROM user_tenants WHERE user_id = ?", (user_id,))
+            cursor = await db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            deleted = int(cursor.rowcount or 0) > 0
+            await db.commit()
+            return deleted
+        except Exception:
+            await db.rollback()
+            raise
         finally:
             await db.close()
 

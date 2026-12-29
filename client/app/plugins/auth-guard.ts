@@ -23,6 +23,24 @@
 
 import type { RouteMiddleware } from '#app';
 
+/**
+ * The connecting splash waits for the first WebSocket success (or a 20s timer).
+ * On an Ingress the login form is served by HTTP, so the splash would hide it
+ * until the socket connects — and the redirect to `/login` would be queued
+ * behind a splash that itself waits on the session the form must create. Once
+ * the backend has answered `auth_required`, lift the splash so the form and
+ * the navigation to it are visible immediately.
+ */
+function liftSplashForLogin(): void {
+  if (typeof useConnectionStore !== 'function') return;
+  try {
+    const connection = useConnectionStore();
+    if (connection) connection.initialConnectDone = true;
+  } catch {
+    // No active Pinia instance (bare unit stubs): nothing to lift.
+  }
+}
+
 export const authGuard: RouteMiddleware = async to => {
   const auth = useAuthStore();
   await auth.checkAuthStatus();
@@ -47,6 +65,7 @@ export const authGuard: RouteMiddleware = async to => {
     if (auth.user) return navigateTo('/home');
     const current = await auth.fetchUser();
     if (current) return navigateTo('/home');
+    liftSplashForLogin();
     return;
   }
 
@@ -54,7 +73,10 @@ export const authGuard: RouteMiddleware = async to => {
   // once (a page reload has no store state yet), then ask for the password.
   if (!auth.user) {
     const current = await auth.fetchUser();
-    if (!current) return navigateTo('/login');
+    if (!current) {
+      liftSplashForLogin();
+      return navigateTo('/login');
+    }
   }
 };
 

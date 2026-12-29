@@ -20,7 +20,13 @@ async def test_account_and_cell_round_trip(tmp_path: Path):
 
     user = await store.create_user("alice", "password123", tenant_id="alice")
 
-    assert user == {"id": 1, "username": "alice", "role": "user", "tenant_id": "alice"}
+    assert user == {
+        "id": 1,
+        "username": "alice",
+        "role": "user",
+        "tenant_id": "alice",
+        "must_change_password": False,
+    }
     assert await store.list_user_tenants(1) == [
         {"tenant_id": "alice", "role": "owner", "is_default": True}
     ]

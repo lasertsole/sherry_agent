@@ -8,7 +8,8 @@
         "username": "用户名",
         "noTenant": "该账号尚未分配 Cell，请联系管理员",
         "submit": "登 录",
-        "subtitle": "请输入密码以继续"
+        "subtitle": "请输入密码以继续",
+        "remember": "记住我（30 天内免登录）"
       }
     }
   },
@@ -21,7 +22,8 @@
         "username": "Username",
         "noTenant": "This account has no cell assigned; contact the administrator",
         "submit": "Sign in",
-        "subtitle": "Enter the password to continue"
+        "subtitle": "Enter the password to continue",
+        "remember": "Remember me (stay signed in for 30 days)"
       }
     }
   },
@@ -34,7 +36,8 @@
         "username": "ユーザー名",
         "noTenant": "このアカウントにはセルが割り当てられていません。管理者に連絡してください",
         "submit": "ログイン",
-        "subtitle": "続けるにはパスワードを入力してください"
+        "subtitle": "続けるにはパスワードを入力してください",
+        "remember": "ログインを記憶する（30 日間）"
       }
     }
   },
@@ -47,7 +50,8 @@
         "username": "사용자 이름",
         "noTenant": "이 계정에 할당된 셀이 없습니다. 관리자에게 문의하십시오",
         "submit": "로그인",
-        "subtitle": "계속하려면 비밀번호를 입력하세요"
+        "subtitle": "계속하려면 비밀번호를 입력하세요",
+        "remember": "로그인 기억하기 (30일간)"
       }
     }
   }

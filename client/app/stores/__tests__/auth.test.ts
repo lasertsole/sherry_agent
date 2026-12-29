@@ -68,7 +68,15 @@ describe('useAuthStore', () => {
 
     expect(store.usernameRequired).toBe(true);
     expect(await store.login('hunter2-long', 'alice')).toBe(true);
-    expect(bridge.loginRequest).toHaveBeenCalledWith('hunter2-long', 'alice');
+    expect(bridge.loginRequest).toHaveBeenCalledWith('hunter2-long', 'alice', false);
+  });
+
+  it('passes remember through and tracks the persistent session', async () => {
+    bridge.loginRequest.mockResolvedValue({ user: { id: 1 }, expiresIn: 60, remember: true });
+    const store = useAuthStore();
+    expect(await store.login('hunter2-long', 'alice', true)).toBe(true);
+    expect(bridge.loginRequest).toHaveBeenCalledWith('hunter2-long', 'alice', true);
+    expect(store.rememberEnabled).toBe(true);
   });
 
   it('caches the probe unless forced', async () => {

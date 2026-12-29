@@ -18,6 +18,7 @@
   <!-- Desktop close-to-tray prompt: the Rust shell prevents the default close
        and emits close-requested; this component decides (or asks). -->
   <CloseToTrayDialog />
+  <FirstLoginWarnDialog />
   <Toast position="top-right" />
   <!-- Global confirm dialog (ConfirmationService is auto-registered along with components by
        @primevue/nuxt-module): destructive operations such as deleting a session/background task
@@ -43,6 +44,7 @@
 <script lang="ts" setup>
 import { storeToRefs } from 'pinia';
 import ConnectingSplash from '~/components/ConnectingSplash.vue';
+import FirstLoginWarnDialog from '~/components/FirstLoginWarnDialog.vue';
 import { useConnectionStore } from '~/stores/connection';
 import { useLoadGateStore } from '~/stores/load-gate';
 

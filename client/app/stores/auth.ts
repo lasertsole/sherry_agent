@@ -1,18 +1,22 @@
 import { defineStore } from 'pinia';
 import { describeError } from '@/utils/describe-error';
 import { logUtil } from '~/utils/log';
-import type { AuthUser, TenantInfo } from '~/composables/bridge/auth';
+import type { AdminUser, AuthUser, TenantInfo } from '~/composables/bridge/auth';
 // The store needs a stable module specifier so tests can vi.mock the bridge;
 // the unimport injection is compile-time and leaves bare symbols unmockable.
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import {
+  createAdminUserRequest,
+  deleteAdminUserRequest,
   disableAuthRequest,
   enableAuthRequest,
+  fetchAdminUsers,
   fetchAuthStatus,
   fetchMe,
   fetchTenants,
   loginRequest,
   logoutRequest,
+  revokeRememberRequest,
   setupAccountRequest,
   switchTenantRequest,
   updateAccountRequest
@@ -51,6 +55,10 @@ export const useAuthStore = defineStore('auth', () => {
   /** Last failure code + message, for the forms to render in place. */
   const errorCode = ref<string | null>(null);
   const errorMessage = ref<string | null>(null);
+  /** 30-day persistent refresh cookie is active (Ingress remember-me). */
+  const rememberEnabled = ref(false);
+  /** Accounts managed by the Ingress administrator. */
+  const adminUsers = ref<AdminUser[]>([]);
 
   function _setError(code: string | null, message: string | null): void {
     errorCode.value = code;
@@ -67,11 +75,13 @@ export const useAuthStore = defineStore('auth', () => {
     authEnabled: boolean;
     hasAccount: boolean;
     usernameRequired?: boolean;
+    remember?: boolean;
   }): void {
     authRequired.value = status.authRequired;
     authEnabled.value = status.authEnabled;
     hasAccount.value = status.hasAccount;
     usernameRequired.value = status.usernameRequired === true;
+    rememberEnabled.value = status.remember === true;
     checked.value = true;
   }
 
@@ -110,13 +120,15 @@ export const useAuthStore = defineStore('auth', () => {
    * Sign in with the password and start the refresh timer.
    * @param password
    * @param username Account name when the backend requires one (Ingress).
+   * @param remember
    */
-  async function login(password: string, username?: string): Promise<boolean> {
+  async function login(password: string, username?: string, remember = false): Promise<boolean> {
     busy.value = true;
     clearError();
     try {
-      const result = username === undefined ? await loginRequest(password) : await loginRequest(password, username);
+      const result = await loginRequest(password, username, remember);
       user.value = result.user;
+      rememberEnabled.value = result.remember;
       activeTenant.value = String(result.user.tenant_id ?? '');
       authRequired.value = false;
       authEnabled.value = true;
@@ -281,6 +293,80 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** Revoke persistent auto-login without ending the current session. */
+  async function revokeRemember(): Promise<boolean> {
+    busy.value = true;
+    clearError();
+    try {
+      await revokeRememberRequest();
+      rememberEnabled.value = false;
+      return true;
+    } catch (e) {
+      _setError('revoke_remember_failed', describeError(e));
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  /** Refresh the administrator's account list. */
+  async function loadAdminUsers(): Promise<void> {
+    try {
+      adminUsers.value = await fetchAdminUsers();
+    } catch (e) {
+      logUtil.e('[auth] loadAdminUsers failed:', e);
+    }
+  }
+
+  /**
+   * Provision one account (and its cell) as administrator.
+   * @param options
+   * @param options.username
+   * @param options.password
+   * @param options.role
+   * @param options.tenantId
+   */
+  async function adminCreateUser(options: {
+    username: string;
+    password: string;
+    role: 'user' | 'admin';
+    tenantId?: string;
+  }): Promise<boolean> {
+    busy.value = true;
+    clearError();
+    try {
+      await createAdminUserRequest(options);
+      await loadAdminUsers();
+      return true;
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? 'admin_create_failed';
+      _setError(code, describeError(e));
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  /**
+   * Delete one account (and its unused cell) as administrator.
+   * @param userId
+   */
+  async function adminDeleteUser(userId: number): Promise<boolean> {
+    busy.value = true;
+    clearError();
+    try {
+      await deleteAdminUserRequest(userId);
+      await loadAdminUsers();
+      return true;
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? 'admin_delete_failed';
+      _setError(code, describeError(e));
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   return {
     user,
     authRequired,
@@ -293,6 +379,10 @@ export const useAuthStore = defineStore('auth', () => {
     busy,
     errorCode,
     errorMessage,
+    rememberEnabled,
+    adminUsers,
+    adminCreateUser,
+    adminDeleteUser,
     checkAuthStatus,
     clearError,
     disableAuth,
@@ -300,8 +390,10 @@ export const useAuthStore = defineStore('auth', () => {
     fetchUser,
     loadTenants,
     login,
+    loadAdminUsers,
     logout,
     markSessionLost,
+    revokeRemember,
     setupAccount,
     switchTenant,
     updateAccount

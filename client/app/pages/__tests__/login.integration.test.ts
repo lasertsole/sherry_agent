@@ -35,6 +35,12 @@ const stubs = {
     emits: ['update:modelValue'],
     template: '<input class="it" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
   },
+  Checkbox: {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template:
+      '<input class="cb" type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />'
+  },
   Password: {
     props: ['modelValue'],
     emits: ['update:modelValue'],
@@ -80,7 +86,7 @@ describe('login page', () => {
     await wrapper.get('[data-test="login-password"]').setValue('hunter2-long');
     await wrapper.get('form').trigger('submit');
     // The submit event is debounced (v-debounce:submit.500).
-    await vi.waitFor(() => expect(bridge.loginRequest).toHaveBeenCalledWith('hunter2-long'));
+    await vi.waitFor(() => expect(bridge.loginRequest).toHaveBeenCalledWith('hunter2-long', undefined, false));
 
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/home'));
   });
@@ -136,6 +142,21 @@ describe('login page', () => {
     expect(wrapper.get('[data-test="login-submit"]').attributes('disabled')).toBeUndefined();
 
     await wrapper.get('form').trigger('submit');
-    await vi.waitFor(() => expect(bridge.loginRequest).toHaveBeenCalledWith('hunter2-long', 'alice'));
+    await vi.waitFor(() => expect(bridge.loginRequest).toHaveBeenCalledWith('hunter2-long', 'alice', false));
+  });
+
+  it('passes remember=true when the checkbox is ticked on an Ingress', async () => {
+    const auth = useAuthStore();
+    auth.usernameRequired = true;
+    bridge.loginRequest.mockResolvedValue({ user: { id: 1 }, expiresIn: 43200, remember: true });
+    const wrapper = await mountLogin();
+
+    await wrapper.get('[data-test="login-password"]').setValue('hunter2-long');
+    await wrapper.get('[data-test="login-username"]').setValue('alice');
+    await wrapper.get('[data-test="login-remember"] input').setValue(true);
+    await flushPromises();
+    await wrapper.get('form').trigger('submit');
+
+    await vi.waitFor(() => expect(bridge.loginRequest).toHaveBeenCalledWith('hunter2-long', 'alice', true));
   });
 });

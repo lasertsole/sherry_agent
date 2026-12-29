@@ -19,7 +19,22 @@
         "setupHint": "设置密码后，非本机访问将需要登录。只有一个账户，登录只需密码。",
         "signedIn": "已登录",
         "statusOff": "登录保护未启用",
-        "statusOn": "登录保护已启用"
+        "statusOn": "登录保护已启用",
+        "myTab": "我的账户",
+        "adminTab": "管理员",
+        "remember": "已开启 30 天自动登录",
+        "revokeRemember": "取消自动登录",
+        "adminHint": "创建或删除用户会自动创建/清理其专属 Cell（上限 30 个账号）。",
+        "username": "用户名",
+        "role": "角色",
+        "tenants": "所属 Cell",
+        "create": "创建用户",
+        "delete": "删除",
+        "created": "用户已创建",
+        "empty": "暂无用户",
+        "mustChange": "首次登录需修改初始密码",
+        "roleUser": "普通用户",
+        "roleAdmin": "管理员"
       }
     }
   },
@@ -43,7 +58,22 @@
         "setupHint": "Set a password to require a login from other machines. There is one account — the login asks for the password only.",
         "signedIn": "Signed in",
         "statusOff": "Login protection is off",
-        "statusOn": "Login protection is on"
+        "statusOn": "Login protection is on",
+        "myTab": "My account",
+        "adminTab": "Administrator",
+        "remember": "30-day auto-login is on",
+        "revokeRemember": "Turn off auto-login",
+        "adminHint": "Creating or deleting a user also provisions or removes its cell (30 accounts max).",
+        "username": "Username",
+        "role": "Role",
+        "tenants": "Cells",
+        "create": "Create user",
+        "delete": "Delete",
+        "created": "User created",
+        "empty": "No users",
+        "mustChange": "Change the initial password at first login",
+        "roleUser": "User",
+        "roleAdmin": "Admin"
       }
     }
   },
@@ -67,7 +97,22 @@
         "setupHint": "パスワードを設定すると、他の端末からのアクセスにログインが必要になります。アカウントは 1 つで、ログインはパスワードのみです。",
         "signedIn": "ログイン済み",
         "statusOff": "ログイン保護は無効です",
-        "statusOn": "ログイン保護は有効です"
+        "statusOn": "ログイン保護は有効です",
+        "myTab": "自分のアカウント",
+        "adminTab": "管理者",
+        "remember": "30 日間の自動ログインが有効",
+        "revokeRemember": "自動ログインを無効にする",
+        "adminHint": "ユーザーの作成・削除に伴い専用セルも作成・削除されます（最大 30 アカウント）。",
+        "username": "ユーザー名",
+        "role": "役割",
+        "tenants": "セル",
+        "create": "ユーザー作成",
+        "delete": "削除",
+        "created": "作成しました",
+        "empty": "ユーザーがいません",
+        "mustChange": "初回ログイン時に初期パスワードを変更してください",
+        "roleUser": "一般",
+        "roleAdmin": "管理者"
       }
     }
   },
@@ -91,7 +136,22 @@
         "setupHint": "비밀번호를 설정하면 다른 기기에서 로그인이 필요합니다. 계정은 하나이며, 로그인은 비밀번호만 사용합니다.",
         "signedIn": "로그인됨",
         "statusOff": "로그인 보호가 꺼져 있습니다",
-        "statusOn": "로그인 보호가 켜져 있습니다"
+        "statusOn": "로그인 보호가 켜져 있습니다",
+        "myTab": "내 계정",
+        "adminTab": "관리자",
+        "remember": "30일 자동 로그인 사용 중",
+        "revokeRemember": "자동 로그인 해제",
+        "adminHint": "사용자 생성/삭제 시 전용 셀도 함께 생성/삭제됩니다 (최대 30계정).",
+        "username": "사용자 이름",
+        "role": "역할",
+        "tenants": "셀",
+        "create": "사용자 생성",
+        "delete": "삭제",
+        "created": "생성됨",
+        "empty": "사용자가 없습니다",
+        "mustChange": "첫 로그인 시 초기 비밀번호를 변경하세요",
+        "roleUser": "사용자",
+        "roleAdmin": "관리자"
       }
     }
   }
