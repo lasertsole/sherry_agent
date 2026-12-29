@@ -225,6 +225,23 @@ async def _cell_list(_args: argparse.Namespace) -> None:
         print(f"{cell['tenant_id']}\t{cell['host']}:{cell['port']}")  # noqa: T201
 
 
+def _run_ingress(config: IngressConfig) -> None:
+    """Build the Ingress app, seed the first-boot admin, and serve it."""
+    import asyncio as _asyncio
+
+    from aiohttp import web
+
+    from .bootstrap import bootstrap_default_admin
+    from .ingress import MANAGER_KEY, STORE_KEY
+
+    app = _asyncio.run(create_app(config))
+    _asyncio.run(bootstrap_default_admin(app[STORE_KEY], app[MANAGER_KEY]))
+    context = build_ssl_context(config)
+    scheme = "https" if context else "http"
+    logger.info("Ingress listening on {}://{}:{}", scheme, config.host, config.port)
+    web.run_app(app, host=config.host, port=config.port, ssl_context=context)
+
+
 def main() -> None:
     """Dispatch the Ingress server and admin subcommands."""
     # Fleet is its own process (not ``python -m server``), so without this the
@@ -343,26 +360,7 @@ def main() -> None:
 
     args = parser.parse_args()
     if args.command == "serve":
-        import asyncio as _asyncio
-
-        from aiohttp import web
-
-        config = load_config()
-        app = _asyncio.run(create_app(config))
-        from .bootstrap import bootstrap_default_admin
-
-        from .ingress import MANAGER_KEY, STORE_KEY
-
-        _asyncio.run(bootstrap_default_admin(app[STORE_KEY], app[MANAGER_KEY]))
-        context = build_ssl_context(config)
-        scheme = "https" if context else "http"
-        logger.info("Ingress listening on {}://{}:{}", scheme, config.host, config.port)
-        web.run_app(
-            app,
-            host=config.host,
-            port=config.port,
-            ssl_context=context,
-        )
+        _run_ingress(load_config())
         return
     if args.command.startswith("daemons-") or args.command == "backup-db":
         args.func(args)
