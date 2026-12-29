@@ -150,3 +150,7 @@ htmlcov/
 # `*.tscn` rule would hide future first-party fixtures.
 /stage_game/
 /godot_project/
+
+# Runtime scratch artifacts on Windows dev boxes
+/NUL
+/server/src/
