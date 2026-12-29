@@ -688,7 +688,9 @@ describe('ChatBox turn history fold (integration, backend mocked)', () => {
       }
     });
 
-    expect(wrapper.get('[data-test="turn-history-status"]').text()).toContain('思考过程');
+    // The fold trigger names the whole execution process, never just "thinking".
+    expect(wrapper.get('[data-test="turn-history-status"]').text()).toContain('执行过程');
+    expect(wrapper.get('[data-test="turn-history-status"]').text()).not.toContain('思考过程');
     expect(wrapper.text()).toContain('answer');
     expect(wrapper.text()).not.toContain('thought');
 

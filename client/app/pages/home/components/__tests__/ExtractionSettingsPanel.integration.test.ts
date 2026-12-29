@@ -137,7 +137,9 @@ describe('ExtractionSettingsPanel', () => {
     await wrapper.get('[data-test="extraction-main-input"]').setValue(210);
     await wrapper.get('[data-test="extraction-sub-input"]').setValue(220);
 
-    expect(wrapper.find('[data-test="extraction-validation-error"]').text()).toContain('子智能体上限不应高于主智能体');
+    // The hint sits under ITS OWN row: the child row carries it, the main row is clean.
+    expect(wrapper.get('[data-test="extraction-sub-error"]').text()).toContain('子智能体上限不应高于主智能体');
+    expect(wrapper.find('[data-test="extraction-main-error"]').exists()).toBe(false);
     expect((wrapper.get('[data-test="extraction-save"]').element as HTMLButtonElement).disabled).toBe(true);
     expect(bridge.saveSessionExtraction).not.toHaveBeenCalled();
   });
@@ -147,7 +149,18 @@ describe('ExtractionSettingsPanel', () => {
 
     await wrapper.get('[data-test="extraction-sub-input"]').setValue(149);
 
-    expect(wrapper.find('[data-test="extraction-validation-error"]').text()).toContain('150 到 1000');
+    expect(wrapper.get('[data-test="extraction-sub-error"]').text()).toContain('150 到 1000');
+    expect(wrapper.find('[data-test="extraction-main-error"]').exists()).toBe(false);
+    expect((wrapper.get('[data-test="extraction-save"]').element as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('flags a bad main ceiling under the main row itself', async () => {
+    const wrapper = await mountPanel('session');
+
+    await wrapper.get('[data-test="extraction-main-input"]').setValue(199);
+
+    expect(wrapper.get('[data-test="extraction-main-error"]').text()).toContain('210 到 1000');
+    expect(wrapper.find('[data-test="extraction-sub-error"]').exists()).toBe(false);
     expect((wrapper.get('[data-test="extraction-save"]').element as HTMLButtonElement).disabled).toBe(true);
   });
 

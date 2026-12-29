@@ -10,6 +10,8 @@ export const workbenchIcons: Record<string, string> = {
   systemConfig: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z',
   skills: 'M14 2 4 14h7l-1 8 10-12h-7z',
   persona: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 6 0 0 1 16 0',
+  sessionPreset: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 6 0 0 1 16 0',
+  highRiskGuard: 'M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Zm-3 9 2 2 4-4',
   knowledgeGraph:
     'M9 6a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM2 18a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM16 18a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM10 9l-4 6m8-6 4 6M8 18h8',
   stats: 'M4 3v17h17M9 15v-4m5 4V5m5 10V8',

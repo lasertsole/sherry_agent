@@ -90,6 +90,14 @@
                 : t('advanced.inheritedWithGlobal', { value: globalValue(field.key) })
             }}
           </span>
+          <!-- The red hint belongs to ITS OWN field: a bad main ceiling is flagged
+               under the main row, a bad child ceiling under the child row. -->
+          <span
+            v-if="fieldErrors[field.draft]"
+            class="text-[11px] text-red-500"
+            :data-test="`extraction-${field.draft}-error`">
+            {{ fieldErrors[field.draft] }}
+          </span>
         </div>
         <input
           v-model.number="draft[field.draft]"
@@ -101,13 +109,6 @@
           class="w-24 shrink-0 rounded border border-solid border-gray-light bg-transparent px-1.5 py-0.5 text-right text-xs text-gray-600 outline-none focus:border-theme-main dark:border-[#555] dark:text-gray-300"
           :data-test="`extraction-${field.draft}-input`" />
       </div>
-
-      <p
-        v-if="validationError"
-        class="m-0 text-red-500"
-        data-test="extraction-validation-error">
-        {{ validationError }}
-      </p>
 
       <div class="flex justify-end gap-2">
         <Button
@@ -125,7 +126,7 @@
           icon="pi pi-save"
           size="small"
           :loading="saving"
-          :disabled="saving || !!validationError"
+          :disabled="saving || hasValidationError"
           data-test="extraction-save"
           @click="save" />
       </div>
@@ -223,23 +224,28 @@ const hasOverrides = computed<boolean>(() => {
   return Object.keys(overrides).length > 0;
 });
 
-/** Client-side validation mirroring the backend sanitizer (positive ints, sub ≤ main). */
-const validationError = computed<string>(() => {
+/**
+ * Client-side validation mirroring the backend sanitizer (positive ints, sub ≤ main).
+ * Each field owns its message, so a bad value is flagged right under its own row.
+ */
+const fieldErrors = computed<Record<'main' | 'sub', string>>(() => {
   const main = Number(draft.value.main);
   const sub = Number(draft.value.sub);
   const { min_iterations_main: mainFloor, min_iterations_sub: subFloor, max_iterations: max } = bounds.value;
-  const budgets: Array<[number, number]> = [
-    [main, mainFloor],
-    [sub, subFloor]
-  ];
-  for (const [value, min] of budgets) {
-    if (!Number.isInteger(value) || value < min || value > max) {
-      return t('advanced.invalidBudget', { min, max });
-    }
+  const errors: Record<'main' | 'sub', string> = { main: '', sub: '' };
+  if (!Number.isInteger(main) || main < mainFloor || main > max) {
+    errors.main = t('advanced.invalidBudget', { min: mainFloor, max });
   }
-  if (sub > main) return t('advanced.subAboveMain');
-  return '';
+  if (!Number.isInteger(sub) || sub < subFloor || sub > max) {
+    errors.sub = t('advanced.invalidBudget', { min: subFloor, max });
+  } else if (sub > main) {
+    errors.sub = t('advanced.subAboveMain');
+  }
+  return errors;
 });
+
+/** True when any field is invalid (blocks Save). */
+const hasValidationError = computed<boolean>(() => fieldErrors.value.main !== '' || fieldErrors.value.sub !== '');
 
 /**
  * Fill the draft from the loaded state.
@@ -310,7 +316,7 @@ const sessionOverrides = (): ExtractionOverrides => {
 
 /** Persist the draft (global: immediately; session: live or parked). */
 const save = async (): Promise<void> => {
-  if (validationError.value || saving.value) return;
+  if (hasValidationError.value || saving.value) return;
   saving.value = true;
   try {
     if (props.scope === 'session' && props.sessionId) {

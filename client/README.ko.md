@@ -170,7 +170,7 @@ client/
 │   │           ├── LlmModelManager.vue        # 모델 설정 모델 프로필(그룹별 패널, 목록 / 편집 / 추가; 새 프로필은 기본값 없음, 연결 테스트는 POST /model/test로 시도하며 .models에 쓰지 않음)
 │   │           ├── LlmProfileRow.vue          # LlmModelManager 내 단일 모델 프로필 행(선택 / 편집 / 삭제)
 │   │           ├── PersonaPanel.vue           # 시스템 프롬프트 페르소나 편집기——「프리셋과 역할」(역할 설정 / 운영 지침 / 인격·영혼 / 사용자 정보 / 에이전트 모델 / 스킬 + 프리셋 관리)
-│   │           ├── SessionPresetButton.vue    # 상단 바 보기 전용 진입점: 현재 세션의 프리셋 탭 열기
+│   │           ├── SessionPresetButton.vue    # 메뉴「현재 세션」보기 전용 진입점: 프리셋 탭 열기
 │   │           ├── SessionPresetPanel.vue     # 「현재 세션」탭: 세션 자체의 프리셋(읽기 전용, 에이전트 모델 탭이 첫 번째)
 │   │           ├── NewSessionPresetDialog.vue # 「새 대화」마다 필수인 프리셋 선택 대화상자(적용 후 세션 생성)
 │   │           ├── MemoryPanel.vue            # 장기 메모리 탭(SQLite 항목)

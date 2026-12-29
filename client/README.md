@@ -169,7 +169,7 @@ client/
 │   │           ├── LlmModelManager.vue        # Model profiles (per-group panels, list/edit/add; a new profile starts empty, and 测试连通性 probes the endpoint via POST /model/test without writing .models)
 │   │           ├── LlmProfileRow.vue          # One model-profile row inside LlmModelManager (select / edit / delete)
 │   │           ├── PersonaPanel.vue           # System-prompt persona editor — the 预设角色 (Presets & Role) panel (role setup / operating instructions / soul / user profile / agent models / skills + presets)
-│   │           ├── SessionPresetButton.vue    # Top-bar view-only entry: opens the current session's preset tab
+│   │           ├── SessionPresetButton.vue    # Menu (Current session) view-only entry: opens the session's preset tab
 │   │           ├── SessionPresetPanel.vue     # 当前会话 tab: the session's own preset, read-only (代理模型 leads its tab strip)
 │   │           ├── NewSessionPresetDialog.vue # Mandatory preset-choice dialog behind every 新建对话 (applies the preset, then creates the session)
 │   │           ├── MemoryPanel.vue            # Long-term memory tab (SQLite entries)

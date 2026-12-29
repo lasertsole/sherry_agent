@@ -165,6 +165,59 @@ describe('home/index.vue toolbar registry (integration, backend mocked)', () => 
     expect(wrapper.findAll('.wb-themes button')).toHaveLength(3);
   });
 
+  it('adds 当前会话 / 全局 scope tabs below the theme row, with critical session entries under 工作空间', async () => {
+    const wrapper = mountHome();
+    await flushPromises();
+    await flushPromises();
+    await wrapper.get('[data-test="history-item"]').trigger('click');
+    await flushPromises();
+
+    // The preset role and high-risk guard left the top bar.
+    expect(wrapper.find('[data-test="high-risk-guard-button"]').exists()).toBe(false);
+    expect(wrapper.findAllComponents({ name: 'Button' }).map(b => b.props('icon'))).not.toContain('pi pi-shield');
+
+    await wrapper.get('button[title="菜单"]').trigger('click');
+    await flushPromises();
+
+    const tabs = wrapper.get('[data-test="settings-menu-scope-tabs"]');
+    const labels = tabs.findAll('button').map(button => button.text());
+    expect(labels).toEqual(['当前会话', '全局']);
+    expect(tabs.get('[data-test="settings-menu-scope-tab-global"]').attributes('aria-pressed')).toBe('true');
+    expect(tabs.get('[data-test="settings-menu-scope-tab-session"]').attributes('aria-pressed')).toBe('false');
+
+    // Global is the default and keeps the three menu categories.
+    expect(wrapper.findAll('.wb-category h3').map(h => h.text())).toEqual(['偏好设置', '工作空间', '活动与用量']);
+    expect(wrapper.find('[data-test="settings-menu-systemConfig"]').exists()).toBe(true);
+
+    // Current session shares the 工作空间 category with the global page; the theme row stays put.
+    await tabs.get('[data-test="settings-menu-scope-tab-session"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('.wb-category h3').map(h => h.text())).toEqual(['工作空间']);
+    expect(wrapper.find('[data-test="settings-menu-sessionPreset"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="settings-menu-highRiskGuard"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="settings-menu-session-empty"]').exists()).toBe(false);
+    expect(wrapper.findAll('.wb-themes button')).toHaveLength(3);
+
+    await wrapper.get('[data-test="settings-menu-sessionPreset"]').trigger('click');
+    expect(rightSidebarState.openTab).toHaveBeenCalledWith('sessionPreset');
+    expect(uiState.settingsMenuOpen).toBe(false);
+
+    await wrapper.get('button[title="菜单"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-test="settings-menu-scope-tab-session"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-test="settings-menu-highRiskGuard"]').trigger('click');
+    expect(rightSidebarState.openTab).toHaveBeenCalledWith('highRiskGuard', { sessionId: 's1' });
+    expect(uiState.settingsMenuOpen).toBe(false);
+
+    // Switching back restores the full global grid.
+    await wrapper.get('button[title="菜单"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-test="settings-menu-scope-tab-global"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('.wb-category h3').map(h => h.text())).toEqual(['偏好设置', '工作空间', '活动与用量']);
+  });
+
   it('keeps the log viewer out of the top bar (it is a nine-grid entry)', async () => {
     const wrapper = mountHome();
     await flushPromises();

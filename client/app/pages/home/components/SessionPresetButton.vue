@@ -1,26 +1,30 @@
 <template>
-  <!-- Icon-only (like its top-bar neighbours). Clicking opens the session's
-       preset VIEW in the right sidebar's Current session group — there is no popup here:
-       the panel is a tab, so it survives outside clicks and resizes like any
-       other tool. The title names the preset, and at a squeezed column the
-       button hides with the other optional controls. -->
-  <Button
-    variant="text"
-    icon="pi pi-user"
+  <!-- Menu entry in the Current session scope, labelled 会话设置: it names the
+       session's preset in its tooltip and opens that preset's VIEW as a
+       right-sidebar tab in the Current session group (no popup — the tab
+       survives outside clicks). -->
+  <button
+    type="button"
+    class="wb-tool"
     :title="triggerTitle"
-    :aria-label="triggerTitle"
-    class="text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 @max-[300px]:hidden!"
-    data-test="session-preset-trigger"
-    @click="openPresetTab" />
+    data-test="settings-menu-sessionPreset"
+    @click="openPresetTab">
+    <WorkbenchIcon
+      name="sessionPreset"
+      :size="20" />
+    <span class="text-sm">{{ t('toolbar.sessionSettings') }}</span>
+  </button>
 </template>
 
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import WorkbenchIcon from '~/components/WorkbenchIcon.vue';
 import type { SessionPresetBinding } from '@/composables/db';
 import { logUtil } from '~/utils/log';
 
 const props = defineProps<{ sessionId: string }>();
+const emit = defineEmits<{ select: [] }>();
 
 const { t } = useI18n();
 
@@ -41,6 +45,7 @@ const triggerTitle = computed(() => {
 
 /** Open (or activate) the session preset tab in the right sidebar. */
 const openPresetTab = () => {
+  emit('select');
   rightSidebar.openTab('sessionPreset');
 };
 

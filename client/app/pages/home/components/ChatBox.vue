@@ -666,13 +666,14 @@ const isFoldedFinal = (message: MessageItem, group: MessageItem[]): boolean => {
 
 /**
  * Summary shown on the fold trigger: what happened, plus the measured tool time
- * when the backend reported one.
+ * when the backend reported one. The folded work is the turn's execution
+ * process as a whole — reasoning included — so it never reads as a bare
+ * "thinking" label.
  * @param fold Classified turn.
  */
 const foldLabel = (fold: TurnFoldView): string => {
   const parts: string[] = [];
   if (fold.toolCount > 0) parts.push(t('chatBox.turnHistoryTools', { n: fold.toolCount }));
-  else if (fold.hasReasoning) parts.push(t('chatBox.turnHistoryThinking'));
   else parts.push(t('chatBox.turnHistoryWork'));
   const duration = formatToolDuration(fold.durationMs);
   if (duration) parts.push(duration);

@@ -170,7 +170,7 @@ client/
 │   │           ├── LlmModelManager.vue        # 模型配置的模型档案（分组面板、列表 / 编辑 / 新增；新增档案不含任何默认值，「测试连通性」经 POST /model/test 试调且不写 .models）
 │   │           ├── LlmProfileRow.vue          # LlmModelManager 中的单条模型档案行（选择 / 编辑 / 删除）
 │   │           ├── PersonaPanel.vue           # 系统提示词人设编辑面板——「预设角色」（角色配置 / 运行守则 / 人格灵魂 / 用户信息 / 代理模型 / 技能 + 预设管理）
-│   │           ├── SessionPresetButton.vue    # 顶栏只读入口：打开当前会话的预设标签页
+│   │           ├── SessionPresetButton.vue    # 菜单「当前会话」只读入口：打开本会话的预设标签页
 │   │           ├── SessionPresetPanel.vue     # 「当前会话」标签页：本会话自己的预设，只读（代理模型排在第一页）
 │   │           ├── NewSessionPresetDialog.vue # 每次「新建对话」必选的预设选择对话框（先应用预设，再创建会话）
 │   │           ├── MemoryPanel.vue            # 长期记忆标签页（SQLite 条目）

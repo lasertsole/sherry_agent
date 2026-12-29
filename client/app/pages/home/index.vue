@@ -249,23 +249,9 @@
                     {{ notifications.unreadCount > 99 ? '99+' : notifications.unreadCount }}
                   </span>
                 </div>
-                <!-- Session preset (icon-only): opens the preset VIEW as a right-sidebar
-                 tab in the Current session group (no popup — the tab survives outside clicks
-                 and resizes with the panel). -->
-                <SessionPresetButton
-                  v-if="currentSessionId"
-                  :session-id="currentSessionId" />
-                <!-- High-risk guard: this session's keyword registry and the
-                 executed-operation ledger (the shield). -->
-                <Button
-                  v-if="currentSessionId"
-                  icon="pi pi-shield"
-                  :title="t('toolbar.highRiskGuard')"
-                  :aria-label="t('toolbar.highRiskGuard')"
-                  variant="text"
-                  class="@max-[300px]:hidden!"
-                  data-test="high-risk-guard-button"
-                  @click="rightSidebarStore.openTab('highRiskGuard', { sessionId: currentSessionId })" />
+                <!-- Session-scoped critical entries (preset role and high-risk guard)
+                 live in Menu → Current session under the shared 工作空间 category
+                 instead of cluttering this top bar. -->
                 <!-- Toolbox: the hammer button. Three working surfaces that are not
                  settings — the browser, the user's terminal and the whiteboard
                  — open as tabs in the session group (see toolboxTools). -->
@@ -351,27 +337,79 @@
                   :name="theme" />{{ t(`workbench.${theme}`) }}
               </button>
             </div>
-            <section
-              v-for="section in sections"
-              :key="section.name"
-              class="wb-category">
-              <h3>{{ t(`workbench.${section.name}`) }}</h3>
-              <div class="wb-tools">
-                <button
-                  v-for="tool in section.tools"
-                  :key="tool.event"
-                  type="button"
-                  class="wb-tool"
-                  :title="t(tool.title ?? tool.toolName)"
-                  :data-test="`settings-menu-${tool.event}`"
-                  @click="handleMenuSelect(tool.event)">
-                  <WorkbenchIcon
-                    :name="tool.event"
-                    :size="20" />
-                  <span class="text-sm">{{ t(tool.toolName) }}</span>
-                </button>
-              </div>
-            </section>
+            <!-- Scope tabs mirroring the right sidebar's 当前会话 / 全局 pills.
+                 Both scopes share the same category vocabulary; Current session
+                 holds the session-scoped critical entries (preset role, high-risk
+                 guard) under 工作空间. -->
+            <div
+              class="mt-3 mb-1 flex w-fit shrink-0 items-center gap-0.5 rounded-full border border-solid border-gray-200/80 bg-gray-100/80 p-0.5 dark:border-gray-700/80 dark:bg-gray-800/80"
+              data-test="settings-menu-scope-tabs">
+              <button
+                v-for="scope in MENU_SCOPES"
+                :key="scope"
+                type="button"
+                class="h-6 rounded-full px-2.5 text-xs whitespace-nowrap transition-all duration-300"
+                :class="
+                  scope === settingsScope
+                    ? 'bg-white font-medium text-theme-main shadow-sm dark:bg-[#2a2a36]'
+                    : 'text-gray-500 hover:text-theme-main dark:text-gray-400'
+                "
+                :aria-pressed="scope === settingsScope"
+                :data-test="`settings-menu-scope-tab-${scope}`"
+                @click="settingsScope = scope">
+                {{ t(`rightSidebar.scopes.${scope}`) }}
+              </button>
+            </div>
+            <template v-if="settingsScope === 'global'">
+              <section
+                v-for="section in sections"
+                :key="section.name"
+                class="wb-category">
+                <h3>{{ t(`workbench.${section.name}`) }}</h3>
+                <div class="wb-tools">
+                  <button
+                    v-for="tool in section.tools"
+                    :key="tool.event"
+                    type="button"
+                    class="wb-tool"
+                    :title="t(tool.title ?? tool.toolName)"
+                    :data-test="`settings-menu-${tool.event}`"
+                    @click="handleMenuSelect(tool.event)">
+                    <WorkbenchIcon
+                      :name="tool.event"
+                      :size="20" />
+                    <span class="text-sm">{{ t(tool.toolName) }}</span>
+                  </button>
+                </div>
+              </section>
+            </template>
+            <template v-else>
+              <template v-if="currentSessionId">
+                <section class="wb-category">
+                  <h3>{{ t('workbench.tools') }}</h3>
+                  <div class="wb-tools">
+                    <SessionPresetButton
+                      :session-id="currentSessionId"
+                      @select="isSettingsMenuOpen = false" />
+                    <button
+                      type="button"
+                      class="wb-tool"
+                      :title="t('toolbar.highRiskGuard')"
+                      data-test="settings-menu-highRiskGuard"
+                      @click="handleSessionMenuSelect('highRiskGuard')">
+                      <WorkbenchIcon
+                        name="highRiskGuard"
+                        :size="20" />
+                      <span class="text-sm">{{ t('toolbar.highRiskGuard') }}</span>
+                    </button>
+                  </div>
+                </section>
+              </template>
+              <div
+                v-else
+                class="min-h-32"
+                data-test="settings-menu-session-empty" />
+            </template>
           </Dialog>
           <!-- Session main area: each session is rendered by [sid].vue. Using route.params.sid as
            the page-key gives each session its own KeepAlive cache slot, so switching restores its
@@ -594,6 +632,10 @@ const toggleSidebarBodyWithHint = (): void => {
 
 /** Whether the settings menu (nine-grid) is open (transient, not persisted) */
 const { settingsMenuOpen: isSettingsMenuOpen } = storeToRefs(uiStore);
+/** Scope tabs inside the settings menu, in the same order as the right sidebar. */
+const MENU_SCOPES: ReadonlyArray<'session' | 'global'> = ['session', 'global'];
+/** Active menu scope (global by default; current session is an empty placeholder). */
+const settingsScope = ref<'session' | 'global'>('global');
 
 /** Whether the left history sidebar is collapsed (expanded by default; persisted to localStorage and restored after refresh) */
 const { sidebarCollapsed: isSidebarCollapsed } = storeToRefs(uiStore);
@@ -783,6 +825,19 @@ const handleToolboxSelect = (event: string) => {
 const handleMenuSelect = (event: string) => {
   isSettingsMenuOpen.value = false;
   handleOperate('headerBar', event);
+};
+
+/**
+ * Run one Current-session menu entry: close the dialog and open its right-sidebar
+ * tab with this session's identity. These entries are session-scoped, so they do
+ * not go through the global `toolbarCommands` registry.
+ * @param event Session menu entry.
+ */
+const handleSessionMenuSelect = (event: string) => {
+  isSettingsMenuOpen.value = false;
+  const sessionId = currentSessionId.value;
+  if (!sessionId) return;
+  if (event === 'highRiskGuard') rightSidebarStore.openTab('highRiskGuard', { sessionId });
 };
 
 /** Collapse/expand the left history sidebar */

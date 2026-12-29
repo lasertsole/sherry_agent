@@ -108,6 +108,10 @@ vi.mock('@/pages/home/components/PersonaPanel.vue', () => ({
   __esModule: true,
   default: { name: 'PersonaPanelStub', emits: ['saved'], template: '<div data-test="persona-panel">persona</div>' }
 }));
+vi.mock('@/pages/home/components/SessionPresetPanel.vue', () => ({
+  __esModule: true,
+  default: { name: 'SessionPresetPanelStub', template: '<div data-test="session-preset-panel">preset</div>' }
+}));
 vi.mock('@/pages/home/components/MemoryPanel.vue', () => ({
   __esModule: true,
   default: { name: 'MemoryPanelStub', emits: ['saved'], template: '<div data-test="memory-panel">memory</div>' }
@@ -271,12 +275,12 @@ describe('RightSidebar.vue (integration, store mocked)', () => {
     }
     // Only the active group's tabs render.
     expect(wrapper.text()).toContain('日志查看');
-    expect(wrapper.text()).not.toContain('预设角色');
+    expect(wrapper.text()).not.toContain('会话设置');
 
     await wrapper.get('[data-test="scope-tab-session"]').trigger('click');
     await flushPromises();
     expect(sidebarApi.setActiveScope).toHaveBeenCalledWith('session');
-    expect(wrapper.text()).toContain('预设角色');
+    expect(wrapper.text()).toContain('会话设置');
     expect(wrapper.text()).not.toContain('日志查看');
 
     // An empty group says so instead of showing nothing at all.
@@ -297,6 +301,29 @@ describe('RightSidebar.vue (integration, store mocked)', () => {
     await flushPromises();
     expect(wrapper.find('[data-test="stats-panel"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="logs-panel"]').exists()).toBe(false);
+  });
+
+  it.each([
+    { kind: 'sessionPreset', scope: 'session', panel: 'session-preset-panel' },
+    { kind: 'persona', scope: 'global', panel: 'persona-panel' }
+  ] as const)('keeps the $kind tab docked next to the chat, not full-screen', async ({ kind, scope, panel }) => {
+    sidebarApi.collapsed = false;
+    sidebarApi.activeScope = scope;
+    sidebarApi.tabs = [{ id: `${kind}-1`, kind, scope }];
+    sidebarApi.activeTabId = `${kind}-1`;
+    const wrapper = mountSidebar();
+    await flushPromises();
+
+    expect(wrapper.find(`[data-test="${panel}"]`).exists()).toBe(true);
+    // Docked column: the wide overlay attribute is absent and the width drag
+    // handle is available, exactly like the other toolbar tabs.
+    expect(wrapper.get('aside').attributes('data-wide')).toBe('false');
+    expect(wrapper.find('[role="separator"]').exists()).toBe(true);
+    expect(wrapper.get('aside').attributes('style')).toContain('420px');
+
+    // The strip's maximize button is still the explicit full-screen path.
+    await wrapper.get('[data-test="sidebar-maximize"]').trigger('click');
+    expect(sidebarApi.toggleMaximized).toHaveBeenCalledTimes(1);
   });
 
   it('emits close-tab from its × without activating it', async () => {

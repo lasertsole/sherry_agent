@@ -608,12 +608,14 @@ const activePanel = computed<Component | null>(() => {
   panelTypes.set(kind, panel);
   return panel;
 });
+// Only panels that intentionally take over the whole content shell are wide.
+// Regular tabs (including the session preset viewer and the persona editor)
+// stay docked next to the chat, like every other toolbar button's tab; the
+// strip's maximize button remains the explicit way to expand them full-screen.
 const wide = computed(
   () =>
     props.extraWidth <= 0 &&
-    ['systemConfig', 'persona', 'sessionPreset', 'expertEdit', 'teamEdit', 'knowledgeGraph'].includes(
-      activeKind.value ?? ''
-    )
+    ['systemConfig', 'expertEdit', 'teamEdit', 'knowledgeGraph'].includes(activeKind.value ?? '')
 );
 const panelElement = useTemplateRef<HTMLElement>('panelElement');
 function escapePanel(event: KeyboardEvent) {

@@ -37,7 +37,7 @@
 import ArtifactImageGallery from './ArtifactImageGallery.vue';
 
 interface Props {
-  /** Pre-translated summary (tool count / thinking / execution + duration). */
+  /** Pre-translated summary (tool count / execution process + duration). */
   label: string;
   /** Whether the hidden execution history is open. */
   expanded: boolean;
