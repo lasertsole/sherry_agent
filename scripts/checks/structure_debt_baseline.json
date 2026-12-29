@@ -63,7 +63,7 @@
     "agent/tools/web/web_search.py::_build_tavily_web_search_tool": 125,
     "context_engine/store/core.py::_persist_batch": 149,
     "context_engine/store/db.py::build_schema_v1": 182,
-    "fleet/__main__.py::main": 142,
+    "fleet/__main__.py::main": 128,
     "models/LLMs/auxiliary_llm/local_adapters.py::LocalToolBinder.bind_tools": 150,
     "models/STT_model/core.py::SenseVoiceSmall.inference": 149,
     "pub/func/transcript_repair.py::sanitize_tool_use_result_pairing": 175,
