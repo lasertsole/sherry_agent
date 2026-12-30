@@ -740,6 +740,7 @@
       "global": "全局"
     },
     "scopeEmpty": "该分组暂无标签页",
+    "selectSessionFirst": "请先选择会话",
     "recentClosed": "最近关闭的标签页",
     "recentClosedEmpty": "最近没有关闭的标签页",
     "i18n": "国际化",

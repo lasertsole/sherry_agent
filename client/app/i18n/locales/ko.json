@@ -740,6 +740,7 @@
       "global": "전역"
     },
     "scopeEmpty": "이 그룹에 탭이 없습니다",
+    "selectSessionFirst": "먼저 세션을 선택하세요",
     "recentClosed": "최근 닫은 탭",
     "recentClosedEmpty": "최근에 닫은 탭이 없습니다",
     "i18n": "국제화",

@@ -740,6 +740,7 @@
       "global": "Global"
     },
     "scopeEmpty": "No tabs in this group",
+    "selectSessionFirst": "Please select a session first",
     "recentClosed": "Recently closed tabs",
     "recentClosedEmpty": "No recently closed tabs",
     "i18n": "Language",

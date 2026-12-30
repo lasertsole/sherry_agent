@@ -149,6 +149,20 @@ describe('home/index.vue toolbar registry (integration, backend mocked)', () => 
     expect(bellIn('toolbar-left')).toBe(false);
   });
 
+  it('shows a select-session hint in the 当前会话 menu scope before a session is open', async () => {
+    const wrapper = mountHome();
+    await flushPromises();
+
+    await wrapper.get('button[title="菜单"]').trigger('click');
+    await wrapper.get('[data-test="settings-menu-scope-tab-session"]').trigger('click');
+    await flushPromises();
+
+    const empty = wrapper.get('[data-test="settings-menu-session-empty"]');
+    expect(empty.text()).toBe('请先选择会话');
+    expect(wrapper.find('[data-test="settings-menu-sessionPreset"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="settings-menu-highRiskGuard"]').exists()).toBe(false);
+  });
+
   it('keeps the theme switch out of the toolbar, only in the menu', async () => {
     const wrapper = mountHome();
     await flushPromises();

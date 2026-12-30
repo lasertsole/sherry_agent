@@ -740,6 +740,7 @@
       "global": "グローバル"
     },
     "scopeEmpty": "このグループにタブはありません",
+    "selectSessionFirst": "先にセッションを選択してください",
     "recentClosed": "最近閉じたタブ",
     "recentClosedEmpty": "最近閉じたタブはありません",
     "i18n": "国際化",

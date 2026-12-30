@@ -337,10 +337,8 @@
                   :name="theme" />{{ t(`workbench.${theme}`) }}
               </button>
             </div>
-            <!-- Scope tabs mirroring the right sidebar's "Current session" / "Global" pills.
-                 Both scopes share the same category vocabulary; Current session
-                 holds the session-scoped critical entries (preset role, high-risk
-                 guard) under the "Workspace" category. -->
+            <!-- Scope tabs mirroring the right sidebar's Current-session / Global pills;
+                 both share the category vocabulary, Current session holds the session-critical entries. -->
             <div
               class="mt-3 mb-1 flex w-fit shrink-0 items-center gap-0.5 rounded-full border border-solid border-gray-200/80 bg-gray-100/80 p-0.5 dark:border-gray-700/80 dark:bg-gray-800/80"
               data-test="settings-menu-scope-tabs">
@@ -407,8 +405,10 @@
               </template>
               <div
                 v-else
-                class="min-h-32"
-                data-test="settings-menu-session-empty" />
+                class="flex min-h-32 items-center justify-center text-sm text-gray-400 dark:text-gray-500"
+                data-test="settings-menu-session-empty">
+                {{ t('rightSidebar.selectSessionFirst') }}
+              </div>
             </template>
           </Dialog>
           <!-- Session main area: each session is rendered by [sid].vue. Using route.params.sid as
