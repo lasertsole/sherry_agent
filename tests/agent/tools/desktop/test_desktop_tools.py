@@ -268,5 +268,180 @@ async def test_pixel_linux_windows_and_focus(monkeypatch: pytest.MonkeyPatch) ->
     assert focused == [101]
     await backend.focus_app("Other Window", 102)
     assert focused[-1] == 102
+    await backend.focus_app("Other Window", 0)
+    assert focused[-1] == 101
+    with pytest.raises(ValueError, match="out of range"):
+        await backend.focus_app("Other Window", 9)
     with pytest.raises(ValueError, match="no window"):
         await backend.focus_app("Missing")
+    monkeypatch.setattr(pixel, "_x11_focus_window", lambda _window_id: False)
+    with pytest.raises(ValueError, match="could not focus"):
+        await backend.focus_app("Sherry Notes")
+
+
+def test_x11_window_title_variants() -> None:
+    from agent.tools.desktop.backends.pixel import _x11_window_title
+
+    class Display:
+        def intern_atom(self, name: str) -> str:
+            return name
+
+    class Prop:
+        def __init__(self, value: Any) -> None:
+            self.value = value
+
+    class Window:
+        def __init__(self, props: dict[str, Any], legacy: Any) -> None:
+            self.props = props
+            self.legacy = legacy
+
+        def get_full_property(self, atom: str, _type: Any) -> Any:
+            value = self.props.get(atom)
+            if isinstance(value, Exception):
+                raise value
+            return None if value is None else Prop(value)
+
+        def get_wm_name(self) -> Any:
+            if isinstance(self.legacy, Exception):
+                raise self.legacy
+            return self.legacy
+
+    display = Display()
+    assert (
+        _x11_window_title(display, Window({"_NET_WM_NAME": b" Sherry Notes "}, None))
+        == "Sherry Notes"
+    )
+    assert (
+        _x11_window_title(display, Window({"_NET_WM_NAME": "String Title"}, None)) == "String Title"
+    )
+    assert (
+        _x11_window_title(
+            display,
+            Window({"_NET_WM_NAME": None, "WM_NAME": b"Legacy"}, None),
+        )
+        == "Legacy"
+    )
+    assert (
+        _x11_window_title(
+            display,
+            Window({"_NET_WM_NAME": RuntimeError("bad")}, "WM Fallback"),
+        )
+        == "WM Fallback"
+    )
+    assert _x11_window_title(display, Window({}, RuntimeError("bad"))) == ""
+
+
+def test_x11_windows_and_focus_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
+    import Xlib.display
+    import Xlib.protocol.event
+    from types import SimpleNamespace
+
+    from agent.tools.desktop.backends import pixel
+
+    class FakeProp:
+        def __init__(self, value: Any) -> None:
+            self.value = value
+
+    class FakeWindow:
+        def __init__(self, window_id: int, title: Any = None, fail: bool = False) -> None:
+            self.id = window_id
+            self.title = title
+            self.fail = fail
+            self.raised = False
+            self.focus_args: tuple[Any, ...] = ()
+
+        def get_full_property(self, atom: str, _type: Any) -> Any:
+            if isinstance(self.title, Exception):
+                raise self.title
+            if atom != "_NET_WM_NAME":
+                return None
+            return FakeProp(self.title) if self.title is not None else None
+
+        def get_wm_name(self) -> Any:
+            if isinstance(self.title, Exception):
+                raise self.title
+            return self.title
+
+        def raise_window(self) -> None:
+            self.raised = True
+
+        def set_input_focus(self, revert: Any, when: Any) -> None:
+            self.focus_args = (revert, when)
+
+    class FakeRoot:
+        def __init__(self, client_list: Any, children: list[Any]) -> None:
+            self.client_list = client_list
+            self.children = children
+            self.sent: list[tuple[Any, Any]] = []
+
+        def get_full_property(self, _atom: str, _type: Any) -> Any:
+            return None if self.client_list is None else FakeProp(self.client_list)
+
+        def query_tree(self) -> Any:
+            return SimpleNamespace(children=self.children)
+
+        def send_event(self, message: Any, event_mask: Any) -> None:
+            self.sent.append((message, event_mask))
+
+    class FakeDisplay:
+        def __init__(self, client_list: Any, children: list[Any]) -> None:
+            self.root = FakeRoot(client_list, children)
+            self.windows = {
+                301: FakeWindow(301, b"Sherry"),
+                302: FakeWindow(302, None),
+            }
+            self.closed = False
+            self.syncs = 0
+            self.fail_create = False
+
+        def screen(self) -> Any:
+            return SimpleNamespace(root=self.root)
+
+        def intern_atom(self, name: str) -> str:
+            return name
+
+        def create_resource_object(self, _kind: str, window_id: int) -> Any:
+            if self.fail_create:
+                raise RuntimeError("window vanished")
+            if window_id not in self.windows:
+                raise RuntimeError("missing")
+            return self.windows[window_id]
+
+        def sync(self) -> None:
+            self.syncs += 1
+
+        def close(self) -> None:
+            self.closed = True
+
+    first_display = FakeDisplay([301, 302], [])
+    fallback_display = FakeDisplay(
+        None,
+        [SimpleNamespace(id=301), SimpleNamespace(id=302), SimpleNamespace(id=999)],
+    )
+    fallback_display.windows[302] = FakeWindow(302, RuntimeError("no title"))
+    focus_display = FakeDisplay([301], [])
+    failure_display = FakeDisplay([301], [])
+    failure_display.fail_create = True
+    displays = [first_display, fallback_display, focus_display, failure_display]
+
+    def make_display() -> FakeDisplay:
+        return displays.pop(0)
+
+    monkeypatch.setattr(Xlib.display, "Display", make_display)
+    monkeypatch.setattr(
+        Xlib.protocol.event,
+        "ClientMessage",
+        lambda **kwargs: SimpleNamespace(**kwargs),
+    )
+    assert pixel._x11_windows() == [(301, "Sherry")]
+    assert first_display.closed
+    assert pixel._x11_windows() == [(301, "Sherry")]
+    assert fallback_display.closed
+    assert pixel._x11_focus_window(301) is True
+    assert focus_display.closed
+    assert focus_display.syncs == 2
+    assert focus_display.windows[301].raised
+    assert len(focus_display.root.sent) == 1
+    assert pixel._x11_focus_window(301) is False
+    assert failure_display.closed
+    assert failure_display.syncs == 0
