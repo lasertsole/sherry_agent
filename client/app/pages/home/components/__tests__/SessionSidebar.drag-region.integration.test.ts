@@ -39,4 +39,15 @@ describe('SessionSidebar.vue — title-bar-height drag strip', () => {
     expect(wrapper.get('[data-test="sidebar-title-row"] button').classes()).toContain('z-30');
     wrapper.unmount();
   });
+
+  it('keeps the resize strip draggable without a decorative grip pill', async () => {
+    const wrapper = mount(SessionSidebar);
+    await flushPromises();
+
+    const resize = wrapper.get('[data-test="session-sidebar-resize"]');
+    expect(resize.classes()).toContain('cursor-col-resize');
+    expect(resize.classes()).toContain('w-1');
+    expect(resize.find('span').exists()).toBe(false);
+    wrapper.unmount();
+  });
 });

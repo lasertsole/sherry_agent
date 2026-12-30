@@ -9,9 +9,7 @@
       class="mb-3"
       @click="handleCreateSession"
       size="small" />
-    <!-- View mode + sort: workspace keeps the project grouping, timeline is a
-         flat list; sort picks the timestamp both modes order by. The two
-         group-wide buttons only exist in workspace (timeline has no headers). -->
+    <!-- View mode + sort: workspace groups by project, timeline is flat; group-wide buttons are workspace-only. -->
     <div class="mb-2 flex flex-wrap items-center gap-1">
       <SelectButton
         v-model="viewMode"
@@ -41,9 +39,7 @@
         severity="secondary"
         data-test="session-collapse-all"
         @click="collapseAllGroups" />
-      <!-- Sort is a compact glyph (ZCode parity): the two timestamp modes live
-           in a dropdown instead of a two-segment SelectButton, so the header
-           row stays narrow. The active mode carries the check icon. -->
+      <!-- Sort is a compact glyph: the two timestamp modes live in a dropdown so the header row stays narrow. -->
       <Button
         icon="pi pi-sort-alt"
         :title="t('history.sort')"
@@ -81,8 +77,7 @@
           { 'rotate-180': showSessionFilters }
         ]" />
     </div>
-    <!-- Keyword-only filter: the date-range control was removed with the
-         grouped single-line layout (ZCode parity). -->
+    <!-- Keyword-only filter: the date-range control was removed with the grouped layout. -->
     <div
       v-if="showSessionFilters"
       class="flex flex-col gap-2 mb-3">
@@ -100,70 +95,74 @@
         severity="secondary"
         @click="clearFilters" />
     </div>
-    <!-- Windowed, grouped session list: project headers and one-line rows share
-         the virtualizer so a collapsed group costs exactly one row. -->
-    <div
-      ref="sessionsScrollRef"
-      class="overflow-auto flex-1">
+    <!-- Windowed grouped list: bleed into the sidebar's right padding up to the
+         narrow resize handle so the custom scrollbar hugs the edge; rows keep pr-3. -->
+    <div class="relative flex min-h-0 flex-1 flex-col">
       <div
-        v-if="filteredHistoryList.length === 0"
-        class="flex items-center justify-center h-full w-full text-[#868686]">
-        {{ hasActiveFilters ? t('history.noSearchResults') : t('history.noSessions') }}
-      </div>
-      <div
-        v-else
-        class="relative w-full shrink-0"
-        :style="{ height: `${sessionTotalSize}px` }">
+        ref="sessionsScrollRef"
+        class="-mr-3 scrollbar-hide overflow-auto flex-1 pr-3"
+        data-test="session-list-scroll">
         <div
-          v-for="entry in sessionVisibleRows"
-          :key="String(entry.v.key)"
-          :ref="el => sessionVirtualizer.measureElement(el as HTMLElement)"
-          :data-index="entry.v.index"
-          class="absolute left-0 top-0 w-full"
-          :style="{ transform: `translateY(${entry.v.start}px)` }">
-          <!-- Project / pinned header (collapsible) -->
+          v-if="filteredHistoryList.length === 0"
+          class="flex items-center justify-center h-full w-full text-[#868686]">
+          {{ hasActiveFilters ? t('history.noSearchResults') : t('history.noSessions') }}
+        </div>
+        <div
+          v-else
+          class="relative w-full shrink-0"
+          :style="{ height: `${sessionTotalSize}px` }">
           <div
-            v-if="entry.row.kind === 'header'"
-            class="flex h-7 cursor-pointer select-none items-center gap-1 px-2 text-xs text-gray-500 dark:text-gray-400"
-            :data-test="`session-group-${entry.row.name}`"
-            role="button"
-            tabindex="0"
-            :aria-expanded="!entry.row.collapsed"
-            @click="toggleGroup(entry.row.groupKey)"
-            @keydown.enter.prevent="toggleGroup(entry.row.groupKey)"
-            @keydown.space.prevent="toggleGroup(entry.row.groupKey)">
-            <i
-              :class="entry.row.collapsed ? 'pi pi-chevron-right' : 'pi pi-chevron-down'"
-              class="text-[10px]" />
-            <span class="min-w-0 flex-1 truncate">{{ entry.row.name }}</span>
-            <span class="shrink-0 text-gray-400 dark:text-gray-500">{{ entry.row.count }}</span>
-          </div>
-          <!-- Single-line session row -->
-          <div
-            v-else
-            class="flex items-center gap-1"
-            :class="batchMode ? 'h-8' : ''">
-            <Checkbox
-              v-if="batchMode"
-              class="wb-session-check"
-              :model-value="selectedSessionIds.includes(entry.row.item.id)"
-              binary
-              :aria-label="entry.row.item.title"
-              @update:model-value="checked => toggleSessionSelection(sessionIdOf(entry.row), checked === true)" />
-            <HistoryItem
-              class="min-w-0 flex-1"
-              :history-record="entry.row.item"
-              :is-active="currentSessionId === entry.row.item.id"
-              :pinned="pinnedSessions.has(entry.row.item.id)"
-              @choose-session="handleToggleSession"
-              @context-menu="openSessionMenu" />
+            v-for="entry in sessionVisibleRows"
+            :key="String(entry.v.key)"
+            :ref="el => sessionVirtualizer.measureElement(el as HTMLElement)"
+            :data-index="entry.v.index"
+            class="absolute left-0 top-0 w-full"
+            :style="{ transform: `translateY(${entry.v.start}px)` }">
+            <!-- Project / pinned header (collapsible) -->
+            <div
+              v-if="entry.row.kind === 'header'"
+              class="flex h-7 cursor-pointer select-none items-center gap-1 px-2 text-xs text-gray-500 dark:text-gray-400"
+              :data-test="`session-group-${entry.row.name}`"
+              role="button"
+              tabindex="0"
+              :aria-expanded="!entry.row.collapsed"
+              @click="toggleGroup(entry.row.groupKey)"
+              @keydown.enter.prevent="toggleGroup(entry.row.groupKey)"
+              @keydown.space.prevent="toggleGroup(entry.row.groupKey)">
+              <i
+                :class="entry.row.collapsed ? 'pi pi-chevron-right' : 'pi pi-chevron-down'"
+                class="text-[10px]" />
+              <span class="min-w-0 flex-1 truncate">{{ entry.row.name }}</span>
+              <span class="shrink-0 text-gray-400 dark:text-gray-500">{{ entry.row.count }}</span>
+            </div>
+            <!-- Single-line session row -->
+            <div
+              v-else
+              class="flex items-center gap-1"
+              :class="batchMode ? 'h-8' : ''">
+              <Checkbox
+                v-if="batchMode"
+                class="wb-session-check"
+                :model-value="selectedSessionIds.includes(entry.row.item.id)"
+                binary
+                :aria-label="entry.row.item.title"
+                @update:model-value="checked => toggleSessionSelection(sessionIdOf(entry.row), checked === true)" />
+              <HistoryItem
+                class="min-w-0 flex-1"
+                :history-record="entry.row.item"
+                :is-active="currentSessionId === entry.row.item.id"
+                :pinned="pinnedSessions.has(entry.row.item.id)"
+                @choose-session="handleToggleSession"
+                @context-menu="openSessionMenu" />
+            </div>
           </div>
         </div>
       </div>
+      <EdgeScrollbar :scroll-el="sessionsScrollRef" />
     </div>
     <div
       v-if="!batchMode"
-      class="h-17 flex items-center justify-end gap-2">
+      class="h-9 flex items-center justify-end gap-2">
       <Button
         icon="pi pi-check-square"
         :label="t('history.batchMode')"
@@ -249,6 +248,7 @@
 </template>
 
 <script setup lang="ts">
+import EdgeScrollbar from './EdgeScrollbar.vue';
 import HistoryItem from '../HistoryItem.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';

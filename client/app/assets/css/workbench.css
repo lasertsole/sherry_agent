@@ -454,13 +454,6 @@ button:disabled {
 [data-test='session-list-panel'] .p-togglebutton-content {
   padding: 4px 9px;
 }
-[data-test='session-sidebar-resize'] span,
-[data-test='sidebar-resize'] span {
-  opacity: 0.2;
-}
-[data-test='session-sidebar-resize']:hover span {
-  opacity: 1;
-}
 [data-test='chat-column'] {
   container-name: conversation;
   container-type: inline-size;
