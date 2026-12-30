@@ -176,10 +176,6 @@ from .coordination import (
     CoordinationConfig as CoordinationConfig,
     COORDINATION as COORDINATION,
 )
-from .board import (
-    BoardConfig as BoardConfig,
-    BOARD as BOARD,
-)
 from .completion_judge import (
     CompletionJudgeConfig as CompletionJudgeConfig,
     COMPLETION_JUDGE as COMPLETION_JUDGE,

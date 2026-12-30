@@ -804,50 +804,6 @@
       "asserting": 3,
       "tests": 3
     },
-    "tests/agent/tools/board/test_board_access.py": {
-      "asserting": 2,
-      "tests": 2
-    },
-    "tests/agent/tools/board/test_board_artifacts.py": {
-      "asserting": 3,
-      "tests": 3
-    },
-    "tests/agent/tools/board/test_board_context.py": {
-      "asserting": 4,
-      "tests": 4
-    },
-    "tests/agent/tools/board/test_board_coordination_boundary.py": {
-      "asserting": 1,
-      "tests": 1
-    },
-    "tests/agent/tools/board/test_board_scope.py": {
-      "asserting": 2,
-      "tests": 2
-    },
-    "tests/agent/tools/board/test_board_tools.py": {
-      "asserting": 3,
-      "tests": 3
-    },
-    "tests/agent/tools/board/test_dispatcher.py": {
-      "asserting": 6,
-      "tests": 6
-    },
-    "tests/agent/tools/board/test_spawn_bridge.py": {
-      "asserting": 3,
-      "tests": 3
-    },
-    "tests/agent/tools/board/test_store_sqlite.py": {
-      "asserting": 5,
-      "tests": 5
-    },
-    "tests/agent/tools/board/test_sweeper_integration.py": {
-      "asserting": 2,
-      "tests": 2
-    },
-    "tests/agent/tools/board/test_workflow.py": {
-      "asserting": 4,
-      "tests": 4
-    },
     "tests/agent/tools/code_intel/ast_grep/test_ast_grep_e2e.py": {
       "asserting": 6,
       "tests": 6

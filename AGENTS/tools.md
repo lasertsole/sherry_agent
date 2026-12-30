@@ -681,7 +681,7 @@ module is logged and skipped, never blocks the rest.
   wasmtime 51 (it forwards to WAT parsing — construct `Module(engine, bytes)`);
   treating WASI config stdio/env/argv as methods (they are set-only
   properties); adding a config TypedDict without syncing the 4-language
-  registry counts (94 → 95) and AGENTS counts; forgetting that
+  registry counts (95 → 96) and AGENTS counts; forgetting that
   `handle_tool_error=True` turns `ToolException` into an error string, not a
   raised exception.
 

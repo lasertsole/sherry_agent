@@ -62,7 +62,7 @@ from .plan import (
     resolve_run_timeout_for_requester,
 )
 from .text_helpers import normalize_subagent_task_name
-from .board_binding import resolve_board_binding, stamp_spawn_context
+from .context import stamp_spawn_context
 from .request import SpawnRequest
 from .system_prompt import SubagentPromptContext, build_subagent_system_prompt_from_context
 from .text_helpers import build_subagent_initial_user_message
@@ -878,7 +878,6 @@ async def _register_spawn_run(state: _SpawnState) -> SpawnResult | None:
         requester_session_key, request.run_timeout_seconds
     )
     fork_from_session_key = (request.fork_from_session_key or "").strip() or None
-    board_id, board_task_id = resolve_board_binding(request, requester_session_key)
 
     run = register_run(
         child_session_key=child_session_key,
@@ -916,8 +915,6 @@ async def _register_spawn_run(state: _SpawnState) -> SpawnResult | None:
         wake_on_descendant_settle=True,  # auto-resume parent when child tree settles
         expert_id=request.expert_id,
         team_id=_resolve_requester_team_id(requester_session_key),
-        board_id=board_id,
-        board_task_id=board_task_id,
         chain_id=request.chain_id,
         chain_position=request.chain_position,
         fork_from_session_key=fork_from_session_key,

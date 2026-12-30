@@ -12,7 +12,7 @@ from runtime.event_wait import WakeSubscription
 from ..config import get_config
 from ..types.registry import ExecutionStatus
 from .completion_events import subscribe_run_terminal, unsubscribe_run_terminal
-from .sweep_hooks import sweep_board_queue, sweep_taskflow_watchdog
+from .sweep_hooks import sweep_taskflow_watchdog
 
 _backoff: PeriodicBackoff | None = None
 
@@ -280,8 +280,6 @@ async def _do_sweep() -> None:
     stale_workspaces = sweep_stale_isolated_workspaces()
     if stale_workspaces > 0:
         logger.info("Sweeper cleaned {} stale isolated workspace(s)", stale_workspaces)
-
-    await sweep_board_queue()
 
 
 async def _fail_dead_dispatched_steps() -> int:

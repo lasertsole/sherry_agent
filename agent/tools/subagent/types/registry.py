@@ -200,10 +200,6 @@ class SubagentRunRecord(BaseModel):
     #: blob persisted to subagent_runs, so no schema migration is needed.
     expert_id: str | None = None
     team_id: str | None = None
-    #: Optional board queue binding (set by board dispatcher or inherited).
-    board_id: str | None = None
-    board_task_id: str | None = None
-
     # ------------------------------------------------------------------
     # Restart shaping (2026-11-09 audit M17: the record owns its own data)
     # ------------------------------------------------------------------

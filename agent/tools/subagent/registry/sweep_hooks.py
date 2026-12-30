@@ -15,15 +15,3 @@ async def sweep_taskflow_watchdog() -> None:
             logger.info("Sweeper: TaskFlow watchdog {}", watchdog)
     except Exception:  # noqa: BLE001 - watchdog is best-effort, never blocks a sweep
         logger.debug("TaskFlow watchdog sweep skipped", exc_info=True)
-
-
-async def sweep_board_queue() -> None:
-    """Reconcile linked board runs/flows and dispatch ready queued tasks."""
-    try:
-        from agent.tools.board.dispatcher import process_board_queue
-
-        board_stats = await process_board_queue()
-        if board_stats.get("dispatched"):
-            logger.info("Sweeper: board queue {}", board_stats)
-    except Exception:  # noqa: BLE001 - board queue is best-effort in the sweep
-        logger.debug("Sweeper: board queue hook skipped", exc_info=True)

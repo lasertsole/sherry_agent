@@ -295,7 +295,7 @@
 ### 12.1 最新代码实际生效情况
 
 - **TaskFlow 线性链与 rollover 生效**：两个 step 共享 `chain_id=chain:step-1`（`step-1` head、`step-2` tail）；`step-2` 因累计 session 输入超过 `chain_max_tokens=5M` 走 rollover，新起 child session `140040a5…`，原 head session `436efb4a…` 记入 `chain_retired_session_keys`，flow 正常 `done`（`terminal_reason=completed`）。
-- **新增看板队列/跨卡共享未触发**：main 与 subagent 均无 `board_*` 工具调用；sandbox `stores/registry.db` 无 `kanban_tasks`/`kanban_events`/`kanban_dependencies`/`task_attachments` 表；两个 `subagent_runs` 的 `board_id`/`board_task_id` 均为 `None`。本题走常规 TaskFlow + Todo + Subagent 路径，不能用于评价 Board Dispatcher/跨卡功能；需要在显式创建并派发 board task 的单独场景中验证。
+- **新增看板队列/跨卡共享未触发**：main 与 subagent 均无 `board_*` 工具调用；sandbox `stores/registry.db` 无 `kanban_tasks`/`kanban_events`/`kanban_dependencies`/`task_attachments` 表；两个 `subagent_runs` 的 `board_id`/`board_task_id` 均为 `None`。本题走常规 TaskFlow + Todo + Subagent 路径，不能用于评价 Board Dispatcher/跨卡功能；需要在显式创建并派发 board task 的单独场景中验证。（注：看板队列与跨卡共享功能已于 2026-12-30 整体移除，此条仅保留历史记录。）
 - **其他运行事实**：`verify_phase1=0`、`taskflow_finish=0` 失败；main 端 0 次拦截，child 端有 `terminal_write_blocked`（echo/printf/rm）与 `grep_blocked` 拦截，最终仍 37/37 F2P；experience extraction 触发并产出 auto skill（`cliffy-command-notes`）。
 
 

@@ -3,7 +3,6 @@ import server.trigger.http.auth  # noqa: F401  (side-effect route registration)
 import server.trigger.http.messages
 import server.trigger.http.media
 import server.trigger.http.artifacts  # noqa: F401  (side-effect route registration)
-import server.trigger.http.board  # noqa: F401  (side-effect route registration)
 import server.trigger.http.workplace
 import server.trigger.http.image
 import server.trigger.http.upload_chunked  # noqa: F401  (side-effect route registration)

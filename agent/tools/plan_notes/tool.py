@@ -293,8 +293,8 @@ class _NotesInspectTool(BaseTool):
         "action='read' reads a file (supports line ranges, negative = from end); "
         "action='search' searches all notes for text; "
         "action='list' lists notes files (supports sorting). "
-        "Notes are private per-session state; use board_show/board_comment for cross-card "
-        "handoff and peers_findings for project-level findings when available."
+        "Notes are private per-session state; use peers_findings for project-level "
+        "findings when available."
     )
     args_schema: ArgsSchema | None = NotesInspectInput
     _session_id: str = PrivateAttr(default="")
