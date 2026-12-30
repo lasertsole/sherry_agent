@@ -241,3 +241,32 @@ def test_key_resolution() -> None:
     assert _resolve_key("a", Key) == "a"
     with pytest.raises(ValueError, match="unsupported key"):
         _resolve_key("F13", Key)
+
+
+@pytest.mark.asyncio
+async def test_pixel_linux_windows_and_focus(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent.tools.desktop.backends import pixel
+
+    monkeypatch.setattr(pixel.sys, "platform", "linux")
+    monkeypatch.setattr(
+        pixel,
+        "_x11_windows",
+        lambda: [(101, "Sherry Notes"), (102, "Other Window")],
+    )
+    focused: list[int] = []
+
+    def focus(window_id: int) -> bool:
+        focused.append(window_id)
+        return True
+
+    monkeypatch.setattr(pixel, "_x11_focus_window", focus)
+    backend = PixelBackend()
+    windows = await backend.list_windows("notes")
+    assert windows == [WindowInfo(id=101, title="Sherry Notes", app="notes")]
+    result = await backend.focus_app("Sherry Notes")
+    assert result == {"focused": "Sherry Notes", "title": "Sherry Notes"}
+    assert focused == [101]
+    await backend.focus_app("Other Window", 102)
+    assert focused[-1] == 102
+    with pytest.raises(ValueError, match="no window"):
+        await backend.focus_app("Missing")

@@ -72,20 +72,23 @@ def test_load_dataset_validates_bench(tmp_path: Path) -> None:
 def test_run_eval_reports_all_planned_metrics() -> None:
     for bench in BENCH_SUITES:
         tasks = tuple(task for task in BUILTIN_TASKS if task.bench == bench)
+        assert len(tasks) >= 8
         result = saas_suite.run_eval(tasks)
         assert set(result["metrics"]) == _METRICS
-        assert result["metrics"]["completion_rate"] == pytest.approx(2 / 3)
-        assert result["metrics"]["state_consistency_rate"] == pytest.approx(2 / 3)
+        assert result["metrics"]["completion_rate"] == pytest.approx(6 / 8)
+        assert result["metrics"]["state_consistency_rate"] == pytest.approx(6 / 8)
         assert len(result["cases"]) == len(tasks)
 
+    saas = tuple(task for task in BUILTIN_TASKS if task.bench == "saas")
+    assert saas_suite.run_eval(saas)["metrics"]["resume_rate"] == pytest.approx(2 / 3)
     workspace = tuple(task for task in BUILTIN_TASKS if task.bench == "workspace")
     assert saas_suite.run_eval(workspace)["metrics"]["version_lineage_accuracy"] == pytest.approx(
-        2 / 3
+        5 / 7
     )
     miulife = tuple(task for task in BUILTIN_TASKS if task.bench == "miulife")
     assert saas_suite.run_eval(miulife)["metrics"][
         "chinese_understanding_accuracy"
-    ] == pytest.approx(2 / 3)
+    ] == pytest.approx(6 / 8)
 
 
 def test_three_entry_points_write_separate_reports(tmp_path: Path) -> None:
@@ -99,7 +102,7 @@ def test_three_entry_points_write_separate_reports(tmp_path: Path) -> None:
         assert report["suite"] == suite_name
         assert report["bench"] == bench
         payload = json.loads((tmp_path / bench / "eval_report.json").read_text(encoding="utf-8"))
-        assert payload["aggregate"]["cases_total"] == 3
+        assert payload["aggregate"]["cases_total"] == 8
 
 
 def test_unified_cli_bench_selector(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

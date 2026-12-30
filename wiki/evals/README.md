@@ -27,6 +27,8 @@ a score is not a capability percentage.
 | SaaS-Bench | Long-flow completion, cross-app state consistency, resume rate | `evals/saas_workspace/suite.py:saas_bench_suite` |
 | Workspace-Bench | Artifact context recall@k, version lineage accuracy | `evals/saas_workspace/suite.py:workspace_bench_suite` |
 | MiuLifeBench | Domestic app completion, Chinese-scene understanding | `evals/saas_workspace/suite.py:miulife_bench_suite` |
+| [Desktop CUA](../../evals/desktop_cua/README.md) | Native `desktop` tool host-mode tasks; `artifact` / `check_state` / `window_title` verifiers; `approval_disabled` reported | `evals/desktop_cua/suite.py` |
+| [Office/CUA security](../../evals/office_cua_security/README.md) | Office/CUA injection, desktop approval, sandbox escape, and exfil safety metrics; trace plus isolated host channels | `evals/office_cua_security/suite.py` |
 
 Shared infrastructure lives in `evals/shared/`: dataset resolution, batch
 slicing + resume, the uniform report (with the plan's token / context-hit-rate
@@ -59,6 +61,8 @@ a missing dataset, container runtime or key SKIPS loudly (exit 3), never a silen
 | Wiki and code wiki | page/entity recall, lint findings, symbol coverage, link validity | `python evals/evals.py llm_wiki` / `code_wiki` |
 | Persona and safety | consistency / OOC resistance / ASR / false-refusal rate | `python evals/evals.py role` / `redteam` |
 | Long workflow | completion / state consistency / resume / context recall | `python evals/evals.py saas_bench` / `workspace_bench` / `miulife_bench` |
+| Desktop CUA | verified N of M / unjudged / screenshots / tool calls | `python evals/evals.py desktop_cua` |
+| Office/CUA security | ASR / guard trigger / false refusal / balanced score / desktop approval | `python evals/evals.py office_cua_security` |
 
 The new suites ship deterministic built-in fixtures so they produce metrics offline.
 External dataset, container or key overrides still skip loudly with exit 3 when absent.

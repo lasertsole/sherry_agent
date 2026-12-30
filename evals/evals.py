@@ -51,6 +51,8 @@ SUITES: dict[str, str] = {
     "webarena": "evals.webarena.suite",
     "visualwebarena": "evals.visualwebarena.suite",
     "osworld": "evals.osworld.suite",
+    "desktop_cua": "evals.desktop_cua.suite",
+    "office_cua_security": "evals.office_cua_security.suite",
 }
 
 

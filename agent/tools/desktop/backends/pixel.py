@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import sys
 from typing import Any
 
 from .base import AppInfo, DesktopBackend, WindowInfo
@@ -73,6 +74,82 @@ def _pygetwindow() -> Any:
     return pygetwindow
 
 
+def _x11_window_title(display: Any, window: Any) -> str:
+    """Best-effort X11 title: EWMH UTF-8 name, legacy WM_NAME, then Xlib."""
+    from Xlib import X
+
+    for atom_name in ("_NET_WM_NAME", "WM_NAME"):
+        try:
+            atom = display.intern_atom(atom_name)
+            prop = window.get_full_property(atom, X.AnyPropertyType)
+            if prop is None or not prop.value:
+                continue
+            value = prop.value
+            if isinstance(value, bytes):
+                return value.decode("utf-8", "replace").strip()
+            return str(value).strip()
+        except Exception:  # noqa: BLE001 - one malformed window must not fail the scan
+            continue
+    try:
+        return str(window.get_wm_name() or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _x11_windows() -> list[tuple[int, str]]:
+    """All top-level X11 windows with a non-empty title, as (id, title)."""
+    from Xlib import X, display
+
+    connection = display.Display()
+    try:
+        root = connection.screen().root
+        prop = root.get_full_property(connection.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType)
+        ids = [int(value) for value in prop.value] if prop is not None and prop.value else []
+        if not ids:
+            ids = [int(child.id) for child in root.query_tree().children]
+        windows: list[tuple[int, str]] = []
+        for window_id in ids:
+            try:
+                window = connection.create_resource_object("window", window_id)
+                title = _x11_window_title(connection, window)
+            except Exception:  # noqa: BLE001 - the window can vanish mid-scan
+                continue
+            if title:
+                windows.append((window_id, title))
+        return windows
+    finally:
+        connection.close()
+
+
+def _x11_focus_window(window_id: int) -> bool:
+    """Raise and focus one X11 window through EWMH plus direct input focus."""
+    from Xlib import X, display
+    from Xlib.protocol import event
+
+    connection = display.Display()
+    try:
+        window = connection.create_resource_object("window", int(window_id))
+        root = connection.screen().root
+        window.raise_window()
+        message = event.ClientMessage(
+            window=window,
+            client_type=connection.intern_atom("_NET_ACTIVE_WINDOW"),
+            data=(32, [1, X.CurrentTime, 0, 0, 0]),
+        )
+        root.send_event(
+            message,
+            event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask,
+        )
+        connection.sync()
+        window.set_input_focus(X.RevertToParent, X.CurrentTime)
+        connection.sync()
+        return True
+    except Exception:  # noqa: BLE001 - surface an actionable error to the caller
+        return False
+    finally:
+        connection.close()
+
+
 def _resolve_key(key: str, key_class: Any) -> Any:
     name = str(key).strip().lower()
     attr = _KEY_NAMES.get(name)
@@ -125,6 +202,13 @@ class PixelBackend(DesktopBackend):
 
     async def list_windows(self, app: str) -> list[WindowInfo]:
         def work() -> list[WindowInfo]:
+            if sys.platform.startswith("linux"):
+                wanted = str(app).strip().lower()
+                return [
+                    WindowInfo(id=window_id, title=title, app=app)
+                    for window_id, title in _x11_windows()
+                    if not wanted or wanted in title.lower()
+                ]
             windows = _pygetwindow().getWindowsWithTitle(app)
             return [WindowInfo(id=i, title=w.title, app=app) for i, w in enumerate(windows)]
 
@@ -230,6 +314,28 @@ class PixelBackend(DesktopBackend):
 
     async def focus_app(self, app: str, window_id: int | str | None = None) -> dict:
         def work() -> dict:
+            if sys.platform.startswith("linux"):
+                wanted = str(app).strip().lower()
+                windows = _x11_windows()
+                matches = [
+                    (wid, title) for wid, title in windows if not wanted or wanted in title.lower()
+                ]
+                if not matches:
+                    raise ValueError(f"no window titled {app!r}")
+                target = matches[0]
+                if window_id is not None:
+                    wanted_id = str(window_id)
+                    by_id = next((item for item in windows if str(item[0]) == wanted_id), None)
+                    if by_id is not None:
+                        target = by_id
+                    else:
+                        try:
+                            target = windows[int(window_id)]
+                        except (ValueError, IndexError) as exc:
+                            raise ValueError(f"window_id {window_id!r} is out of range") from exc
+                if not _x11_focus_window(target[0]):
+                    raise ValueError(f"could not focus window {target[0]}: {target[1]!r}")
+                return {"focused": app, "title": target[1]}
             windows = _pygetwindow().getWindowsWithTitle(app)
             if not windows:
                 raise ValueError(f"no window titled {app!r}")

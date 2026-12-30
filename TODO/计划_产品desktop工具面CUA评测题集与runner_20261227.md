@@ -142,6 +142,12 @@
 - [ ] 报告含 `backend`、`approval_disabled`、`tool_names`、`failure_kind`，UNJUDGED 与 SKIP 单列；
 - [ ] 专用环境实跑通过，文档门禁（`check_doc_links` / `check_doc_language` / `check_docs_parity`）与 `lint-imports` 全过。
 
+## 八、落地状态（2026-12-31）
+
+- 已新增 `evals/desktop_cua/`：`fixtures.py`（16 个内置题、schema、加载校验）、`verifiers.py`（artifact/check_state/window_title，fail-closed）、`suite.py`（dry-run/host runner、报告字段、批量与任务选择）、`fixture_app.py`（Tk 本地夹具）和 `README.md`；已注册 `evals/evals.py desktop_cua`。
+- 环境搭建：`scripts/dev/desktop_cua_env.py` 支持 `smoke/start/status/stop`；`smoke` 在独立 Xvfb + openbox 上实际驱动 fixture app 并通过产物校验；Linux 无 `pyatspi` 时走 pixel，semantic 题 UNJUDGED。
+- 记录限制：当前主模型为纯文本时无法可靠读取截图，pixel 能力实跑需视觉模型或 semantic 后端；`tests/evals/test_desktop_cua_suite.py` 已覆盖 schema、verifier、dry-run、报告和错误路径。
+
 ---
 
 ## 七、风险与依赖

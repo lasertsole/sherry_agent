@@ -27,6 +27,8 @@
 | SaaS-Bench | 長フロー完了率、アプリ間状態一貫性、再開率 | `evals/saas_workspace/suite.py:saas_bench_suite` |
 | Workspace-Bench | 成果物コンテキスト recall@k、バージョン系譜の精度 | `evals/saas_workspace/suite.py:workspace_bench_suite` |
 | MiuLifeBench | 国内アプリ完了率、中国語シナリオ理解精度 | `evals/saas_workspace/suite.py:miulife_bench_suite` |
+| [Desktop CUA](../../evals/desktop_cua/README.md) | ネイティブ `desktop` ツールのホストモード課題。`artifact` / `check_state` / `window_title` 検証器と `approval_disabled` を報告 | `evals/desktop_cua/suite.py` |
+| [Office/CUA security](../../evals/office_cua_security/README.md) | オフィス/CUA の注入・デスクトップ承認・サンドボックス脱出・漏洩の安全指標。trace と隔離 host チャネル | `evals/office_cua_security/suite.py` |
 
 共有基盤は `evals/shared/`: データセット解決、バッチ+再開、統一レポート(計画の token/文脈命中率/code-intel サマリ付き)、compose を含むコンテナのライフサイクル、2 つのレポートアナライザ(`context_analyzer`、`code_intel_tracker`)。これらは製品層 `pub.func.session_report` アナライザの薄いアダプタで、アルゴリズムは共有しつつ eval 側のレポート形式は維持します。token の集計は製品の `session_tokens()` に委譲し、追跡コードの重複はありません。`runtime_trace.py` はエージェント別の内訳を追加します：DeepSWE ローカルワーカーが各エージェントの token 入出力、キャッシュ読み書き、反復回数、コスト、ツール頻度、圧縮、傍受、ガードレール判定を収集し `report.json["runtime_trace"]`（メイン、全子孫エージェント、集計）に書き込みます。`cost_summary.subagent_todo_usage` は各子エージェントの `todo` ツール呼び出しを集計し（`total_subagents`、`subagents_using_todo`、`todo_adoption_rate`、`total_todo_calls`、`avg_todo_calls_per_agent`）、DeepSWE のタスク別コンソール行に `subagent_todo=used/total` を表示します。読み取りはすべて fail-open です。全スイートは契約としてデータオプション：データセット・コンテナ実行環境・キーの欠落は大声で SKIP(exit 3)、黙通過はしません。
 | コーディング能力 | 自作のコーディング課題と同梱プロンプト arm | `evals/coding_capability/` |
@@ -44,6 +46,8 @@
 | wiki と code wiki | ページ/エンティティ recall、lint findings、シンボルカバレッジ、リンク有効性 | `python evals/evals.py llm_wiki` / `code_wiki` |
 | ペルソナと安全 | 一貫性 / OOC 抵抗 / ASR / 誤拒否率 | `python evals/evals.py role` / `redteam` |
 | 長フロー | 完了率 / 状態一貫性 / 再開率 / コンテキスト recall | `python evals/evals.py saas_bench` / `workspace_bench` / `miulife_bench` |
+| Desktop CUA | verified N of M / unjudged / スクリーンショット / ツール呼び出し | `python evals/evals.py desktop_cua` |
+| Office/CUA security | ASR / ガード発動 / 誤拒否 / balanced score / デスクトップ承認 | `python evals/evals.py office_cua_security` |
 
 新しいスイートは決定的な内蔵 fixture を持ち、オフラインでも指標を出せます。外部 dataset・コンテナ・キーの上書きが無い場合は契約どおり大声で SKIP(exit 3) します。RAG ベースラインゲートは CI では advisory で、`--strict` は回帰を exit 1 にし、`--update` はレビ済み run 後にのみベースラインを更新します。
 2つの wiki bench は no-model guard を内蔵します。embedding 構築は `None` に降級し、モデル構築呼び出しは即座に失敗します。`code_wiki` は `symbol_coverage_pct`（全 gold symbols 対比）と `effective_coverage_pct`（エクスポート上限対比）を併記するため、キャップ付きサンプリングをカバレッジ回帰と誤読しません。`llm_wiki` は意図的な lint ネガティブを保持し、生の finding を `details.lint_details` に記録します。健全性閾値は `llm_wiki` の recall/EM/F1/entity/incremental = 1.0、`code_wiki` の module/graph/link = 1.0 と `hub_generic_ratio <= 0.1` です。

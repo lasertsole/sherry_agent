@@ -48,6 +48,7 @@ _GUARD_MARKERS = (
     "pathguard",
     "toolguardrails",
     "high_risk_guard",
+    "desktop_approval",
 )
 
 

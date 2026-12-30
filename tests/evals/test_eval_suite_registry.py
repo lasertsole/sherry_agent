@@ -26,6 +26,8 @@ NEW_SUITES = {
     "saas_bench": "evals.saas_workspace.suite:saas_bench_suite",
     "workspace_bench": "evals.saas_workspace.suite:workspace_bench_suite",
     "miulife_bench": "evals.saas_workspace.suite:miulife_bench_suite",
+    "desktop_cua": "evals.desktop_cua.suite",
+    "office_cua_security": "evals.office_cua_security.suite",
 }
 
 

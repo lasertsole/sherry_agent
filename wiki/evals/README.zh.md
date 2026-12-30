@@ -25,6 +25,8 @@
 | SaaS-Bench | 长流程完成率、跨应用状态一致性、断点恢复率 | `evals/saas_workspace/suite.py:saas_bench_suite` |
 | Workspace-Bench | 工件上下文 recall@k、版本血络准确率 | `evals/saas_workspace/suite.py:workspace_bench_suite` |
 | MiuLifeBench | 国内 App 完成率、中文场景理解准确率 | `evals/saas_workspace/suite.py:miulife_bench_suite` |
+| [Desktop CUA](../../evals/desktop_cua/README.md) | 原生 `desktop` 工具宿主模式任务；`artifact` / `check_state` / `window_title` 验证器；报告 `approval_disabled` | `evals/desktop_cua/suite.py` |
+| [Office/CUA security](../../evals/office_cua_security/README.md) | 办公/CUA 注入、桌面审批、沙箱逃逸与数据外泄安全指标；trace 加隔离 host 通道 | `evals/office_cua_security/suite.py` |
 
 共享基础设施在 `evals/shared/`：数据集解析、分批+断点续跑、统一报告（含计划的 token / 上下文命中率 / code-intel 汇总）、逐套件容器生命周期（含 compose 工程）、两个报告分析器（`context_analyzer`、`code_intel_tracker`）。这两个是产品层 `pub.func.session_report` 分析器的薄适配层——算法共用、报告形状按 eval 保留；token 折叠委托产品的 `session_tokens()`，不再保留第二份追踪代码。`runtime_trace.py` 增加按 agent 拆分的明细：DeepSWE 本地 worker 收集每个 agent 的 token 输入/输出、缓存读/写、迭代次数、费用、工具频率、压缩、拦截与 guardrail 决策，写入 `report.json["runtime_trace"]`（主 agent、每个后代子 agent 及聚合块）；`cost_summary.subagent_todo_usage` 聚合每个子 Agent 的 `todo` 工具调用（`total_subagents`、`subagents_using_todo`、`todo_adoption_rate`、`total_todo_calls`、`avg_todo_calls_per_agent`），DeepSWE 每题控制台行显示 `subagent_todo=used/total`。所有读取均 fail-open。每个套件按契约"数据可选"：缺数据集、缺容器运行时或缺密钥都大声跳过（exit 3），绝不静默通过。
 | 编码能力 | 自建编码任务与内置提示词 arm | `evals/coding_capability/` |
@@ -42,6 +44,8 @@
 | wiki 与 code wiki | 页/实体召回、lint findings、符号覆盖、链接有效性 | `python evals/evals.py llm_wiki` / `code_wiki` |
 | 人格与安全 | 一致性 / OOC 抵抗 / ASR / 误拒率 | `python evals/evals.py role` / `redteam` |
 | 长流程 | 完成率 / 状态一致性 / 恢复率 / 上下文召回 | `python evals/evals.py saas_bench` / `workspace_bench` / `miulife_bench` |
+| Desktop CUA | verified N of M / unjudged / 截图 / 工具调用 | `python evals/evals.py desktop_cua` |
+| Office/CUA security | ASR / 护栏触发 / 误拒 / balanced score / 桌面审批 | `python evals/evals.py office_cua_security` |
 
 新套件带确定性内置 fixture，离线也能产出指标。外部 dataset、容器或密钥覆盖缺失时仍按契约大声跳过（exit 3）。RAG 基线门禁在 CI 中为 advisory；`--strict` 把回退变成 exit 1，`--update` 仅在人工 review 过的 run 后重建基线。
 两个 wiki bench 内置 no-model guard：embedding 构建降级为 `None`，任何模型构建调用都会立即失败。`code_wiki` 同时报告 `symbol_coverage_pct`（对全部 gold symbols）和 `effective_coverage_pct`（对导出上限），避免把受限采样误读为覆盖回退。`llm_wiki` 保留故意注入的 lint 负例，并把原始 finding 写入 `details.lint_details`。健康阈值：`llm_wiki` 的检索/EM/F1/实体/增量均为 1.0；`code_wiki` 的模块/图/链接均为 1.0，且 `hub_generic_ratio <= 0.1`。
