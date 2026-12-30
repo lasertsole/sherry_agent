@@ -13,9 +13,20 @@
     :inert="collapsed"
     @keydown.esc="closeDrawer"
     data-test="session-sidebar">
+    <!-- Desktop window drag region flush with the custom title bar.
+         The left column is full height, so its top `TITLEBAR_HEIGHT` px must
+         also drag the window — otherwise the top-left corner of the title bar
+         feels dead compared to a system title bar (TitleBar.vue starts at the
+         left column's right edge). The narrow-screen back button and the resize
+         handle sit above this strip so they stay clickable. -->
+    <div
+      class="absolute left-0 right-2 top-0 z-20"
+      :style="{ height: TITLEBAR_HEIGHT_CSS }"
+      data-tauri-drag-region
+      data-test="sidebar-drag-region" />
     <div
       v-if="!collapsed && extraWidth <= 0"
-      class="group absolute right-0 top-0 z-10 flex h-full w-2 items-center justify-center cursor-col-resize"
+      class="group absolute right-0 top-0 z-30 flex h-full w-2 items-center justify-center cursor-col-resize"
       :class="{ 'bg-gray-400/20': resizing }"
       role="separator"
       aria-orientation="vertical"
@@ -37,7 +48,7 @@
         <span class="truncate">{{ t('chatBox.defaultAiName') }}</span>
         <button
           type="button"
-          class="wb-nav-back"
+          class="wb-nav-back relative z-30"
           :aria-label="t('workbench.back')"
           @click="collapsed = true">
           <WorkbenchIcon name="back" />
@@ -145,6 +156,7 @@ import { useSidebarWidthStore } from '@/stores/sidebar-width';
 import { useNavStore, type NavItem } from '@/stores/nav';
 import WorkbenchIcon from '~/components/WorkbenchIcon.vue';
 import { workbenchIcons } from '~/common/workbench-icons';
+import { TITLEBAR_HEIGHT_CSS } from '~/common/titlebar';
 import NavIcon from './nav/NavIcon.vue';
 import NotImplementedPanel from '@/components/NotImplementedPanel.vue';
 
