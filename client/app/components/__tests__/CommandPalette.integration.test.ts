@@ -20,9 +20,6 @@ vi.mock('~/composables/use-command-history', () => history);
 const skillsBridge = vi.hoisted(() => ({ listSkills: vi.fn(async () => ({ skills: [] })) }));
 vi.mock('~/composables/bridge/skills', () => skillsBridge);
 
-const messages = vi.hoisted(() => ({ getSessionList: vi.fn(async () => []) }));
-vi.mock('~/composables/messages', () => messages);
-
 /**
  * A passthrough Dialog: the palette's own logic (not PrimeVue's visibility) is
  * under test, so the slot always renders and `show`/`hide` are emitted by hand.
@@ -86,7 +83,6 @@ describe('CommandPalette', () => {
     history.recordCommandHistory.mockClear();
     history.recentCommandHistory.mockReset().mockResolvedValue([]);
     skillsBridge.listSkills.mockReset().mockResolvedValue({ skills: [] });
-    messages.getSessionList.mockReset().mockResolvedValue([]);
   });
 
   it('renders one row per registered command, grouped by section', () => {
@@ -289,14 +285,10 @@ describe('CommandPalette', () => {
     expect(beta.handler).toHaveBeenCalledTimes(1);
   });
 
-  it('pulls skills and sessions on open and routes a skill row to the skill tab', async () => {
+  it('pulls skills on open and routes a skill row to the skill tab, without session records', async () => {
     skillsBridge.listSkills.mockResolvedValue({
       skills: [{ name: 'pdf-tools', description: 'PDF 处理', category: 'docs' }]
     });
-    messages.getSessionList.mockResolvedValue([
-      { id: 'sid-1', title: '会话一' },
-      { id: 'sid-2', title: '会话二' }
-    ]);
 
     const wrapper = mountPalette();
     wrapper.findComponent({ name: 'Dialog' }).vm.$emit('show');
@@ -309,12 +301,9 @@ describe('CommandPalette', () => {
     await rows[0]!.trigger('click');
     expect(wrapper.emitted('open-tab')).toEqual([['skills']]);
 
-    // Sessions joined the registry too (one dynamic list): the id is a keyword,
-    // so a session can be found by title OR by id.
-    await type(wrapper, 'sid-2');
-    const sessionRows = wrapper.findAll('[data-command-id]');
-    expect(sessionRows.map(row => row.attributes('data-command-id'))).toEqual(['session.switch.sid-2']);
-    await sessionRows[0]!.trigger('click');
-    expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false]);
+    // Session records are deliberately excluded: an empty query lists only
+    // registered commands (static + skills), never `session.switch.*` rows.
+    await type(wrapper, '');
+    expect(wrapper.findAll('[data-command-id^="session.switch."]')).toHaveLength(0);
   });
 });

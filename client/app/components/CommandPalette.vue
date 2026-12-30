@@ -1,7 +1,7 @@
 <template>
   <!-- The Ctrl+K command palette: one input over a grouped, ranked command list.
        Every row comes from the registry (pages/home/commands.ts for the static
-       half, the skill/session bridges for the dynamic half), so a new command
+       half, the skill bridge for the dynamic half), so a new command
        never touches this component. -->
   <Dialog
     v-model:visible="visible"
@@ -115,8 +115,6 @@ const visible = defineModel<boolean>('visible', { default: false });
 const emit = defineEmits<{ 'open-tab': [kind: 'skills'] }>();
 
 const { t } = useI18n();
-const router = useRouter();
-const localePath = useLocalePath();
 
 const query = ref('');
 const activeIndex = ref(0);
@@ -150,7 +148,7 @@ watch(query, () => {
   activeIndex.value = 0;
 });
 
-/** Sections in render order (sessions and skills first: they are the targets). */
+/** Sections in render order (session actions first, then navigation/tools/skills). */
 const SECTIONS: ReadonlyArray<CommandSection> = ['session', 'navigate', 'tools', 'skills'];
 
 /** Ranked matches, then grouped into the sections above with a flat index each. */
@@ -232,20 +230,14 @@ function scrollActiveIntoView(): void {
   });
 }
 
-/** Refresh the dynamic half (skills + recent sessions) and the history. */
+/** Refresh the dynamic half (skills only) on open. Session records are excluded. */
 async function refreshDynamic(): Promise<void> {
-  const [skills, sessions] = await Promise.all([
-    listSkills()
-      .then(result => result.skills ?? [])
-      .catch((e: unknown) => {
-        logUtil.e('[CommandPalette] listSkills failed:', e);
-        return [];
-      }),
-    getSessionList().catch((e: unknown) => {
-      logUtil.e('[CommandPalette] getSessionList failed:', e);
+  const skills = await listSkills()
+    .then(result => result.skills ?? [])
+    .catch((e: unknown) => {
+      logUtil.e('[CommandPalette] listSkills failed:', e);
       return [];
-    })
-  ]);
+    });
   const skillEntries: CommandEntry[] = skills.map(skill => ({
     id: `skill.${skill.name}`,
     label: skill.name,
@@ -256,17 +248,7 @@ async function refreshDynamic(): Promise<void> {
     // skill from here is a later step (it needs the same confirmation the panel uses).
     handler: () => openSkillPanel()
   }));
-  const sessionEntries: CommandEntry[] = sessions.slice(0, 20).map(session => ({
-    id: `session.switch.${session.id}`,
-    label: session.title || session.id,
-    section: 'session',
-    icon: 'pi pi-comments',
-    keywords: [session.title, session.id],
-    handler: () => {
-      void router.push(localePath(`/home/${session.id}`));
-    }
-  }));
-  setDynamicCommands([...sessionEntries, ...skillEntries]);
+  setDynamicCommands(skillEntries);
 }
 
 /** Open the skill manager (the shell owns the tab; the palette only clicks it). */

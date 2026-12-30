@@ -6,8 +6,8 @@ import { computed, ref, type ComputedRef } from 'vue';
  * Two sources, mirroring how the shell already registers commands:
  * * **static** — the Menu grid, the toolbox entries and "New chat", registered
  *   once by the home shell (`pages/home/commands.ts`);
- * * **dynamic** — the skill index and the recent sessions, refreshed every time
- *   the palette opens (they change while the app runs).
+ * * **dynamic** — the skill index, refreshed every time the palette opens
+ *   (it changes while the app runs).
  *
  * A command is a plain record: id (unique, also the history key), label, section,
  * optional icon/keywords, and the handler it runs. Adding a command never touches
@@ -64,7 +64,7 @@ export function registerStaticBatch(entries: CommandEntry[]): void {
 }
 
 /**
- * Replace the dynamic half (skills / sessions). The palette refreshes it on open,
+ * Replace the dynamic half (skills). The palette refreshes it on open,
  * so a stale list never outlives the panel being closed.
  * @param entries Commands discovered at open time.
  */
@@ -146,8 +146,8 @@ export function escapeHtml(text: string): string {
 /**
  * The label with its matched substring wrapped in `<mark>`.
  *
- * Escaping happens FIRST and per segment, so user/page-provided text (a session
- * title, a skill description) can never inject markup through the highlight.
+ * Escaping happens FIRST and per segment, so user/page-provided text (a skill
+ * description, a command label) can never inject markup through the highlight.
  * @param label Entry label (raw).
  * @param query Raw user input; empty returns the escaped label unchanged.
  * @returns Safe HTML for `v-html`.
