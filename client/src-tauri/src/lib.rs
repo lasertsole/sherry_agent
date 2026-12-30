@@ -62,7 +62,21 @@ pub fn run() {
         // Granted narrowly in capabilities/default.json (reveal + open-path
         // only, no open-url / no generic shell).
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::new().build())
+        // Restore size/position/maximized/visibility, but NEVER decorations:
+        // `tauri.conf.json` sets `decorations: false` and TitleBar.vue draws the
+        // only titlebar. The plugin's default StateFlags::all() persists
+        // `decorated` (default true) into `.window-state.json` and calls
+        // `set_decorations(state.decorated)` on restore, which overrides the
+        // config on X11 (GTK then asks Openbox for server-side decorations,
+        // producing a second titlebar above our own).
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        & !tauri_plugin_window_state::StateFlags::DECORATIONS,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // Focus the existing window when a second instance is launched.
             if let Some(window) = app.get_webview_window("main") {
