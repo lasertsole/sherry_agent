@@ -250,7 +250,7 @@
                   </span>
                 </div>
                 <!-- Session-scoped critical entries (preset role and high-risk guard)
-                 live in Menu → Current session under the shared 工作空间 category
+                 live in Menu → Current session under the shared "Workspace" category
                  instead of cluttering this top bar. -->
                 <!-- Toolbox: the hammer button. Three working surfaces that are not
                  settings — the browser, the user's terminal and the whiteboard
@@ -337,10 +337,10 @@
                   :name="theme" />{{ t(`workbench.${theme}`) }}
               </button>
             </div>
-            <!-- Scope tabs mirroring the right sidebar's 当前会话 / 全局 pills.
+            <!-- Scope tabs mirroring the right sidebar's "Current session" / "Global" pills.
                  Both scopes share the same category vocabulary; Current session
                  holds the session-scoped critical entries (preset role, high-risk
-                 guard) under 工作空间. -->
+                 guard) under the "Workspace" category. -->
             <div
               class="mt-3 mb-1 flex w-fit shrink-0 items-center gap-0.5 rounded-full border border-solid border-gray-200/80 bg-gray-100/80 p-0.5 dark:border-gray-700/80 dark:bg-gray-800/80"
               data-test="settings-menu-scope-tabs">

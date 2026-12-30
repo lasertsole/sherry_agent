@@ -189,7 +189,7 @@ describe('home/index.vue toolbar registry (integration, backend mocked)', () => 
     expect(wrapper.findAll('.wb-category h3').map(h => h.text())).toEqual(['偏好设置', '工作空间', '活动与用量']);
     expect(wrapper.find('[data-test="settings-menu-systemConfig"]').exists()).toBe(true);
 
-    // Current session shares the 工作空间 category with the global page; the theme row stays put.
+    // Current session shares the Workspace category with the global page; the theme row stays put.
     await tabs.get('[data-test="settings-menu-scope-tab-session"]').trigger('click');
     await flushPromises();
     expect(wrapper.findAll('.wb-category h3').map(h => h.text())).toEqual(['工作空间']);

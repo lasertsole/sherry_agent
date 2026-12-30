@@ -1,5 +1,5 @@
 <template>
-  <!-- Menu entry in the Current session scope, labelled 会话设置: it names the
+  <!-- Menu entry in the Current session scope (labelled "Session Settings"): it names the
        session's preset in its tooltip and opens that preset's VIEW as a
        right-sidebar tab in the Current session group (no popup — the tab
        survives outside clicks). -->
