@@ -4013,8 +4013,8 @@
       "tests": 10
     },
     "tests/server/service/test_session_expert_bridge.py": {
-      "asserting": 2,
-      "tests": 2
+      "asserting": 1,
+      "tests": 1
     },
     "tests/server/service/test_side_chat_fork_turn.py": {
       "asserting": 18,
