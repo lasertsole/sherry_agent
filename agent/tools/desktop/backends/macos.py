@@ -27,6 +27,20 @@ def _app(name: str) -> Any:
             continue
         if found is not None:
             return found
+    # A script/Tk fixture may run under a generic process name while its window
+    # carries the requested title; match the AX window title as a fallback.
+    wanted = name.casefold()
+    try:
+        running = module.getRunningApps()
+    except Exception:  # noqa: BLE001 - inaccessible app list means no match
+        running = []
+    for app in running:
+        try:
+            windows = getattr(app, "AXWindows", ()) or ()
+            if any(wanted in str(getattr(w, "AXTitle", "") or "").casefold() for w in windows):
+                return app
+        except Exception:  # noqa: BLE001 - skip an app whose AX tree vanished
+            continue
     raise ValueError(f"no running application named {name!r}")
 
 
@@ -127,7 +141,10 @@ class MacBackend(SemanticBackend):
 
     async def set_value(self, app: str, index: int, value: str) -> dict:
         def work() -> dict:
-            target = getattr(_walk(_app(app), 1)[int(index) - 1], "_node", None)
+            elements = _walk(_app(app), 1)
+            if not 1 <= int(index) <= len(elements):
+                raise ValueError(f"element index {index} is out of range")
+            target = elements[int(index) - 1].node
             if target is None:
                 raise ValueError(f"element index {index} has no settable node")
             target.AXValue = str(value)

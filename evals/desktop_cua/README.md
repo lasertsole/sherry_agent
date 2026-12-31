@@ -17,9 +17,11 @@ Each task record (JSON array, JSONL, or `{"tasks": [...]}`) has:
 - `timeout_s`, optional `notes`
 
 The built-in 16 tasks drive bundled fixtures: pixel tasks use the Tk app
-(`evals/desktop_cua/fixture_app.py`), while semantic tasks use the GTK3 AT-SPI
-app (`evals/desktop_cua/fixture_gtk.py`), so dry-run and local smoke work
-without third-party apps. Pass a dataset under
+(`evals/desktop_cua/fixture_app.py`), while semantic tasks select a
+platform-native accessibility fixture: Linux `fixture_gtk.py` (GTK3/AT-SPI),
+Windows `fixture_win32.py` (native Win32 controls for UIA), macOS
+`fixture_macos.py` (Tk/Aqua for AX). Dry-run and local smoke need no
+third-party apps. Pass a dataset under
 `DESKTOP_CUA_DATA_DIR` / `SHERRY_EVAL_DATA_ROOT/desktop_cua` /
 `evals/results/desktop_cua/data/` to evaluate real native apps.
 
@@ -71,12 +73,15 @@ content, so `ReasoningDeepSeekChat` lifts tool `image_url` blocks into a
 trailing multimodal `user` message; `deepseek/deepseek-flash` is declared vision
 capable in the model capability catalog.
 
-## Semantic AT-SPI on Linux
+## Semantic accessibility by platform
 
-The semantic tasks launch `evals/desktop_cua/fixture_gtk.py` (GTK3 exposes an
-AT-SPI tree; the Tk fixture used by pixel tasks does not). A local Ubuntu
-environment needs the AT-SPI packages plus PyGObject in the uv Python 3.13 venv
-and a session bus:
+Semantic tasks launch the fixture selected by `semantic_fixture_module()`:
+`fixture_gtk.py` on Linux, `fixture_win32.py` on Windows, and
+`fixture_macos.py` on macOS. The pixel tasks always use the portable Tk
+`fixture_app.py`. Linux GTK exposes an AT-SPI tree; Windows uses UIA controls;
+macOS uses the AX tree (with a window-title fallback in `MacBackend` for
+script/Tk fixtures). A local Ubuntu environment needs the AT-SPI packages plus
+PyGObject in the uv Python 3.13 venv and a session bus:
 
 ```bash
 sudo apt-get install -y at-spi2-core gir1.2-atspi-2.0 python3-gi python3-pyatspi \
@@ -97,6 +102,13 @@ dbus-run-session -- bash -c 'unset NO_AT_BRIDGE; DISPLAY=:118 uv run --no-sync p
 `dbus_session`, `no_at_bridge`, and `semantic_ready` for preflight.
 
 ## Host runner controls
+
+On Linux, `scripts/dev/desktop_cua_env.py` starts Xvfb + a minimal openbox
+configuration with an empty root menu and no launcher keybindings, so the model
+cannot escape the task fixture through a file manager or terminal. The built-in
+`desktop-e2e-two-window` task only describes the state change (no "verify the
+saved file"); the harness verifier owns completion. Windows/macOS runs still
+need an isolated user session or disposable VM.
 
 The host runner narrows the model-visible tool face to `desktop` through an
 eval-only middleware (required product scaffolding stays registered so the

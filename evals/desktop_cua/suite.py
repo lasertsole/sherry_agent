@@ -69,8 +69,9 @@ Backend: {backend_note}
 Keep the action count minimal: state-changing desktop actions return a fresh
 screenshot automatically, so request an extra screenshot only when necessary.
 Do not use terminal, python_repl, search_files, read_file or filesystem search
-to verify; the harness checks the final state after you finish. Stop once the
-task action is complete and saved.
+to verify, and do not open a terminal, file manager, or another application
+through the desktop to inspect the workspace; the harness checks the final state
+after you finish. Stop once the task action is complete and saved.
 """
 
 
@@ -82,15 +83,32 @@ def environment_info(backend_hint: str = "") -> dict[str, Any]:
         ensure_pyatspi_path()
     modules = {
         name: importlib.util.find_spec(name) is not None
-        for name in ("pyautogui", "PIL", "mss", "pynput", "Xlib", "gi", "pyatspi")
+        for name in (
+            "pyautogui",
+            "PIL",
+            "mss",
+            "pynput",
+            "Xlib",
+            "gi",
+            "pyatspi",
+            "pywinauto",
+            "atomacos",
+        )
     }
     display = os.environ.get("DISPLAY", "")
     x11_socket = bool(display and Path("/tmp/.X11-unix").exists())
     dbus_session = bool(os.environ.get("DBUS_SESSION_BUS_ADDRESS"))
     no_at_bridge = os.environ.get("NO_AT_BRIDGE", "")
-    semantic_ready = bool(
-        modules.get("gi") and modules.get("pyatspi") and dbus_session and not no_at_bridge
-    )
+    if sys.platform.startswith("linux"):
+        semantic_ready = bool(
+            modules.get("gi") and modules.get("pyatspi") and dbus_session and not no_at_bridge
+        )
+    elif sys.platform.startswith("win"):
+        semantic_ready = bool(modules.get("pywinauto"))
+    elif sys.platform == "darwin":
+        semantic_ready = bool(modules.get("atomacos"))
+    else:
+        semantic_ready = False
     return {
         "platform": sys.platform,
         "display": display,

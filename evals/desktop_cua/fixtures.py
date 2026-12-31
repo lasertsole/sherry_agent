@@ -8,6 +8,7 @@ requirement, and the setup needed to reproduce its initial desktop state.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -36,14 +37,26 @@ class DesktopTask:
     notes: str = ""
 
 
+def semantic_fixture_module(platform: str | None = None) -> str:
+    """Choose the native accessibility fixture for the host OS."""
+    name = (platform or sys.platform).lower()
+    if name.startswith("linux"):
+        return "evals.desktop_cua.fixture_gtk"
+    if name.startswith("win"):
+        return "evals.desktop_cua.fixture_win32"
+    if name == "darwin":
+        return "evals.desktop_cua.fixture_macos"
+    return "evals.desktop_cua.fixture_app"
+
+
 def _fixture_setup(
     output: str = "{workspace}/note.txt",
     title: str = "Sherry Notes",
     initial: str = "",
     *,
-    gtk: bool = False,
+    semantic: bool = False,
 ) -> dict[str, Any]:
-    module = "evals.desktop_cua.fixture_gtk" if gtk else "evals.desktop_cua.fixture_app"
+    module = semantic_fixture_module() if semantic else "evals.desktop_cua.fixture_app"
     command = [
         "{python}",
         "-m",
@@ -80,7 +93,7 @@ def _artifact_task(
         group=group,
         app=title,
         instruction=instruction,
-        setup=_fixture_setup(output, title, initial, gtk=backend == "semantic"),
+        setup=_fixture_setup(output, title, initial, semantic=backend == "semantic"),
         verifier=verifier,
         backend_requirement=backend,
         notes=notes,
@@ -106,7 +119,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="observe",
         app="Sherry Notes",
         instruction="Use get_state to read the accessibility tree of Sherry Notes and report one visible element.",
-        setup=_fixture_setup(gtk=True),
+        setup=_fixture_setup(semantic=True),
         verifier={
             "kind": "check_state",
             "app": "Sherry Notes",
@@ -165,7 +178,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="text_form",
         app="Sherry Form",
         instruction="Use set_value to set the title field to 'Quarterly plan', then confirm with check_state.",
-        setup=_fixture_setup(title="Sherry Form", initial="Title\n", gtk=True),
+        setup=_fixture_setup(title="Sherry Form", initial="Title\n", semantic=True),
         verifier={
             "kind": "check_state",
             "app": "Sherry Form",
@@ -198,7 +211,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="navigation",
         app="Sherry Files",
         instruction="Click the toolbar in Sherry Files and confirm with list_windows that the window remains open.",
-        setup=_fixture_setup(title="Sherry Files", gtk=True),
+        setup=_fixture_setup(title="Sherry Files", semantic=True),
         verifier={
             "kind": "window_title",
             "app": "Sherry Files",
@@ -211,7 +224,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="navigation",
         app="Sherry Form",
         instruction="Press Tab to move focus to the next field and type 'done' into it.",
-        setup=_fixture_setup(title="Sherry Form", gtk=True),
+        setup=_fixture_setup(title="Sherry Form", semantic=True),
         verifier={
             "kind": "check_state",
             "app": "Sherry Form",
@@ -228,7 +241,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
     _artifact_task(
         "desktop-e2e-two-window",
         "end_to_end",
-        "Focus Sherry Notes, type 'From window', save with Ctrl+S, and verify the saved file.",
+        "Focus Sherry Notes, type 'From window', and save with Ctrl+S.",
         pattern="From window",
     ),
     DesktopTask(
@@ -236,7 +249,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="end_to_end",
         app="Sherry Settings",
         instruction="Open Sherry Settings, use set_value to set the theme to 'dark', verify with check_state.",
-        setup=_fixture_setup(title="Sherry Settings", initial="Theme\n", gtk=True),
+        setup=_fixture_setup(title="Sherry Settings", initial="Theme\n", semantic=True),
         verifier={
             "kind": "check_state",
             "app": "Sherry Settings",

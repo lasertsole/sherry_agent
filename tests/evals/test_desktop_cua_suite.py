@@ -62,17 +62,54 @@ def _record(task: DesktopTask) -> dict[str, Any]:
     }
 
 
-def test_semantic_tasks_launch_the_gtk_accessibility_fixture() -> None:
+def test_environment_info_semantic_ready_per_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.util
+    import sys
+
+    for platform_name, required in (("win32", "pywinauto"), ("darwin", "atomacos")):
+        monkeypatch.setattr(sys, "platform", platform_name)
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, _required=required: object() if name == _required else None,
+        )
+        info = suite.environment_info()
+        assert info["semantic_ready"] is True
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
+    assert suite.environment_info()["semantic_ready"] is False
+
+
+def test_minimal_openbox_config_has_no_launchers(tmp_path: Path) -> None:
+    from scripts.dev.desktop_cua_env import _write_minimal_openbox_config
+
+    rc = _write_minimal_openbox_config(tmp_path / "openbox")
+    menu = (tmp_path / "openbox" / "menu.xml").read_text(encoding="utf-8")
+    config = rc.read_text(encoding="utf-8")
+    assert "qterminal" not in menu.lower()
+    assert "pcmanfm" not in menu.lower()
+    assert "root-menu" not in menu
+    assert "<file>" in config and str(tmp_path / "openbox" / "menu.xml") in config
+
+
+def test_semantic_tasks_launch_the_platform_accessibility_fixture() -> None:
+    expected_module = fixtures.semantic_fixture_module()
     semantic = [task for task in BUILTIN_TASKS if task.backend_requirement == "semantic"]
     assert semantic
     for task in semantic:
         launch = " ".join(str(part) for part in task.setup.get("launch") or [])
-        assert "evals.desktop_cua.fixture_gtk" in launch
+        assert expected_module in launch
     pixel = [task for task in BUILTIN_TASKS if task.backend_requirement != "semantic"]
     assert pixel
     for task in pixel:
         launch = " ".join(str(part) for part in task.setup.get("launch") or [])
         assert "evals.desktop_cua.fixture_app" in launch
+    assert fixtures.semantic_fixture_module("linux") == "evals.desktop_cua.fixture_gtk"
+    assert fixtures.semantic_fixture_module("win32") == "evals.desktop_cua.fixture_win32"
+    assert fixtures.semantic_fixture_module("darwin") == "evals.desktop_cua.fixture_macos"
+    two_window = next(t for t in BUILTIN_TASKS if t.task_id == "desktop-e2e-two-window")
+    assert "verify the saved file" not in two_window.instruction.lower()
+    assert "do not open a terminal" in suite._PROMPT.lower()
 
 
 def test_builtin_tasks_cover_groups_verifiers_and_all_actions() -> None:

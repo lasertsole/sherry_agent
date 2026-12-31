@@ -74,11 +74,43 @@ def _require_tool(name: str) -> str:
     return path
 
 
+def _write_minimal_openbox_config(directory: Path) -> Path:
+    """Write an openbox config with no root menu/keybindings/launchers.
+
+    The host default openbox menu exposes terminal and file-manager launchers,
+    which let a CUA model escape the task fixture through the desktop itself.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    menu = directory / "menu.xml"
+    menu.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<openbox_menu xmlns="http://openbox.org/3.4/menu"></openbox_menu>\n',
+        encoding="utf-8",
+    )
+    rc = directory / "rc.xml"
+    rc.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<openbox_config xmlns="http://openbox.org/3.4/rc">\n'
+        "  <resistance><strength>0</strength></resistance>\n"
+        "  <focus><followMouse>no</followMouse><focusNew>yes</focusNew></focus>\n"
+        f"  <menu><file>{menu}</file><hideDelay>0</hideDelay></menu>\n"
+        "  <keyboard></keyboard>\n"
+        "  <mouse></mouse>\n"
+        "</openbox_config>\n",
+        encoding="utf-8",
+    )
+    return rc
+
+
+def _openbox_command(openbox: str, config: Path) -> list[str]:
+    return [openbox, "--sm-disable", "--config-file", str(config)]
+
+
 @contextmanager
 def virtual_desktop(
     display: str = ":101", geometry: str = "1280x800x24"
 ) -> Iterator[dict[str, Any]]:
-    """Start a private Xvfb + openbox pair and tear both down afterwards."""
+    """Start a private Xvfb + minimal openbox pair and tear both down afterwards."""
     _display_args(display)
     xvfb = _require_tool("Xvfb")
     openbox = _require_tool("openbox")
@@ -86,6 +118,7 @@ def virtual_desktop(
         root = Path(tmp)
         xvfb_log = (root / "xvfb.log").open("wb")
         openbox_log = (root / "openbox.log").open("wb")
+        openbox_config = _write_minimal_openbox_config(root / "openbox")
         xvfb_proc = subprocess.Popen(
             [xvfb, display, "-screen", "0", geometry, "-nolock", "-noreset"],
             stdout=xvfb_log,
@@ -104,7 +137,7 @@ def virtual_desktop(
             if not display_ready(display):
                 raise RuntimeError(f"display {display} did not become ready")
             openbox_proc = subprocess.Popen(
-                [openbox, "--sm-disable"],
+                _openbox_command(openbox, openbox_config),
                 env={**os.environ, "DISPLAY": display},
                 stdout=openbox_log,
                 stderr=subprocess.STDOUT,
@@ -325,8 +358,9 @@ def cmd_start(args: argparse.Namespace) -> dict[str, Any]:
     if not display_ready(display):
         _terminate_group(xvfb_proc)
         raise SystemExit(f"failed to start display {display}; see {log_dir / 'xvfb.log'}")
+    openbox_config = _write_minimal_openbox_config(log_dir / "openbox")
     openbox_proc = subprocess.Popen(
-        [openbox, "--sm-disable"],
+        _openbox_command(openbox, openbox_config),
         env={**os.environ, "DISPLAY": display},
         stdout=(log_dir / "openbox.log").open("wb"),
         stderr=subprocess.STDOUT,
@@ -338,6 +372,7 @@ def cmd_start(args: argparse.Namespace) -> dict[str, Any]:
         "xvfb_pid": xvfb_proc.pid,
         "openbox_pid": openbox_proc.pid,
         "log_dir": str(log_dir),
+        "openbox_config": str(openbox_config),
     }
     state.write_text(json.dumps(payload), encoding="utf-8")
     return {"status": "started", **payload}

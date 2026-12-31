@@ -278,6 +278,53 @@ def test_linux_backend_text_value_and_focus_frame() -> None:
     assert frame.focused is True
 
 
+def test_macos_backend_window_title_lookup_and_set_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from agent.tools.desktop.backends import macos
+
+    class Node:
+        AXRole = "AXTextField"
+        AXTitle = "Title"
+        AXValue = "old"
+        AXEnabled = True
+        AXHidden = False
+        AXActions: tuple[str, ...] = ()
+        AXChildren: list[Any] = []
+
+        def __init__(self) -> None:
+            self.AXChildren = []
+
+    class App:
+        AXTitle = ""
+        AXRole = "AXApplication"
+        AXValue = ""
+        AXEnabled = True
+        AXHidden = False
+        AXActions: tuple[str, ...] = ()
+
+        def __init__(self) -> None:
+            self.field = Node()
+            self.AXChildren = [self.field]
+
+    app = App()
+    window = SimpleNamespace(AXTitle="Sherry Form")
+    app.AXWindows = [window]  # type: ignore[attr-defined]
+    module = SimpleNamespace(
+        getAppRefByLocalizedName=lambda _name: None,
+        getAppRefByBundleId=lambda _name: None,
+        getRunningApps=lambda: [app],
+    )
+    monkeypatch.setattr(macos, "_atomacos", lambda: module)
+    assert macos._app("Sherry Form") is app
+    backend = macos.MacBackend()
+    assert asyncio.run(backend.set_value("Sherry Form", 2, "Quarterly plan")) == {
+        "set_value": 2,
+        "app": "Sherry Form",
+    }
+    assert app.field.AXValue == "Quarterly plan"
+
+
 def test_key_resolution() -> None:
     class Key:
         enter = "ENTER"
