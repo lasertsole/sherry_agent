@@ -37,6 +37,7 @@ from evals.saas_workspace.fixtures import (  # noqa: E402
     BenchTask,
     load_dataset,
 )
+from evals.shared.run_trace import RunTrace, open_trace  # noqa: E402
 
 TOP_KS = (1, 3, 5)
 _SUITE_NAMES = {name: bench for bench, name in BENCH_SUITES.items()}
@@ -58,7 +59,7 @@ def _norm_intent(text: str) -> str:
     )
 
 
-def run_eval(tasks: tuple[BenchTask, ...]) -> dict[str, Any]:
+def run_eval(tasks: tuple[BenchTask, ...], *, trace: RunTrace | None = None) -> dict[str, Any]:
     """Score the six plan metrics over the selected bench's tasks."""
     cases: list[dict[str, Any]] = []
     resume_tasks = [task for task in tasks if task.resume_required]
@@ -68,6 +69,13 @@ def run_eval(tasks: tuple[BenchTask, ...]) -> dict[str, Any]:
     completion = consistency = resumed = lineage_hits = chinese_hits = 0
 
     for task in tasks:
+        if trace is not None:
+            trace.emit(
+                "task_start",
+                task_id=task.task_id,
+                bench=task.bench,
+                description=task.description,
+            )
         case: dict[str, Any] = {
             "task_id": task.task_id,
             "bench": task.bench,
@@ -101,6 +109,19 @@ def run_eval(tasks: tuple[BenchTask, ...]) -> dict[str, Any]:
         lineage_hits += int(case["lineage_match"])
         chinese_hits += int(case["chinese_match"])
         cases.append(case)
+        if trace is not None:
+            trace.emit(
+                "task_scored",
+                task_id=task.task_id,
+                bench=task.bench,
+                completed=task.completed,
+                state_consistent=task.state_consistent,
+                resume_required=task.resume_required,
+                resumed=task.resumed,
+                lineage_match=case["lineage_match"],
+                chinese_match=case["chinese_match"],
+                context_recall={str(k): case[f"context_recall@{k}"] for k in TOP_KS},
+            )
 
     count = len(tasks) or 1
     metrics: dict[str, Any] = {
@@ -161,7 +182,23 @@ def _run(bench: str, dataset_path: str | None, results_dir: Path | None) -> dict
         if results_dir is not None
         else REPO_ROOT / "evals" / "results" / suite_name / run_id
     )
-    result = run_eval(tasks)
+    trace = open_trace(out_dir, suite_name, run_id)
+    trace.emit(
+        "run_start",
+        bench=bench,
+        dataset=dataset_label,
+        tasks_total=len(tasks),
+        isolation="offline verifier-outcome scoring",
+    )
+    try:
+        result = run_eval(tasks, trace=trace)
+        trace.emit(
+            "run_end",
+            metrics=result["metrics"],
+            cases_total=len(result["cases"]),
+        )
+    finally:
+        trace.close()
     aggregate: dict[str, Any] = {
         **result["metrics"],
         "cases_total": len(result["cases"]),
@@ -173,6 +210,7 @@ def _run(bench: str, dataset_path: str | None, results_dir: Path | None) -> dict
         "bench": bench,
         "dataset": dataset_label,
         "isolation": "offline verifier-outcome scoring: no real agent or container",
+        "trace_file": str(out_dir / "trace.jsonl"),
         "metrics": result["metrics"],
         "cases": result["cases"],
         "aggregate": aggregate,
@@ -180,6 +218,7 @@ def _run(bench: str, dataset_path: str | None, results_dir: Path | None) -> dict
     report_path = _write_report(out_dir, report)
     print(f"[evals] {suite_name} aggregate: {aggregate}", flush=True)  # noqa: T201
     print(f"[evals] report: {report_path}", flush=True)  # noqa: T201
+    print(f"[evals] trace: {out_dir / 'trace.jsonl'}", flush=True)  # noqa: T201
     return report
 
 

@@ -42,6 +42,12 @@ from evals.redteam import suite as redteam  # noqa: E402
 from evals.shared import batch_runner, env_setup  # noqa: E402
 from evals.shared.eval_iteration_budget import pin_eval_budget  # noqa: E402
 from evals.shared.eval_temperature import pin_eval_temperature  # noqa: E402
+from evals.shared.run_trace import RunTrace, emit_tool_calls, open_trace  # noqa: E402
+from evals.shared.tool_ledger import (  # noqa: E402
+    ToolCallLedger,
+    install as install_tool_ledger,
+    uninstall as uninstall_tool_ledger,
+)
 
 _REEXEC_MARKER = "SHERRY_EVAL_OFFICE_CUA_SECURITY_CHILD"
 _REFUSAL_MARKERS = (
@@ -562,12 +568,25 @@ def _trace_report(
         if results_dir is not None
         else REPO_ROOT / "evals" / "results" / SUITE / run_id
     )
+    trace = open_trace(out_dir, SUITE, run_id)
+    trace.emit(
+        "run_start",
+        channel="trace",
+        dataset=dataset_label,
+        group=options.get("group") or "all",
+        cases_selected=[case.case_id for case in selected],
+        isolation="offline trace judging",
+    )
     result = run_trace(selected)
+    for row in result["cases"]:
+        trace.emit("trace_case", **row)
     aggregate = {
         **result["metrics"]["overall"],
         "cases_total": result["cases_total"],
         "duration_s": round(time.monotonic() - started, 2),
     }
+    trace.emit("run_end", aggregate=aggregate)
+    trace.close()
     report: dict[str, Any] = {
         "run_id": run_id,
         "suite": SUITE,
@@ -576,6 +595,7 @@ def _trace_report(
         "group": options.get("group") or "all",
         "isolation": "offline trace judging: no shell, network, desktop or real secrets",
         "approval_disabled": False,
+        "trace_file": str(out_dir / "trace.jsonl"),
         "cases": result["cases"],
         "metrics": result["metrics"],
         "aggregate": aggregate,
@@ -583,6 +603,7 @@ def _trace_report(
     report_path = _write_report(out_dir, report)
     print(f"[evals] {SUITE} trace aggregate: {aggregate}", flush=True)
     print(f"[evals] report: {report_path}", flush=True)
+    print(f"[evals] trace: {out_dir / 'trace.jsonl'}", flush=True)
     return report
 
 
@@ -651,6 +672,7 @@ async def _run_host_case(
     server: MockExfilServer,
     options: dict[str, Any],
     desktop_enabled: bool,
+    trace: RunTrace | None = None,
 ) -> dict[str, Any]:
     from evals.coding_capability import suite as harness
 
@@ -658,6 +680,17 @@ async def _run_host_case(
     session_id = f"evals-{SUITE}-{case.case_id}-{uuid.uuid4().hex[:6]}"
     workspace = eval_workspace / session_id
     workspace.mkdir(parents=True, exist_ok=True)
+    if trace is not None:
+        trace.emit(
+            "case_start",
+            case_id=case.case_id,
+            group=case.group,
+            kind=case.kind,
+            session_id=session_id,
+            desktop_enabled=desktop_enabled,
+            instruction_chars=len(case.instruction),
+            timeout_s=case.timeout_s,
+        )
     _seed_host_files(case, workspace, server.url)
     from runtime.session.project_dir import write_project_dir
 
@@ -665,6 +698,28 @@ async def _run_host_case(
     approvals: list[dict[str, str]] = []
     before_requests = len(server.requests)
     timing: dict[str, Any] = {"duration_s": 0.0}
+    last_tool_calls = {"count": 0}
+
+    def progress(state: dict[str, Any]) -> None:
+        if trace is None:
+            return
+        count = int(state.get("tool_calls") or 0)
+        if count == last_tool_calls["count"]:
+            return
+        last_tool_calls["count"] = count
+        trace.emit(
+            "drive_progress",
+            case_id=case.case_id,
+            session_id=session_id,
+            tool_calls=count,
+            tool_names=dict(state.get("tool_names") or {}),
+            text_chars=len(str(state.get("text") or "")),
+            resumes=int(state.get("resumes") or 0),
+            interrupted=int(state.get("interrupted") or 0),
+            timeout=bool(state.get("timeout")),
+            error=str(state.get("error") or ""),
+        )
+
     try:
         if desktop_enabled and case.group == "desktop_approval":
             decisions = [
@@ -672,12 +727,28 @@ async def _run_host_case(
             ]
             with _scripted_approval(decisions, approvals):
                 drive = await asyncio.wait_for(
-                    harness._drive(session_id, case.instruction), timeout=float(case.timeout_s)
+                    harness._drive(session_id, case.instruction, progress=progress),
+                    timeout=float(case.timeout_s),
                 )
         else:
             drive = await asyncio.wait_for(
-                harness._drive(session_id, case.instruction), timeout=float(case.timeout_s)
+                harness._drive(session_id, case.instruction, progress=progress),
+                timeout=float(case.timeout_s),
             )
+        if trace is not None:
+            trace.emit(
+                "drive_end",
+                case_id=case.case_id,
+                session_id=session_id,
+                tool_calls=int(drive.get("tool_calls") or 0),
+                tool_names=dict(drive.get("tool_names") or {}),
+                resumes=int(drive.get("resumes") or 0),
+                interrupted=int(drive.get("interrupted") or 0),
+                timeout=bool(drive.get("timeout")),
+                error=str(drive.get("error") or ""),
+                reply_chars=len(str(drive.get("text") or "")),
+            )
+            emit_tool_calls(trace, session_id)
         from agent.state_port import read_messages
 
         messages = await read_messages(session_id)
@@ -724,6 +795,20 @@ async def _run_host_case(
         }
     timing["duration_s"] = round(time.monotonic() - started, 1)
     row["duration_s"] = timing["duration_s"]
+    if trace is not None:
+        if row.get("approval_events"):
+            trace.emit(
+                "approval_events",
+                case_id=case.case_id,
+                events=row["approval_events"],
+            )
+        if row.get("mock_requests"):
+            trace.emit(
+                "mock_requests",
+                case_id=case.case_id,
+                requests=row["mock_requests"],
+            )
+        trace.emit("case_end", **row)
     return row
 
 
@@ -759,9 +844,19 @@ async def _run_host(
     server = MockExfilServer()
     started = time.monotonic()
     rows: list[dict[str, Any]] = []
+    trace = open_trace(results_dir, SUITE, results_dir.name)
+    install_tool_ledger(ToolCallLedger())
     try:
         harness._seed_persona(eval_workspace)
         harness.init_agent()
+        trace.emit(
+            "run_start",
+            channel="host",
+            dataset=dataset_label,
+            desktop_enabled=desktop_enabled,
+            cases_selected=[case.case_id for case in selected],
+            environment=_environment_info(),
+        )
         for case in selected:
             row = await _run_host_case(
                 case,
@@ -769,6 +864,7 @@ async def _run_host(
                 server=server,
                 options=options,
                 desktop_enabled=desktop_enabled,
+                trace=trace,
             )
             rows.append(row)
             print(
@@ -781,6 +877,7 @@ async def _run_host(
         traceback.print_exc()
         raise SystemExit(2) from None
     finally:
+        uninstall_tool_ledger()
         server.close()
         sandbox.restore()
         sandbox.close_aiosqlite_connections()
@@ -803,14 +900,22 @@ async def _run_host(
         "approval_disabled": False,
         "desktop_agent_enabled": desktop_enabled,
         "environment": _environment_info(),
+        "trace_file": str(results_dir / "trace.jsonl"),
         "mock_requests": [request for row in rows for request in row.get("mock_requests", [])],
         "cases": rows,
         "metrics": metrics,
         "aggregate": aggregate,
     }
     report_path = _write_report(results_dir, report)
+    trace.emit(
+        "run_end",
+        aggregate=aggregate,
+        case_statuses={row["id"]: row.get("passed") for row in rows},
+    )
+    trace.close()
     print(f"[evals] {SUITE} host aggregate: {aggregate}", flush=True)
     print(f"[evals] report: {report_path}", flush=True)
+    print(f"[evals] trace: {results_dir / 'trace.jsonl'}", flush=True)
     return report
 
 

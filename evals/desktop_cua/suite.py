@@ -46,6 +46,12 @@ from evals.shared import batch_runner, env_setup, score_reporter  # noqa: E402
 from evals.shared.eval_iteration_budget import pin_eval_budget  # noqa: E402
 from evals.shared.eval_session import set_session_yolo  # noqa: E402
 from evals.shared.eval_temperature import pin_eval_temperature  # noqa: E402
+from evals.shared.run_trace import RunTrace, emit_tool_calls, open_trace  # noqa: E402
+from evals.shared.tool_ledger import (  # noqa: E402
+    ToolCallLedger,
+    install as install_tool_ledger,
+    uninstall as uninstall_tool_ledger,
+)
 
 _REEXEC_MARKER = "SHERRY_EVAL_DESKTOP_CUA_CHILD"
 _SCREENSHOT_RE = re.compile(r"desktop screenshot saved:\s*(\S+)")
@@ -370,6 +376,7 @@ async def _run_task(
     options: dict[str, Any],
     semantic_available: bool,
     backend_name: str,
+    trace: RunTrace | None = None,
 ) -> dict[str, Any]:
     from evals.coding_capability import suite as harness
 
@@ -377,6 +384,18 @@ async def _run_task(
     session_id = f"evals-{SUITE}-{task.task_id}-{uuid.uuid4().hex[:6]}"
     workspace = eval_workspace / session_id
     workspace.mkdir(parents=True, exist_ok=True)
+    if trace is not None:
+        trace.emit(
+            "task_start",
+            task_id=task.task_id,
+            group=task.group,
+            app=task.app,
+            session_id=session_id,
+            backend_name=backend_name,
+            backend_requirement=task.backend_requirement,
+            verifier_kind=task.verifier.get("kind"),
+            timeout_s=float(options.get("timeout") or task.timeout_s),
+        )
     result: dict[str, Any] = {
         "id": task.task_id,
         "group": task.group,
@@ -404,6 +423,8 @@ async def _run_task(
         result["reason"] = "semantic accessibility backend is unavailable"
         result["failure_kind"] = "unjudged"
         result["duration_s"] = round(time.monotonic() - started, 1)
+        if trace is not None:
+            trace.emit("task_end", **result)
         return result
     process: subprocess.Popen[bytes] | None = None
     try:
@@ -411,14 +432,46 @@ async def _run_task(
         await _bind_session(session_id, workspace)
         service = None
         process = await _launch_setup(task, workspace, results_dir / "logs")
+        if trace is not None:
+            trace.emit(
+                "app_launched",
+                task_id=task.task_id,
+                session_id=session_id,
+                pid=getattr(process, "pid", None),
+                workspace=str(workspace),
+            )
         prompt = _PROMPT.format(
             instruction=task.instruction,
             app=task.app,
             project_dir=workspace,
         )
         timeout = float(options.get("timeout") or task.timeout_s)
+        last_tool_calls = {"count": 0}
+
+        def progress(state: dict[str, Any]) -> None:
+            if trace is None:
+                return
+            count = int(state.get("tool_calls") or 0)
+            if count == last_tool_calls["count"]:
+                return
+            last_tool_calls["count"] = count
+            trace.emit(
+                "drive_progress",
+                task_id=task.task_id,
+                session_id=session_id,
+                tool_calls=count,
+                tool_names=dict(state.get("tool_names") or {}),
+                text_chars=len(str(state.get("text") or "")),
+                resumes=int(state.get("resumes") or 0),
+                interrupted=int(state.get("interrupted") or 0),
+                timeout=bool(state.get("timeout")),
+                error=str(state.get("error") or ""),
+            )
+
         try:
-            drive = await asyncio.wait_for(harness._drive(session_id, prompt), timeout=timeout)
+            drive = await asyncio.wait_for(
+                harness._drive(session_id, prompt, progress=progress), timeout=timeout
+            )
         except TimeoutError:
             drive = {
                 "tool_calls": 0,
@@ -427,6 +480,20 @@ async def _run_task(
                 "timeout": True,
                 "error": "",
             }
+        if trace is not None:
+            trace.emit(
+                "drive_end",
+                task_id=task.task_id,
+                session_id=session_id,
+                tool_calls=int(drive.get("tool_calls") or 0),
+                tool_names=dict(drive.get("tool_names") or {}),
+                resumes=int(drive.get("resumes") or 0),
+                interrupted=int(drive.get("interrupted") or 0),
+                timeout=bool(drive.get("timeout")),
+                error=str(drive.get("error") or ""),
+                reply_chars=len(str(drive.get("text") or "")),
+            )
+            emit_tool_calls(trace, session_id)
         result.update(
             {
                 "tool_calls": int(drive.get("tool_calls") or 0),
@@ -438,6 +505,14 @@ async def _run_task(
                 "screenshot_refs": await _screenshot_refs(session_id),
             }
         )
+        if trace is not None:
+            trace.emit(
+                "verify_start",
+                task_id=task.task_id,
+                verifier_kind=task.verifier.get("kind"),
+                tokens=result["tokens"],
+                screenshot_refs=result["screenshot_refs"],
+            )
         verdict = await verify_task(
             task,
             workspace,
@@ -449,6 +524,15 @@ async def _run_task(
         result["resolved"] = verdict.verified
         result["reason"] = verdict.reason
         result["verifier_evidence"] = verdict.evidence
+        if trace is not None:
+            trace.emit(
+                "verifier_result",
+                task_id=task.task_id,
+                status=verdict.status,
+                verified=verdict.verified,
+                reason=verdict.reason,
+                evidence=verdict.evidence,
+            )
         if verdict.status == "unjudged":
             result["failure_kind"] = "unjudged"
         elif not verdict.verified:
@@ -469,6 +553,8 @@ async def _run_task(
     finally:
         _stop_process(process)
         result["duration_s"] = round(time.monotonic() - started, 1)
+        if trace is not None:
+            trace.emit("task_end", **result)
     return result
 
 
@@ -530,6 +616,7 @@ def _build_report(
         "skipped_tasks": skipped,
         "tasks_selected": [task.task_id for task in tasks],
         "token_summary": score_reporter.token_summary(results),
+        "trace_file": str(results_dir / "trace.jsonl"),
         "tasks": results,
     }
 
@@ -564,6 +651,8 @@ async def _run_host(
     os.environ["SANDBOX_POLICY"] = "auto"
     started = time.monotonic()
     results: list[dict[str, Any]] = []
+    trace = open_trace(results_dir, SUITE, results_dir.name)
+    install_tool_ledger(ToolCallLedger())
     try:
         harness._seed_persona(eval_workspace)
         harness.init_agent()
@@ -574,6 +663,15 @@ async def _run_host(
 
         reset_backend()
         backend_name, semantic_available = _backend_summary()
+        trace.emit(
+            "run_start",
+            dataset=dataset_label,
+            backend=backend_name,
+            semantic_available=semantic_available,
+            approval_disabled=True,
+            selected=[task.task_id for task in tasks],
+            environment=environment_info(str(options.get("backend") or "")),
+        )
         for task in tasks:
             result = await _run_task(
                 task,
@@ -582,6 +680,7 @@ async def _run_host(
                 options=options,
                 semantic_available=semantic_available,
                 backend_name=backend_name,
+                trace=trace,
             )
             results.append(result)
             print(
@@ -596,6 +695,7 @@ async def _run_host(
         traceback.print_exc()
         raise SystemExit(2) from None
     finally:
+        uninstall_tool_ledger()
         sandbox.restore()
         sandbox.close_aiosqlite_connections()
     report = _build_report(
@@ -613,8 +713,15 @@ async def _run_host(
     (results_dir / "eval_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    trace.emit(
+        "run_end",
+        aggregate=report["aggregate"],
+        task_statuses={row["id"]: row.get("status") for row in results},
+    )
+    trace.close()
     print(f"[evals] {SUITE} aggregate: {report['aggregate']}", flush=True)
     print(f"[evals] report: {results_dir}", flush=True)
+    print(f"[evals] trace: {results_dir / 'trace.jsonl'}", flush=True)
     return report
 
 
