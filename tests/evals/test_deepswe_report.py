@@ -11,6 +11,7 @@ Three measured distortions on the DeepSWE L1 run of 2026-11-25:
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -194,6 +195,31 @@ def test_the_compliance_label_is_explicit_about_unjudged_runs():
     assert suite._compliance_label(True) == "ok"
     assert suite._compliance_label(False) == "VIOLATED"
     assert suite._compliance_label(None) == "n/a"
+
+
+def test_deepswe_report_aligns_with_shared_metric_summaries() -> None:
+    results = [
+        _result(
+            "task-a",
+            tokens={"input": 100, "output": 50, "cost_usd": 0.01},
+            context={"hit_rate": 0.9, "effective_tokens": 9, "wasted_tokens": 1},
+        ),
+        _result(
+            "task-b",
+            tokens={"input": 10, "output": 5},
+            context={"hit_rate": 0.5, "effective_tokens": 5, "wasted_tokens": 5},
+        ),
+    ]
+
+    summaries = suite._shared_metric_summaries(results)
+
+    assert summaries["token_summary"]["total_tokens"] == 165
+    assert summaries["token_summary"]["total_input_tokens"] == 110
+    assert summaries["token_summary"]["total_cost_usd"] == 0.01
+    assert summaries["context_summary"]["avg_hit_rate"] == 0.7
+    assert summaries["context_summary"]["tasks_analyzed"] == 2
+    source = Path(suite.__file__).read_text(encoding="utf-8")
+    assert "**_shared_metric_summaries(results)" in source
 
 
 def test_cache_health_summary_rolls_up_cliffs_by_agent():

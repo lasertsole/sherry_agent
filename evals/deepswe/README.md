@@ -162,6 +162,11 @@ The agent runs for real, so the harness states its rules and then verifies them:
   and each descendant subagent (`cache_health_by_agent`), and the run-wide
   `cache_cliff_events` / `cache_cliff_count` / `cache_cliff_by_agent` report
   fields plus the console line carry the flagged cliffs.
+- The report also carries the shared `token_summary` and `context_summary`
+  blocks (`evals/shared/score_reporter.py`) alongside DeepSWE's richer
+  `cost_summary`: `token_summary` is the main-session token total and
+  `context_summary` summarizes any per-task `context` hit-rate records; full
+  main + subagent cost attribution lives in `cost_summary`.
 - Experience extraction is ON for every task by default
   (`--no-experience-extraction` opts out). `experience_extraction.outcome`
   records what happened: `produced`, `no_op`, `skipped_non_generalizable`,

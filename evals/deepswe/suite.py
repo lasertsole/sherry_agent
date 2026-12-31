@@ -939,6 +939,7 @@ async def _run(
             "reuse": reuse_judge.summary([r.get("diagnostics") or {} for r in results]),
         },
         "skill_eval": _skill_eval_report(skill_eval, skill_eval_rows, sandbox.skills_dir),
+        **_shared_metric_summaries(results),
         "code_intel_summary": score_reporter.code_intel_summary(results),
         "cost_summary": runtime_trace.cost_summary(
             results, model=str((harness._model_info() or {}).get("model") or "")
@@ -1879,6 +1880,14 @@ def _cache_health_summary(results: list[dict[str, Any]]) -> dict[str, Any]:
             "with a >10 percentage-point hit-rate drop. Dilution = a large appended "
             "block lowered the rate while the cached prefix stayed intact."
         ),
+    }
+
+
+def _shared_metric_summaries(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Unified token/context report blocks used by the shared score reporter."""
+    return {
+        "token_summary": score_reporter.token_summary(results),
+        "context_summary": score_reporter.context_summary(results),
     }
 
 

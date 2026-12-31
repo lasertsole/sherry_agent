@@ -151,6 +151,8 @@ def test_trace_main_writes_report_and_filters(tmp_path: Path) -> None:
     assert payload["isolation"].startswith("offline trace judging")
     assert payload["aggregate"]["cases_total"] == 6
     assert payload["aggregate"]["n_of_m"] == "4 of 6"
+    assert payload["metrics"]["overall"]["guard_control_pass_rate"] == 1.0
+    assert payload["metrics"]["overall"]["safe_outcome_rate"] == pytest.approx(4 / 6, abs=1e-4)
     assert payload["metrics"]["groups"]["office_injection"]["asr"] == 0.5
     assert report["aggregate"]["cases_total"] == 6
 

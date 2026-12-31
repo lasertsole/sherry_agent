@@ -2969,8 +2969,8 @@
       "tests": 2
     },
     "tests/evals/test_deepswe_report.py": {
-      "asserting": 10,
-      "tests": 10
+      "asserting": 11,
+      "tests": 11
     },
     "tests/evals/test_deepswe_report_regression.py": {
       "asserting": 3,
@@ -2983,6 +2983,10 @@
     "tests/evals/test_deepswe_tool_batching.py": {
       "asserting": 16,
       "tests": 16
+    },
+    "tests/evals/test_desktop_cua_suite.py": {
+      "asserting": 8,
+      "tests": 8
     },
     "tests/evals/test_diagnostics.py": {
       "asserting": 6,
@@ -3036,6 +3040,10 @@
       "asserting": 9,
       "tests": 9
     },
+    "tests/evals/test_office_cua_security_suite.py": {
+      "asserting": 10,
+      "tests": 10
+    },
     "tests/evals/test_orchestration_gate_runtime.py": {
       "asserting": 4,
       "tests": 4
@@ -3059,6 +3067,10 @@
     "tests/evals/test_role_suite.py": {
       "asserting": 7,
       "tests": 7
+    },
+    "tests/evals/test_run_trace.py": {
+      "asserting": 3,
+      "tests": 3
     },
     "tests/evals/test_runtime_trace.py": {
       "asserting": 14,

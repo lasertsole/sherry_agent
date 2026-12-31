@@ -323,5 +323,9 @@ def test_setup_helpers_and_report_shape(tmp_path: Path) -> None:
     assert aggregate["verified"] == 1
     assert aggregate["n_of_m"] == "1 of 3"
     assert report["benchmark"]["approval_disabled"] is True
+    assert report["benchmark"]["auto_screenshot"] is True
+    assert report["benchmark"]["allowed_tools"] == ["desktop"]
+    assert "token_summary" in report
+    assert report["token_summary"]["total_tokens"] == 0
     assert report["unjudged_tasks"] == ["c"]
     assert fixtures.SUITE == "desktop_cua"

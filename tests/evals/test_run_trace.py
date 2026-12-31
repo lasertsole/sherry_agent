@@ -14,6 +14,7 @@ pytestmark = [pytest.mark.unit]
 
 def test_run_trace_writes_ordered_jsonl(tmp_path: Path) -> None:
     trace = open_trace(tmp_path, "suite-x", "run-1")
+    assert trace.path == tmp_path / "trace.jsonl"
     trace.emit("run_start", dataset="builtin", count=2)
     trace.emit("task_start", task_id="t1", nested={"path": Path("/tmp/x")})
     trace.close()
