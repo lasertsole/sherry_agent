@@ -4,11 +4,13 @@
       class="w-full max-w-sm rounded-xl border border-solid border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-[#1a1d21]">
       <div class="mb-6 flex flex-col items-center gap-1">
         <span class="text-2xl flex items-center gap-3 font-semibold"
-          ><span class="brand-mark"
-            ><WorkbenchIcon
-              name="mark"
-              :size="26"
-          /></span>
+          ><img
+            :src="orangeIconUrl"
+            alt=""
+            class="h-10 w-10 shrink-0 object-contain"
+            width="40"
+            height="40"
+          />
           {{ t('chatBox.defaultAiName') }}</span
         >
         <span class="text-sm text-gray-500 dark:text-gray-400">{{ t('auth.login.subtitle') }}</span>
@@ -95,6 +97,8 @@ const { t } = useI18n({ useScope: 'local', messages });
 const auth = useAuthStore();
 const route = useRoute();
 
+/** Same orange mark as the Tauri tray icon (src-tauri/icons/icon.png). */
+const orangeIconUrl = '/sherry-orange.png';
 const password = ref('');
 const username = ref('');
 const remember = ref(false);
