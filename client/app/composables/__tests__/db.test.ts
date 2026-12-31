@@ -25,6 +25,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import type { CachedMessage, CachedSessionMeta, CachedSubagentRun } from '../db';
 import {
   db,
+  cacheDbName,
   GLOBAL_SESSION_KEY,
   cacheMessages,
   readCachedMessages,
@@ -325,5 +326,24 @@ describe('subagentRuns (cache / read / delete / clear)', () => {
     await cacheSubagentRuns([run({ run_id: '1' })]);
     await clearCachedSubagentRuns();
     expect(await db.subagentRuns.count()).toBe(0);
+  });
+});
+
+describe('cacheDbName (Fleet cell isolation)', () => {
+  const clearTenantCookie = () => {
+    document.cookie = 'sherry_tenant=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+  };
+
+  beforeEach(clearTenantCookie);
+
+  it('keeps the legacy database name for a standalone cell', () => {
+    expect(cacheDbName()).toBe('ema-history-cache');
+  });
+
+  it('scopes the cache database to the active cell cookie', () => {
+    document.cookie = 'sherry_tenant=team-a; path=/';
+    expect(cacheDbName()).toBe('ema-history-cache--team-a');
+    document.cookie = 'sherry_tenant=admin; path=/';
+    expect(cacheDbName()).toBe('ema-history-cache--admin');
   });
 });

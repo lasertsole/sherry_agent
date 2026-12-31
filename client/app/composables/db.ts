@@ -22,7 +22,7 @@ export type {
   ShortcutRow,
   UploadCacheRow
 } from './db/schema';
-export { DEFAULT_CACHED_CHARACTER, GLOBAL_SESSION_KEY, db } from './db/schema';
+export { DEFAULT_CACHED_CHARACTER, GLOBAL_SESSION_KEY, cacheDbName, db } from './db/schema';
 export { deleteShortcutRow, readAppFlag, readShortcutRows, writeAppFlag, writeShortcutRow } from './db/flags-shortcuts';
 export {
   cacheMessages,
