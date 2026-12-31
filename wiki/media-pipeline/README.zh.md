@@ -88,6 +88,8 @@
 
 文本会写明原始路径与压缩后的尺寸，因此 skill 回退仍有可读文件。`ContextEviction` 的 `read_file` 切片器刻意跳过块列表结果：其文本已由工具自身预算，切 `str(content)` 会把整段 base64 嵌进去再把媒体块切掉。
 
+在 DeepSeek 上，`ChatDeepSeek` 会把列表形态的 `role=tool` 内容序列化为字符串，因此 `ReasoningDeepSeekChat` 在发送请求前把工具产生的 `image_url` 块从 `ToolMessage` 内容中提取到一个尾随的多模态 `user` 消息里；工具结果文本留在原位，模型仍能收到真实的图片 part。
+
 ### 📄 PDF
 
 PDF 分支依据服务模型的声明能力选择路径（会话覆盖优先于环境模型）：

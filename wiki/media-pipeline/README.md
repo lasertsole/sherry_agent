@@ -88,6 +88,8 @@ The branch runs before the text and whole-file logic for `.png`, `.jpg`, `.jpeg`
 
 The text names the original path and the compressed dimensions, so the skill fallback still has a readable file. `ContextEviction`'s `read_file` slicer deliberately skips a block-list result: its text is already budgeted, and slicing the string form would embed the whole base64 payload and cut the media block away.
 
+On DeepSeek, `ChatDeepSeek` stringifies list-shaped `role=tool` content, so tool-produced `image_url` blocks are lifted out of `ToolMessage` content into a trailing multimodal `user` message by `ReasoningDeepSeekChat` before the request is sent; the tool result text stays in place and the model still receives the actual image part.
+
 ### 📄 PDFs
 
 The PDF branch chooses a path from the serving model's declared capabilities (the session override wins over the environment model):

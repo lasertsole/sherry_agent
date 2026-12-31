@@ -65,5 +65,8 @@
   "deepseek/deepseek-reasoner": {
     "supports_images": false,
     "supports_pdf": false
+  },
+  "deepseek/deepseek-flash": {
+    "supports_images": true
   }
 }

@@ -34,7 +34,7 @@ from langchain_core.language_models.chat_models import (
     agenerate_from_stream,
     generate_from_stream,
 )
-from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_deepseek import ChatDeepSeek
 from langchain_openai.chat_models.base import BaseChatOpenAI
@@ -119,6 +119,94 @@ def _inject_reasoning_content(model, input_, payload: dict) -> dict:
     return payload
 
 
+_TOOL_IMAGE_BLOCK_TYPES = frozenset({"image_url", "image"})
+
+
+def _tool_image_payload(message: ToolMessage) -> tuple[str, list[dict[str, Any]]] | None:
+    """Extract a tool message's text and image blocks, or None when it has no image."""
+    content = message.content
+    if not isinstance(content, list):
+        return None
+    images = [
+        block
+        for block in content
+        if isinstance(block, dict) and str(block.get("type") or "") in _TOOL_IMAGE_BLOCK_TYPES
+    ]
+    if not images:
+        return None
+    text_parts = [
+        str(block.get("text") or "")
+        for block in content
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
+    return "\n".join(part for part in text_parts if part.strip()), images
+
+
+def _lift_tool_images_for_deepseek(model, input_, payload: dict) -> dict:
+    """Move tool-produced images from ``role=tool`` into a trailing user message.
+
+    ``langchain_deepseek.ChatDeepSeek._get_request_payload`` serializes every
+    tool message with list content with ``json.dumps`` (its API contract for a
+    text-only tool role), which turns an ``image_url`` block into text. The
+    vision model therefore never sees the screenshot. Keep the tool message
+    text-only and append one multimodal user turn after each contiguous tool
+    result group; the model still sees the originating tool result immediately
+    before the image, and tool_call_id ordering stays valid.
+    """
+    try:
+        messages = model._convert_input(input_).to_messages()
+    except Exception:  # noqa: BLE001 - payload construction must never fail here
+        return payload
+    lifted: dict[str, tuple[str, list[dict[str, Any]]]] = {}
+    for message in messages:
+        if not isinstance(message, ToolMessage):
+            continue
+        extracted = _tool_image_payload(message)
+        if extracted is not None:
+            lifted[str(message.tool_call_id)] = extracted
+    if not lifted:
+        return payload
+    output: list[Any] = []
+    pending_text: list[str] = []
+    pending_images: list[dict[str, Any]] = []
+
+    def flush() -> None:
+        nonlocal pending_text, pending_images
+        if not pending_images:
+            return
+        summary = "; ".join(text for text in pending_text if text) or "tool returned an image"
+        content: list[dict[str, Any]] = [
+            {"type": "text", "text": f"Image attachment(s) from tool result(s): {summary}"}
+        ]
+        content.extend(pending_images)
+        output.append({"role": "user", "content": content})
+        pending_text = []
+        pending_images = []
+
+    for item in payload.get("messages") or []:
+        if not isinstance(item, dict):
+            flush()
+            output.append(item)
+            continue
+        if item.get("role") == "tool":
+            call_id = str(item.get("tool_call_id") or "")
+            if call_id in lifted:
+                text, images = lifted[call_id]
+                new_item = dict(item)
+                new_item["content"] = text or "Tool returned an image."
+                output.append(new_item)
+                pending_text.append(text or "tool image")
+                pending_images.extend(images)
+            else:
+                output.append(item)
+            continue
+        flush()
+        output.append(item)
+    flush()
+    payload["messages"] = output
+    return payload
+
+
 class ReasoningChatOpenAI(_AggregateForcedStreaming, BaseChatOpenAI):
     """``BaseChatOpenAI`` + ``reasoning_content`` capture (DeepSeek-style).
 
@@ -179,16 +267,21 @@ class ReasoningChatOpenAI(_AggregateForcedStreaming, BaseChatOpenAI):
 
 
 class ReasoningDeepSeekChat(_AggregateForcedStreaming, ChatDeepSeek):
-    """``ChatDeepSeek`` + the same outgoing ``reasoning_content`` contract.
+    """``ChatDeepSeek`` + reasoning replay and tool-image lifting.
 
     DeepSeek returns ``reasoning_content`` on assistant turns and requires it
     back when the turn is replayed (thinking mode). ``ChatDeepSeek`` extracts
     the field from responses but does not put it into the request payload;
     this subclass does, which is what fixes the stalled-stream replay 400.
+
+    ``ChatDeepSeek`` also stringifies list-shaped tool message content for its
+    text-only tool role; tool-produced screenshots are lifted into a trailing
+    multimodal user message so vision models receive the actual image block.
     """
 
     def _get_request_payload(self, input_, *, stop=None, **kwargs):
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        payload = _lift_tool_images_for_deepseek(self, input_, payload)
         return _inject_reasoning_content(self, input_, payload)
 
 

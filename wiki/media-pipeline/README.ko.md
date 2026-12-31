@@ -88,6 +88,8 @@ PNG 후보가 들어가는 한 JPEG로 바꾸지 않으므로 일반 경로에�
 
 텍스트에는 원본 경로와 압축 후 크기가 들어가므로 skill 폴백에도 읽을 수 있는 파일이 있습니다. `ContextEviction`의 `read_file` 슬라이서는 블록 리스트 결과를 의도적으로 건너뜁니다. 텍스트는 이미 도구가 예산화했고, `str(content)`를 자르면 base64 전체를 넣은 뒤 미디어 블록을 잘라내기 때문입니다.
 
+DeepSeek에서는 `ChatDeepSeek`이 리스트 형태의 `role=tool` 콘텐츠를 문자열로 바꾸므로, `ReasoningDeepSeekChat`이 요청을 보내기 전에 도구가 만든 `image_url` 블록을 `ToolMessage` 내용에서 꼬리의 멀티모달 `user` 메시지로 옮깁니다. 도구 결과 텍스트는 제자리에 남고 모델은 실제 이미지 part를 받습니다.
+
 ### 📄 PDF
 
 PDF 분기는 제공 모델의 선언된 능력으로 경로를 고릅니다(세션 재정의가 환경 모델보다 우선):

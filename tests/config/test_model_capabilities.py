@@ -21,6 +21,7 @@ def test_catalog_answers_known_models():
     assert caps.get_declared_capability("openai", "gpt-4o", "pdf") == "supported"
     assert caps.get_declared_capability("google", "gemini-2.5-flash", "video") == "supported"
     assert caps.get_declared_capability("deepseek", "deepseek-chat", "vision") == "unsupported"
+    assert caps.get_declared_capability("deepseek", "deepseek-flash", "vision") == "supported"
 
 
 def test_unknown_model_or_media_is_not_declared():

@@ -11,7 +11,7 @@ inject it into the outgoing payload themselves.
 from __future__ import annotations
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import SecretStr
 
 from models.LLMs.reasoning_openai import (
@@ -168,3 +168,112 @@ def test_reset_async_client_rebuilds_the_provider_client():
 
     assert asyncio.run(model.reset_async_client()) is True
     assert model.inner.root_async_client is not old_client
+
+
+def _tool_image_message(
+    *,
+    tool_call_id: str = "call-img",
+    text: str = "desktop screenshot saved: /tmp/shot.png",
+    url: str = "data:image/png;base64,AAAA",
+) -> ToolMessage:
+    content: list[dict] = []
+    if text:
+        content.append({"type": "text", "text": text})
+    content.append({"type": "image_url", "image_url": {"url": url}})
+    return ToolMessage(content=content, tool_call_id=tool_call_id, name="desktop")
+
+
+def _deepseek_model() -> ReasoningDeepSeekChat:
+    return ReasoningDeepSeekChat(
+        model="deepseek-flash", api_key=SecretStr("test"), base_url="https://example.invalid/v1"
+    )
+
+
+def test_deepseek_lifts_tool_image_into_a_user_message():
+    model = _deepseek_model()
+    ai = AIMessage(
+        content="",
+        tool_calls=[{"name": "desktop", "args": {"action": "screenshot"}, "id": "call-img"}],
+        additional_kwargs={"reasoning_content": "look at the screen"},
+    )
+
+    payload = model._get_request_payload(
+        [HumanMessage(content="take a screenshot"), ai, _tool_image_message()]
+    )
+
+    messages = payload["messages"]
+    assert [item["role"] for item in messages] == ["user", "assistant", "tool", "user"]
+    assert messages[1]["reasoning_content"] == "look at the screen"
+    tool = messages[2]
+    assert tool["content"] == "desktop screenshot saved: /tmp/shot.png"
+    assert "base64" not in tool["content"]
+    attachment = messages[3]
+    assert isinstance(attachment["content"], list)
+    assert [block["type"] for block in attachment["content"]] == ["text", "image_url"]
+    assert "desktop screenshot saved" in attachment["content"][0]["text"]
+    assert attachment["content"][1]["image_url"]["url"] == "data:image/png;base64,AAAA"
+
+
+def test_deepseek_groups_consecutive_tool_images_after_all_tool_results():
+    model = _deepseek_model()
+    ai = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "desktop", "args": {"action": "screenshot"}, "id": "call-img"},
+            {"name": "read_file", "args": {"file_path": "notes.md"}, "id": "call-text"},
+        ],
+    )
+    plain = ToolMessage(content="plain tool result", tool_call_id="call-text", name="read_file")
+
+    payload = model._get_request_payload(
+        [HumanMessage(content="inspect"), ai, _tool_image_message(), plain]
+    )
+
+    messages = payload["messages"]
+    assert [item["role"] for item in messages] == [
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "user",
+    ]
+    assert messages[2]["content"] == "desktop screenshot saved: /tmp/shot.png"
+    assert messages[3]["content"] == "plain tool result"
+    assert len(messages[-1]["content"]) == 2
+    assert messages[-1]["content"][1]["type"] == "image_url"
+
+
+def test_deepseek_image_only_tool_result_keeps_a_text_placeholder():
+    model = _deepseek_model()
+    ai = AIMessage(
+        content="",
+        tool_calls=[{"name": "desktop", "args": {"action": "screenshot"}, "id": "call-img"}],
+    )
+
+    payload = model._get_request_payload(
+        [HumanMessage(content="inspect"), ai, _tool_image_message(text="")]
+    )
+
+    messages = payload["messages"]
+    assert messages[2]["role"] == "tool"
+    assert messages[2]["content"] == "Tool returned an image."
+    assert messages[3]["role"] == "user"
+    assert "Image attachment(s) from tool result(s):" in messages[3]["content"][0]["text"]
+
+
+def test_deepseek_does_not_lift_a_json_string_tool_result():
+    model = _deepseek_model()
+    ai = AIMessage(
+        content="",
+        tool_calls=[{"name": "read_file", "args": {}, "id": "call-block"}],
+    )
+    textual = ToolMessage(
+        content='[{"type": "image_url", "image_url": {"url": "https://example.test/a.png"}}]',
+        tool_call_id="call-block",
+        name="read_file",
+    )
+
+    payload = model._get_request_payload([HumanMessage(content="inspect"), ai, textual])
+
+    assert [item["role"] for item in payload["messages"]] == ["user", "assistant", "tool"]
+    assert isinstance(payload["messages"][2]["content"], str)

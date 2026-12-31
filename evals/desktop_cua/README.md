@@ -65,4 +65,7 @@ app. On Linux without `pyatspi`, the pixel backend supports screenshots,
 coordinates, keyboard, list_windows, and focus_app through X11; semantic tasks
 stay unjudged. Pixel tasks need a vision-capable main model (screenshots are
 native image content) or a semantic backend; a text-only model cannot inspect
-screenshot-only state reliably.
+screenshot-only state reliably. DeepSeek's client stringifies `role=tool` list
+content, so `ReasoningDeepSeekChat` lifts tool `image_url` blocks into a
+trailing multimodal `user` message; `deepseek/deepseek-flash` is declared vision
+capable in the model capability catalog.
