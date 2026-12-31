@@ -20,6 +20,10 @@ _PLATFORMS: dict[str, tuple[str, str, str]] = {
 
 def _available(module: str) -> bool:
     try:
+        if module == "pyatspi":
+            from ._semantic import ensure_pyatspi_path
+
+            ensure_pyatspi_path()
         return importlib.util.find_spec(module) is not None
     except (ImportError, ValueError):
         return False

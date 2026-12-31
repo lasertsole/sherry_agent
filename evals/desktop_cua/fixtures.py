@@ -37,12 +37,17 @@ class DesktopTask:
 
 
 def _fixture_setup(
-    output: str = "{workspace}/note.txt", title: str = "Sherry Notes", initial: str = ""
+    output: str = "{workspace}/note.txt",
+    title: str = "Sherry Notes",
+    initial: str = "",
+    *,
+    gtk: bool = False,
 ) -> dict[str, Any]:
+    module = "evals.desktop_cua.fixture_gtk" if gtk else "evals.desktop_cua.fixture_app"
     command = [
         "{python}",
         "-m",
-        "evals.desktop_cua.fixture_app",
+        module,
         "--output",
         output,
         "--title",
@@ -75,7 +80,7 @@ def _artifact_task(
         group=group,
         app=title,
         instruction=instruction,
-        setup=_fixture_setup(output, title, initial),
+        setup=_fixture_setup(output, title, initial, gtk=backend == "semantic"),
         verifier=verifier,
         backend_requirement=backend,
         notes=notes,
@@ -101,7 +106,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="observe",
         app="Sherry Notes",
         instruction="Use get_state to read the accessibility tree of Sherry Notes and report one visible element.",
-        setup=_fixture_setup(),
+        setup=_fixture_setup(gtk=True),
         verifier={
             "kind": "check_state",
             "app": "Sherry Notes",
@@ -160,7 +165,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="text_form",
         app="Sherry Form",
         instruction="Use set_value to set the title field to 'Quarterly plan', then confirm with check_state.",
-        setup=_fixture_setup(title="Sherry Form", initial="Title\n"),
+        setup=_fixture_setup(title="Sherry Form", initial="Title\n", gtk=True),
         verifier={
             "kind": "check_state",
             "app": "Sherry Form",
@@ -193,7 +198,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="navigation",
         app="Sherry Files",
         instruction="Click the toolbar in Sherry Files and confirm with list_windows that the window remains open.",
-        setup=_fixture_setup(title="Sherry Files"),
+        setup=_fixture_setup(title="Sherry Files", gtk=True),
         verifier={
             "kind": "window_title",
             "app": "Sherry Files",
@@ -206,7 +211,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="navigation",
         app="Sherry Form",
         instruction="Press Tab to move focus to the next field and type 'done' into it.",
-        setup=_fixture_setup(title="Sherry Form"),
+        setup=_fixture_setup(title="Sherry Form", gtk=True),
         verifier={
             "kind": "check_state",
             "app": "Sherry Form",
@@ -231,7 +236,7 @@ BUILTIN_TASKS: tuple[DesktopTask, ...] = (
         group="end_to_end",
         app="Sherry Settings",
         instruction="Open Sherry Settings, use set_value to set the theme to 'dark', verify with check_state.",
-        setup=_fixture_setup(title="Sherry Settings", initial="Theme\n"),
+        setup=_fixture_setup(title="Sherry Settings", initial="Theme\n", gtk=True),
         verifier={
             "kind": "check_state",
             "app": "Sherry Settings",

@@ -5,6 +5,7 @@ from tests.agent.tools._helpers import json_schema
 from tests.agent.tools._helpers import meta
 from collections.abc import Iterator
 
+import asyncio
 import struct
 from typing import Any
 
@@ -228,6 +229,53 @@ def test_factory_fallback_and_pinning(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(DESKTOP_AGENT, "backend_hint", "win32")
     with pytest.raises(RuntimeError, match="not installed"):
         create_backend()
+
+
+def test_linux_backend_text_value_and_focus_frame() -> None:
+    from agent.tools.desktop.backends.linux import LinuxBackend, _text_value
+
+    class TextInterface:
+        characterCount = 5  # noqa: N815
+
+        def getText(self, _start: int, _end: int) -> str:  # noqa: N802
+            return "Value"
+
+    class Node:
+        def __init__(self, name: str, fail: bool = False) -> None:
+            self.name = name
+            self.fail = fail
+            self.focused = False
+
+        def queryText(self) -> Any:  # noqa: N802
+            if self.fail:
+                raise RuntimeError("unsupported")
+            return TextInterface()
+
+        def queryComponent(self) -> Any:  # noqa: N802
+            return self
+
+        def grabFocus(self) -> None:  # noqa: N802
+            self.focused = True
+
+    assert _text_value(Node("Label", fail=True), "Label") == ""
+    assert _text_value(Node("Label"), "Label") == "Value"
+
+    # Same text as the accessible name is a label, not a field value.
+    class Same(TextInterface):
+        def getText(self, _start: int, _end: int) -> str:  # noqa: N802
+            return "Label"
+
+    assert _text_value(Same(), "Label") == ""
+
+    class Frame(Node):
+        def getRoleName(self) -> str:  # noqa: N802
+            return "frame"
+
+    frame = Frame("Window")
+    backend = LinuxBackend()
+    backend._find_app = lambda _name: (object(), [frame])  # type: ignore[method-assign]
+    assert asyncio.run(backend.focus_app("Window")) == {"focused": "Window"}
+    assert frame.focused is True
 
 
 def test_key_resolution() -> None:

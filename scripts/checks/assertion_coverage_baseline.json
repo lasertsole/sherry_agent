@@ -941,8 +941,8 @@
       "tests": 16
     },
     "tests/agent/tools/desktop/test_desktop_tools.py": {
-      "asserting": 12,
-      "tests": 12
+      "asserting": 16,
+      "tests": 16
     },
     "tests/agent/tools/file_tools/test_atomic_write.py": {
       "asserting": 15,
@@ -2985,8 +2985,8 @@
       "tests": 16
     },
     "tests/evals/test_desktop_cua_suite.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 9,
+      "tests": 9
     },
     "tests/evals/test_diagnostics.py": {
       "asserting": 6,

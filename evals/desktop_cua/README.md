@@ -70,6 +70,31 @@ content, so `ReasoningDeepSeekChat` lifts tool `image_url` blocks into a
 trailing multimodal `user` message; `deepseek/deepseek-flash` is declared vision
 capable in the model capability catalog.
 
+## Semantic AT-SPI on Linux
+
+The semantic tasks launch `evals/desktop_cua/fixture_gtk.py` (GTK3 exposes an
+AT-SPI tree; the Tk fixture used by pixel tasks does not). A local Ubuntu
+environment needs the AT-SPI packages plus PyGObject in the uv Python 3.13 venv
+and a session bus:
+
+```bash
+sudo apt-get install -y at-spi2-core gir1.2-atspi-2.0 python3-gi python3-pyatspi \
+  libatk-adaptor libgirepository-2.0-dev libgirepository1.0-dev gobject-introspection \
+  libglib2.0-dev libffi-dev libcairo2-dev libxcb1-dev libx11-dev libmount-dev libblkid-dev
+CPATH=/usr/include/$(dpkg-architecture -qDEB_HOST_MULTIARCH) \
+  uv pip install --python .venv/bin/python PyGObject
+# Run the semantic smoke (re-execs under dbus-run-session itself)
+uv run --no-sync python scripts/dev/desktop_cua_env.py smoke-semantic --display :117
+# Host eval: unset NO_AT_BRIDGE and start under a fresh session bus
+dbus-run-session -- bash -c 'unset NO_AT_BRIDGE; DISPLAY=:118 uv run --no-sync python evals/evals.py desktop_cua --tasks desktop-observe-state'
+```
+
+`pyatspi` is Debian/Ubuntu's pure-Python package in
+`/usr/lib/python3/dist-packages`; the backend appends that path only when
+`pyatspi` is missing, while `gi` comes from PyGObject installed in the venv.
+`evals/desktop_cua/suite.py::environment_info()` reports `gi`, `pyatspi`,
+`dbus_session`, `no_at_bridge`, and `semantic_ready` for preflight.
+
 ## Host runner controls
 
 The host runner narrows the model-visible tool face to `desktop` through an

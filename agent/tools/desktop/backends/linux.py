@@ -11,9 +11,27 @@ from .base import AppInfo, DesktopState, UIElement, WindowInfo
 
 def _pyatspi() -> Any:
     # optional Linux accessibility dependency (AT-SPI), installed per host
+    from ._semantic import ensure_pyatspi_path
+
+    ensure_pyatspi_path()
     import pyatspi  # pyright: ignore[reportMissingImports]
 
     return pyatspi
+
+
+def _text_value(node: Any, name: str) -> str:
+    """Read an editable/text node's value, distinct from its accessible name."""
+    try:
+        iface = node.queryText()
+        if iface is None:
+            return ""
+        count = int(getattr(iface, "characterCount", -1))
+        value = str(iface.getText(0, count if count >= 0 else -1) or "")
+        if value.strip() and value != name:
+            return value
+    except Exception:  # noqa: BLE001 - not every node exposes the Text interface
+        return ""
+    return ""
 
 
 def _state(atspi: Any, node: Any, state: str) -> bool:
@@ -39,12 +57,13 @@ def _elements(atspi: Any, node: Any) -> list[UIElement]:
         except Exception:  # noqa: BLE001 - action interface is optional
             actions = ()
         tag = str(current.getRoleName() or "element")
+        name = str(current.name or "")
         result.append(
             UIElement(
                 index=len(result) + 1,
                 tag=tag,
-                name=str(current.name or ""),
-                value="",
+                name=name,
+                value=_text_value(current, name),
                 enabled=_state(atspi, current, "STATE_ENABLED"),
                 visible=_state(atspi, current, "STATE_VISIBLE"),
                 selected=_state(atspi, current, "STATE_SELECTED"),
@@ -170,7 +189,18 @@ class LinuxBackend(SemanticBackend):
     async def focus_app(self, app: str, window_id: int | str | None = None) -> dict:
         def work() -> dict:
             _, native = self._find_app(app)
-            window = native[int(window_id or 0)] if window_id is not None else native
+            if window_id is not None:
+                window = native[int(window_id)]
+            else:
+                window = next(
+                    (
+                        child
+                        for child in native
+                        if "frame" in str(child.getRoleName() or "").lower()
+                        or "window" in str(child.getRoleName() or "").lower()
+                    ),
+                    native,
+                )
             window.queryComponent().grabFocus()
             return {"focused": app}
 

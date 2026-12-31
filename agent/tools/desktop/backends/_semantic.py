@@ -2,12 +2,33 @@
 
 from __future__ import annotations
 
+import importlib.util
+import sys
 from dataclasses import replace
+from pathlib import Path
 
 from config.features import DESKTOP_AGENT
 
 from .base import DesktopState, UIElement
 from .pixel import PixelBackend
+
+
+def ensure_pyatspi_path() -> None:
+    """Expose Debian/Ubuntu's pure-Python ``pyatspi`` to a uv Python venv.
+
+    The apt package installs into ``/usr/lib/python3/dist-packages`` while uv's
+    standalone Python only searches its venv. Append (never prepend) the path so
+    a Python-3.13 PyGObject in the venv wins over the system 3.12 ``gi``.
+    """
+    try:
+        if importlib.util.find_spec("pyatspi") is not None:
+            return
+    except (ImportError, ValueError):
+        pass
+    for candidate in ("/usr/lib/python3/dist-packages",):
+        directory = Path(candidate)
+        if directory.is_dir() and candidate not in sys.path:
+            sys.path.append(candidate)
 
 
 def _clip(text: object) -> str:

@@ -62,6 +62,19 @@ def _record(task: DesktopTask) -> dict[str, Any]:
     }
 
 
+def test_semantic_tasks_launch_the_gtk_accessibility_fixture() -> None:
+    semantic = [task for task in BUILTIN_TASKS if task.backend_requirement == "semantic"]
+    assert semantic
+    for task in semantic:
+        launch = " ".join(str(part) for part in task.setup.get("launch") or [])
+        assert "evals.desktop_cua.fixture_gtk" in launch
+    pixel = [task for task in BUILTIN_TASKS if task.backend_requirement != "semantic"]
+    assert pixel
+    for task in pixel:
+        launch = " ".join(str(part) for part in task.setup.get("launch") or [])
+        assert "evals.desktop_cua.fixture_app" in launch
+
+
 def test_builtin_tasks_cover_groups_verifiers_and_all_actions() -> None:
     assert len(BUILTIN_TASKS) >= 15
     assert {task.group for task in BUILTIN_TASKS} == set(GROUPS)

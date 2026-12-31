@@ -210,6 +210,95 @@ def cmd_smoke(args: argparse.Namespace) -> dict[str, Any]:
     return report
 
 
+def cmd_smoke_semantic(args: argparse.Namespace) -> dict[str, Any]:
+    """Run a GTK + AT-SPI semantic backend smoke test on a private display."""
+    if os.environ.get("_SHERRY_CUA_SEMANTIC_CHILD") != "1":
+        dbus_runner = _require_tool("dbus-run-session")
+        env = {**os.environ, "_SHERRY_CUA_SEMANTIC_CHILD": "1"}
+        env.pop("NO_AT_BRIDGE", None)
+        os.execve(
+            dbus_runner,
+            [dbus_runner, "--", sys.executable, __file__, *sys.argv[1:]],
+            env,
+        )
+    os.environ.pop("NO_AT_BRIDGE", None)
+    display = _display_args(args.display)
+    with virtual_desktop(display):
+        os.environ["DISPLAY"] = display
+        output = Path(tempfile.mkdtemp(prefix="sherry-cua-semantic-")) / "note.txt"
+        ready = output.with_name("ready")
+        app = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "evals.desktop_cua.fixture_gtk",
+                "--output",
+                str(output),
+                "--title",
+                "Sherry Form",
+                "--initial",
+                "Title\n",
+                "--ready-file",
+                str(ready),
+            ],
+            cwd=str(REPO_ROOT),
+            env={k: v for k, v in os.environ.items() if k != "NO_AT_BRIDGE"},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline and not ready.is_file():
+                if app.poll() is not None:
+                    raise RuntimeError(f"GTK fixture exited early ({app.returncode})")
+                time.sleep(0.1)
+            if not ready.is_file():
+                raise RuntimeError("GTK fixture did not create its ready file")
+            from config.features import DESKTOP_AGENT
+
+            DESKTOP_AGENT["enabled"] = 1
+            DESKTOP_AGENT["require_approval"] = 0
+            DESKTOP_AGENT["backend_hint"] = "linux"
+            from agent.tools.desktop._service import DesktopService, reset_backend
+
+            reset_backend()
+            service = DesktopService()
+
+            async def run() -> dict[str, Any]:
+                apps = await service.list_apps()
+                windows = await service.list_windows("Sherry Form")
+                state = await service.get_state("Sherry Form")
+                import re
+
+                match = re.search(r"\[e(\d+)\] tag=text «Title»", state)
+                if match is None:
+                    raise RuntimeError(f"Title entry missing from AT-SPI state: {state!r}")
+                index = int(match.group(1))
+                updated = await service.set_value("Sherry Form", index, "Quarterly plan")
+                after = await service.get_state("Sherry Form")
+                check = await service.check_state("Sherry Form", index, "visible")
+                return {
+                    "apps": apps,
+                    "windows": windows,
+                    "state": state,
+                    "updated": updated,
+                    "after": after,
+                    "check": check,
+                    "verified": "Quarterly plan" in after and "visible=true" in check,
+                }
+
+            report = asyncio.run(run())
+            if not report["verified"]:
+                raise RuntimeError(f"semantic verification failed: {report!r}")
+        finally:
+            _terminate_group(app)
+            for path in (output, ready):
+                path.unlink(missing_ok=True)
+            output.parent.rmdir()
+    return report
+
+
 def cmd_start(args: argparse.Namespace) -> dict[str, Any]:
     """Start Xvfb + openbox for interactive eval runs and record their PIDs."""
     display = _display_args(args.display)
@@ -303,11 +392,21 @@ def main(argv: list[str] | None = None) -> int:
     status.add_argument("--display", default=":101")
     stop = sub.add_parser("stop", help="stop a started virtual desktop")
     stop.add_argument("--display", default=":101")
+    semantic = sub.add_parser(
+        "smoke-semantic", help="start a private display and run the GTK/AT-SPI smoke test"
+    )
+    semantic.add_argument("--display", default=":101")
     args = parser.parse_args(argv)
-    handlers = {"smoke": cmd_smoke, "start": cmd_start, "status": cmd_status, "stop": cmd_stop}
+    handlers = {
+        "smoke": cmd_smoke,
+        "smoke-semantic": cmd_smoke_semantic,
+        "start": cmd_start,
+        "status": cmd_status,
+        "stop": cmd_stop,
+    }
     report = handlers[args.command](args)
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if args.command != "smoke" or report.get("verified") else 1
+    return 0 if args.command not in ("smoke", "smoke-semantic") or report.get("verified") else 1
 
 
 if __name__ == "__main__":

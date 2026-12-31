@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.util
 import json
 import os
@@ -75,12 +76,21 @@ task action is complete and saved.
 
 def environment_info(backend_hint: str = "") -> dict[str, Any]:
     """Read-only local capability summary used by --dry-run and reports."""
+    with contextlib.suppress(Exception):
+        from agent.tools.desktop.backends._semantic import ensure_pyatspi_path
+
+        ensure_pyatspi_path()
     modules = {
         name: importlib.util.find_spec(name) is not None
-        for name in ("pyautogui", "PIL", "mss", "pynput", "Xlib", "pyatspi")
+        for name in ("pyautogui", "PIL", "mss", "pynput", "Xlib", "gi", "pyatspi")
     }
     display = os.environ.get("DISPLAY", "")
     x11_socket = bool(display and Path("/tmp/.X11-unix").exists())
+    dbus_session = bool(os.environ.get("DBUS_SESSION_BUS_ADDRESS"))
+    no_at_bridge = os.environ.get("NO_AT_BRIDGE", "")
+    semantic_ready = bool(
+        modules.get("gi") and modules.get("pyatspi") and dbus_session and not no_at_bridge
+    )
     return {
         "platform": sys.platform,
         "display": display,
@@ -88,6 +98,9 @@ def environment_info(backend_hint: str = "") -> dict[str, Any]:
         "x11_socket_dir": x11_socket,
         "backend_hint": backend_hint or os.environ.get("SHERRY_DESKTOP_BACKEND", ""),
         "modules": modules,
+        "dbus_session": dbus_session,
+        "no_at_bridge": no_at_bridge,
+        "semantic_ready": semantic_ready,
         "approval_disabled": os.environ.get("SHERRY_DESKTOP_REQUIRE_APPROVAL") == "0",
         "auto_screenshot": os.environ.get("SHERRY_DESKTOP_AUTO_SCREENSHOT") == "1",
     }
@@ -212,6 +225,7 @@ def _enable_desktop(backend: str = "") -> None:
     os.environ["SHERRY_DESKTOP_REQUIRE_APPROVAL"] = "0"
     os.environ["SHERRY_DESKTOP_ALLOW_PIXEL_FALLBACK"] = "1"
     os.environ["SHERRY_DESKTOP_AUTO_SCREENSHOT"] = "1"
+    os.environ.pop("NO_AT_BRIDGE", None)
     _apply_backend_option(backend)
     from config.features import DESKTOP_AGENT
 
@@ -477,6 +491,24 @@ async def _run_task(
     session_id = f"evals-{SUITE}-{task.task_id}-{uuid.uuid4().hex[:6]}"
     workspace = eval_workspace / session_id
     workspace.mkdir(parents=True, exist_ok=True)
+    # A semantic backend only applies to the GTK semantic fixture. Pixel tasks
+    # keep the Tk fixture + pixel backend (its window_title X11 verifier needs
+    # the pixel backend), unless the operator explicitly pinned --backend.
+    task_backend_name = backend_name
+    task_semantic = semantic_available
+    if not str(options.get("backend") or "").strip() and semantic_available:
+        from agent.tools.desktop._service import reset_backend
+        from config.features import DESKTOP_AGENT
+
+        if task.backend_requirement == "pixel_ok":
+            target_hint = "pixel"
+            task_backend_name = "pixel"
+            task_semantic = False
+        else:
+            target_hint = backend_name
+        if DESKTOP_AGENT.get("backend_hint") != target_hint:
+            DESKTOP_AGENT["backend_hint"] = target_hint
+        reset_backend()
     if trace is not None:
         trace.emit(
             "task_start",
@@ -484,7 +516,7 @@ async def _run_task(
             group=task.group,
             app=task.app,
             session_id=session_id,
-            backend_name=backend_name,
+            backend_name=task_backend_name,
             backend_requirement=task.backend_requirement,
             verifier_kind=task.verifier.get("kind"),
             timeout_s=float(options.get("timeout") or task.timeout_s),
@@ -495,7 +527,7 @@ async def _run_task(
         "app": task.app,
         "session_id": session_id,
         "backend_requirement": task.backend_requirement,
-        "backend": backend_name,
+        "backend": task_backend_name,
         "approval_disabled": True,
         "status": "unjudged",
         "verified": False,
@@ -512,7 +544,7 @@ async def _run_task(
         "tokens": {},
         "verifier_evidence": {},
     }
-    if task.backend_requirement == "semantic" and not semantic_available:
+    if task.backend_requirement == "semantic" and not task_semantic:
         result["reason"] = "semantic accessibility backend is unavailable"
         result["failure_kind"] = "unjudged"
         result["duration_s"] = round(time.monotonic() - started, 1)
@@ -536,7 +568,7 @@ async def _run_task(
         backend_note = (
             "accessibility-tree verbs (get_state/check_state/set_value/"
             "element-index click/drag) are unavailable; use screenshot and coordinates."
-            if not semantic_available
+            if not task_semantic
             else "accessibility tree is available."
         )
         prompt = _PROMPT.format(
@@ -621,7 +653,7 @@ async def _run_task(
             task,
             workspace,
             service=service,
-            semantic_available=semantic_available,
+            semantic_available=task_semantic,
         )
         result["status"] = verdict.status
         result["verified"] = verdict.verified
@@ -792,7 +824,7 @@ async def _run_host(
             results.append(result)
             print(
                 f"[evals] {result['id']}: status={result['status']} "
-                f"verified={result['verified']} backend={backend_name} "
+                f"verified={result['verified']} backend={result.get('backend', backend_name)} "
                 f"reason={result['reason'][:100]!r}",
                 flush=True,
             )
