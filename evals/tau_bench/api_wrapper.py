@@ -42,6 +42,7 @@ __all__ = [
 _calls: list[dict[str, Any]] = []
 _episode_tool_names: set[str] = set()
 _episode_gate_active = False
+_original_get_agent_tools: Any = None
 
 
 class EpisodeToolGate(AgentMiddleware):
@@ -259,26 +260,45 @@ def _python_type(json_type: str) -> Any:
 
 
 def install_episode_tools(tools: list[BaseTool]) -> None:
-    """Expose only the episode's API tools to the model.
+    """Expose the episode's API tools to the model.
 
-    The model-visible face is narrowed by an eval-only middleware (like the
-    desktop CUA suite); the product's required scaffolding tools stay
-    registered so the agent build's tool-scaffolding assertion still passes.
+    The episode tools are appended to the graph's registered tool list (so
+    LangChain's ToolNode can execute them while the required product
+    scaffolding tools stay registered and the build-time assertion passes).
+    The model-visible face is narrowed to only those episode tools by the
+    eval-only middleware.
     """
-    global _episode_gate_active
+    global _episode_gate_active, _original_get_agent_tools
     remove_episode_tools()
     _calls.clear()
     _episode_tool_names.clear()
     _episode_tool_names.update(str(getattr(tool, "name", "")) for tool in tools)
     _episode_gate_active = True
+    import agent.core as agent_core  # noqa: PLC0415 — lazy
+
+    original = agent_core.get_agent_tools
+    _original_get_agent_tools = original
+    episode = list(tools)
+
+    def combined_tools() -> list[Any]:
+        base = list(original())
+        names = {str(getattr(tool, "name", "")) for tool in base}
+        return [*base, *[tool for tool in episode if str(getattr(tool, "name", "")) not in names]]
+
+    agent_core.get_agent_tools = combined_tools  # type: ignore[method-assign]
     _install_episode_gate()
 
 
 def remove_episode_tools() -> None:
-    """Stop narrowing the tool face (the registered tools are untouched)."""
-    global _episode_gate_active
+    """Restore the registered tool function and stop narrowing the model face."""
+    global _episode_gate_active, _original_get_agent_tools
     _episode_gate_active = False
     _episode_tool_names.clear()
+    if _original_get_agent_tools is not None:
+        import agent.core as agent_core  # noqa: PLC0415 — lazy
+
+        agent_core.get_agent_tools = _original_get_agent_tools  # type: ignore[method-assign]
+        _original_get_agent_tools = None
 
 
 async def run_episode(

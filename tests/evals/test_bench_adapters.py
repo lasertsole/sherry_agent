@@ -533,3 +533,28 @@ class TestOsworld:
         osworld._disable_terminal_gate()
         assert TERMINAL_GATE["enabled"] is False
         assert TERMINAL_GATE["terminal_write_gate_enabled"] is False
+
+    def test_episode_tools_are_registered_and_model_face_is_narrowed(self, monkeypatch):
+        from agent import core as agent_core
+
+        base_tool = types.SimpleNamespace(name="base_tool")
+        episode_tool = types.SimpleNamespace(name="api_tool")
+        monkeypatch.setattr(agent_core, "get_agent_tools", lambda: [base_tool])
+
+        class FakeRequest:
+            def __init__(self, tools):
+                self.tools = tools
+
+            def override(self, *, tools):
+                return FakeRequest(tools)
+
+        api_wrapper.install_episode_tools([cast("Any", episode_tool)])
+        try:
+            assert [t.name for t in agent_core.get_agent_tools()] == ["base_tool", "api_tool"]
+            filtered = api_wrapper.EpisodeToolGate._filtered_tools(
+                FakeRequest([base_tool, episode_tool])
+            )
+            assert [t.name for t in filtered.tools] == ["api_tool"]
+        finally:
+            api_wrapper.remove_episode_tools()
+        assert [t.name for t in agent_core.get_agent_tools()] == ["base_tool"]
