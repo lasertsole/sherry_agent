@@ -1,10 +1,10 @@
 # 子计划：产品 `desktop` 工具面 CUA 评测题集与 runner
 
 > **日期**: 2026-12-27
-> **父计划**: `计划_办公与CUA评测题集_20261227.md` §五（补充：产品 desktop 工具面题集）
+> **来源**: 原办公/CUA 能力评测题集计划的 §五（原父计划已完成并删除）
 > **关联**: `wiki/desktop/README.zh.md`、`config/features/infra_side/desktop_agent.py`、`agent/tools/desktop/`、`evals/gaia/suite.py`（host-mode runner 模板）
 > **目标**: 为产品侧 `desktop` 合并工具（截图/无障碍树/点击/拖拽/输入/按键）建立**专用评测题集 + 专用 runner**，直接测「模型通过 `desktop` 工具操作原生桌面应用」的能力，填补 `osworld`（TERMINAL-FIRST，不判 GUI getter）留下的空白。
-> **工作量定性**: 新增 runner + 题集 + 判定钩子，明显大于父计划 §三/§四（只需按既有 schema 落盘题集），排在首批办公/CUA 开测之后。
+> **工作量定性**: 新增 runner + 题集 + 判定钩子，明显大于基础办公/CUA 题集落盘（只需按既有 schema 落盘题集），排在首批办公/CUA 开测之后。
 
 ---
 
