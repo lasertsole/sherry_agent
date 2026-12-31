@@ -184,6 +184,8 @@ def main() -> None:
     if not docker_ok:
         print(f"[evals] {SUITE} SKIPPED: Docker is not usable ({docker_detail})", flush=True)
         raise SystemExit(3)
+    import config.path  # noqa: F401 - hydrate .env before the model-key check
+
     if not os.getenv("MAIN_LLM_API_KEY", "").strip():
         print(f"[evals] {SUITE} SKIPPED: MAIN_LLM_API_KEY is not configured", flush=True)
         raise SystemExit(3)
