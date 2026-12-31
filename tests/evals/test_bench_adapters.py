@@ -503,3 +503,33 @@ class TestOsworld:
         path.write_text(json.dumps([{"id": "o1", "config": {}}]), encoding="utf-8")
         with pytest.raises(ValueError, match="no evaluator"):
             osworld.load_dataset(path)
+
+    def test_setup_commands_normalize_and_fail_loudly(self, monkeypatch):
+        assert osworld._setup_commands({}) == []
+        assert osworld._setup_commands({"setup": "touch /tmp/a"}) == ["touch /tmp/a"]
+        assert osworld._setup_commands({"setup": {"commands": ["a", "b"]}}) == ["a", "b"]
+        assert osworld._setup_commands(
+            {"setup": ["a", {"command": ["sh", "-c", "b"]}, {"cmd": "c"}]}
+        ) == ["a", "sh -c b", "c"]
+
+        seen: list[str] = []
+        monkeypatch.setattr(
+            osworld,
+            "_exec",
+            lambda container, command: (seen.append(command) or 0, "ok"),
+        )
+        osworld._run_setup("c1", {"setup": {"commands": ["first", "second"]}})
+        assert seen == ["first", "second"]
+
+        monkeypatch.setattr(osworld, "_exec", lambda container, command: (7, "boom"))
+        with pytest.raises(RuntimeError, match="task setup failed"):
+            osworld._run_setup("c1", {"setup": "broken"})
+
+    def test_osworld_disables_terminal_gate_for_container_shell(self, monkeypatch):
+        from config.features.agent_side.terminal_gate import TERMINAL_GATE
+
+        monkeypatch.setitem(TERMINAL_GATE, "enabled", True)
+        monkeypatch.setitem(TERMINAL_GATE, "terminal_write_gate_enabled", True)
+        osworld._disable_terminal_gate()
+        assert TERMINAL_GATE["enabled"] is False
+        assert TERMINAL_GATE["terminal_write_gate_enabled"] is False

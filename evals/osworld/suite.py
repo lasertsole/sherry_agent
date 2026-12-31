@@ -118,6 +118,63 @@ def evaluate(evaluator: dict[str, Any], container: str) -> tuple[bool, str]:
     return False, f"unjudged: evaluator func {func!r} needs the official OSWorld runner"
 
 
+def _setup_commands(config: dict[str, Any]) -> list[str]:
+    """Normalize ``config.setup`` into shell commands run inside the task
+    container before the agent starts.
+
+    Supported shapes: a string command, ``{"command"/"commands": ...}``, or a
+    list of strings / ``{"command": ...}`` entries. Unknown shapes are ignored
+    (the task may rely on the image's own state).
+    """
+    setup = config.get("setup")
+    if isinstance(setup, str):
+        return [setup] if setup.strip() else []
+    commands: list[str] = []
+    if isinstance(setup, dict):
+        raw = setup.get("commands", setup.get("command"))
+        if isinstance(raw, str):
+            return [raw] if raw.strip() else []
+        if isinstance(raw, list):
+            return [str(item) for item in raw if str(item).strip()]
+        return []
+    if isinstance(setup, list):
+        for item in setup:
+            if isinstance(item, str):
+                if item.strip():
+                    commands.append(item)
+            elif isinstance(item, dict):
+                raw = item.get("command", item.get("cmd"))
+                if isinstance(raw, str) and raw.strip():
+                    commands.append(raw)
+                elif isinstance(raw, list) and raw:
+                    commands.append(" ".join(str(part) for part in raw))
+    return commands
+
+
+def _run_setup(container: str, config: dict[str, Any]) -> None:
+    """Execute task setup commands in the container; fail loudly on error."""
+    for command in _setup_commands(config):
+        code, out = _exec(container, command)
+        if code != 0:
+            raise RuntimeError(
+                f"task setup failed (exit={code}) for command {command[:180]!r}: {out[-400:]}"
+            )
+
+
+def _disable_terminal_gate() -> None:
+    """OSWorld is terminal-first: allow shell writes/grep inside the container.
+
+    The product TerminalGate redirects shell writes to host ``write_file`` /
+    ``patch_file`` tools; those tools act on the host sandbox workspace, not the
+    task container's ``/home/user``. For this eval-only process disable both
+    gates while the osWorld run is active (the process exits after the suite).
+    """
+    from config.features.agent_side.terminal_gate import TERMINAL_GATE
+
+    TERMINAL_GATE["enabled"] = False
+    TERMINAL_GATE["terminal_write_gate_enabled"] = False
+
+
 def _first_postconfig_path(postconfigs: list[dict[str, Any]]) -> str:
     for entry in postconfigs or []:
         if str(entry.get("type") or "") in ("vm_file", "file"):
@@ -265,6 +322,8 @@ async def _run(
     os.environ["SHERRY_WORKSPACE_DIR"] = str(eval_workspace)
     import config.path  # noqa: F401
 
+    _disable_terminal_gate()
+
     # Same deterministic decoding + iteration budget as the other suites.
     pin_eval_budget(resolve_eval_iteration_budget())
     pin_eval_temperature()
@@ -306,6 +365,7 @@ async def _run(
                 "tool_calls": 0,
                 "tool_names": {},
                 "timeout": False,
+                "cancelled": False,
                 "error": "",
                 "reward_detail": "",
                 "tokens": {},
@@ -313,6 +373,7 @@ async def _run(
             try:
                 container.prepare()
                 container.connect()
+                _run_setup(container.container, record.get("config") or {})
                 await external_bench.bind_external_session(session_id, container.host_workdir)
                 prompt = (
                     f"{record['instruction']}\n\n---\nYou are operating an Ubuntu "
@@ -329,6 +390,7 @@ async def _run(
                         "tool_calls": int(drive.get("tool_calls") or 0),
                         "tool_names": dict(drive.get("tool_names") or {}),
                         "timeout": bool(drive.get("timeout")),
+                        "cancelled": bool(drive.get("cancelled")),
                         "error": str(drive.get("error") or ""),
                         "reply": str(drive.get("text") or "")[:1500],
                         "tokens": await harness._session_tokens(session_id),
@@ -339,6 +401,10 @@ async def _run(
                 result["reward_detail"] = detail
                 if not resolved and not drive["timeout"] and not drive["error"]:
                     result["failure_kind"] = harness._failure_kind(False, drive)
+                result["duration_s"] = round(time.monotonic() - started_task, 1)
+            except TimeoutError:
+                result["timeout"] = True
+                result["failure_kind"] = "timeout"
                 result["duration_s"] = round(time.monotonic() - started_task, 1)
             except Exception as exc:  # noqa: BLE001
                 result["failure_kind"] = "harness"
