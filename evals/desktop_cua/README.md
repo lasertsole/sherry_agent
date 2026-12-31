@@ -69,3 +69,15 @@ screenshot-only state reliably. DeepSeek's client stringifies `role=tool` list
 content, so `ReasoningDeepSeekChat` lifts tool `image_url` blocks into a
 trailing multimodal `user` message; `deepseek/deepseek-flash` is declared vision
 capable in the model capability catalog.
+
+## Host runner controls
+
+The host runner narrows the model-visible tool face to `desktop` through an
+eval-only middleware (required product scaffolding stays registered so the
+agent build's tool-scaffolding assertion still passes), enables
+`SHERRY_DESKTOP_AUTO_SCREENSHOT=1` (state-changing desktop actions return a
+fresh screenshot), and reports `allowed_tools` / `auto_screenshot` in the
+report. The prompt tells the model the active backend
+(semantic vs pixel-only coordinate mode) and not to use terminal/file tools to
+verify. Each task's `tokens` include an estimated `cost_usd` from the pricing
+table, and the report includes `token_summary`.

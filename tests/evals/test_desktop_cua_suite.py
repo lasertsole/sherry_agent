@@ -87,6 +87,35 @@ def test_builtin_tasks_cover_groups_verifiers_and_all_actions() -> None:
     assert len({task.task_id for task in BUILTIN_TASKS}) == len(BUILTIN_TASKS)
 
 
+def test_desktop_only_tool_gate_filters_and_rejects() -> None:
+    from types import SimpleNamespace
+
+    class Request:
+        def __init__(self, tools):
+            self.tools = tools
+
+        def override(self, **kwargs):
+            return Request(kwargs["tools"])
+
+    tools = [
+        SimpleNamespace(name="desktop"),
+        SimpleNamespace(name="terminal"),
+        SimpleNamespace(name="read_file"),
+    ]
+    filtered = suite.DesktopOnlyToolGate._filtered_tools(Request(tools))
+    assert [tool.name for tool in filtered.tools] == ["desktop"]
+    rejection = suite.DesktopOnlyToolGate._rejection(
+        SimpleNamespace(tool_call={"name": "terminal", "id": "c1"})
+    )
+    assert rejection is not None and rejection.status == "error"
+    assert (
+        suite.DesktopOnlyToolGate._rejection(
+            SimpleNamespace(tool_call={"name": "desktop", "id": "c2"})
+        )
+        is None
+    )
+
+
 def test_load_dataset_roundtrip_and_fail_closed_validation(tmp_path: Path) -> None:
     path = tmp_path / "tasks.json"
     path.write_text(json.dumps([_record(BUILTIN_TASKS[0])]), encoding="utf-8")

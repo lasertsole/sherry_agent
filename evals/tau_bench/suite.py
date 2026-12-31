@@ -115,9 +115,6 @@ def main() -> None:
         args = args[1:]
 
     options = _parse_args(args)
-    if not os.getenv("MAIN_LLM_API_KEY", "").strip():
-        print(f"[evals] {SUITE} SKIPPED: MAIN_LLM_API_KEY is not configured", flush=True)
-        raise SystemExit(3)
     try:
         surface = import_tau_bench()
     except ImportError as exc:
@@ -128,6 +125,11 @@ def main() -> None:
             flush=True,
         )
         raise SystemExit(3) from exc
+    import config.path  # noqa: F401 - hydrate .env before the model-key check
+
+    if not os.getenv("MAIN_LLM_API_KEY", "").strip():
+        print(f"[evals] {SUITE} SKIPPED: MAIN_LLM_API_KEY is not configured", flush=True)
+        raise SystemExit(3)
 
     scene = options["scene"]
     try:

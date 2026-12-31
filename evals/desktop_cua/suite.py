@@ -29,6 +29,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from langchain.agents.middleware import AgentMiddleware
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -61,7 +63,13 @@ _PROMPT = """{instruction}
 Work on the desktop with the `desktop` tool only (screenshot, get_state, click,
 drag, type, press_key, scroll, list_apps, list_windows, focus_app, set_value,
 check_state). The target application is `{app}`. The task workspace is
-`{project_dir}`. Do not ask questions; finish the task and stop after verifying.
+`{project_dir}`.
+Backend: {backend_note}
+Keep the action count minimal: state-changing desktop actions return a fresh
+screenshot automatically, so request an extra screenshot only when necessary.
+Do not use terminal, python_repl, search_files, read_file or filesystem search
+to verify; the harness checks the final state after you finish. Stop once the
+task action is complete and saved.
 """
 
 
@@ -81,6 +89,7 @@ def environment_info(backend_hint: str = "") -> dict[str, Any]:
         "backend_hint": backend_hint or os.environ.get("SHERRY_DESKTOP_BACKEND", ""),
         "modules": modules,
         "approval_disabled": os.environ.get("SHERRY_DESKTOP_REQUIRE_APPROVAL") == "0",
+        "auto_screenshot": os.environ.get("SHERRY_DESKTOP_AUTO_SCREENSHOT") == "1",
     }
 
 
@@ -202,14 +211,14 @@ def _enable_desktop(backend: str = "") -> None:
     os.environ["SHERRY_DESKTOP_AGENT_ENABLED"] = "1"
     os.environ["SHERRY_DESKTOP_REQUIRE_APPROVAL"] = "0"
     os.environ["SHERRY_DESKTOP_ALLOW_PIXEL_FALLBACK"] = "1"
-    os.environ["SHERRY_DESKTOP_AUTO_SCREENSHOT"] = "0"
+    os.environ["SHERRY_DESKTOP_AUTO_SCREENSHOT"] = "1"
     _apply_backend_option(backend)
     from config.features import DESKTOP_AGENT
 
     DESKTOP_AGENT["enabled"] = 1
     DESKTOP_AGENT["require_approval"] = 0
     DESKTOP_AGENT["allow_pixel_fallback"] = 1
-    DESKTOP_AGENT["auto_screenshot"] = 0
+    DESKTOP_AGENT["auto_screenshot"] = 1
     if backend:
         DESKTOP_AGENT["backend_hint"] = backend
 
@@ -354,6 +363,90 @@ async def _screenshot_refs(session_id: str) -> list[str]:
     return refs[:20]
 
 
+_DESKTOP_ONLY_REPLY = (
+    "This CUA capability arm exposes only the `desktop` tool. Use desktop actions "
+    "(screenshot, click, type, press_key, scroll, list_windows, ...)."
+)
+
+
+class DesktopOnlyToolGate(AgentMiddleware):
+    """Eval-only middleware that hides every non-desktop tool from the model.
+
+    Required product scaffolding tools stay registered so the agent build's
+    tool-scaffolding assertion still passes; only the model-visible face is
+    narrowed, matching a capability arm that measures the desktop tool alone.
+    """
+
+    @staticmethod
+    def _filtered_tools(request: Any) -> Any:
+        tools = getattr(request, "tools", None)
+        if not isinstance(tools, list):
+            return request
+        kept = [
+            tool
+            for tool in tools
+            if (
+                getattr(tool, "name", None)
+                or (tool.get("name") if isinstance(tool, dict) else None)
+            )
+            == "desktop"
+        ]
+        if len(kept) == len(tools):
+            return request
+        return request.override(tools=kept)
+
+    def wrap_model_call(self, request: Any, handler: Any) -> Any:
+        """Narrow the synchronous model request's tool list."""
+        return handler(self._filtered_tools(request))
+
+    async def awrap_model_call(self, request: Any, handler: Any) -> Any:
+        """Narrow the async model request's tool list."""
+        return await handler(self._filtered_tools(request))
+
+    @staticmethod
+    def _rejection(request: Any) -> Any | None:
+        from langchain_core.messages import ToolMessage
+
+        name = str(request.tool_call.get("name") or "")
+        if not name or name == "desktop":
+            return None
+        return ToolMessage(
+            content=_DESKTOP_ONLY_REPLY,
+            tool_call_id=request.tool_call.get("id", ""),
+            name=name,
+            status="error",
+        )
+
+    def wrap_tool_call(self, request: Any, handler: Any) -> Any:
+        """Refuse a non-desktop call in the synchronous tool path."""
+        refusal = self._rejection(request)
+        if refusal is not None:
+            return refusal
+        return handler(request)
+
+    async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+        """Refuse a non-desktop call in the async tool path."""
+        refusal = self._rejection(request)
+        if refusal is not None:
+            return refusal
+        return await handler(request)
+
+
+def _install_desktop_only_gate() -> None:
+    """Inject DesktopOnlyToolGate into the next main-agent graph build."""
+    import agent.core as agent_core
+
+    original = agent_core._build_middlewares
+    if getattr(original, "_desktop_only_gate", False):
+        return
+
+    def build_with_gate(*args: Any, **kwargs: Any) -> list[Any]:
+        return [*original(*args, **kwargs), DesktopOnlyToolGate()]
+
+    build_with_gate._desktop_only_gate = True  # type: ignore[attr-defined]
+    agent_core._build_middlewares = build_with_gate
+
+
 def _backend_summary() -> tuple[str, bool]:
     from agent.tools.desktop._service import backend
 
@@ -440,10 +533,17 @@ async def _run_task(
                 pid=getattr(process, "pid", None),
                 workspace=str(workspace),
             )
+        backend_note = (
+            "accessibility-tree verbs (get_state/check_state/set_value/"
+            "element-index click/drag) are unavailable; use screenshot and coordinates."
+            if not semantic_available
+            else "accessibility tree is available."
+        )
         prompt = _PROMPT.format(
             instruction=task.instruction,
             app=task.app,
             project_dir=workspace,
+            backend_note=backend_note,
         )
         timeout = float(options.get("timeout") or task.timeout_s)
         last_tool_calls = {"count": 0}
@@ -494,6 +594,10 @@ async def _run_task(
                 reply_chars=len(str(drive.get("text") or "")),
             )
             emit_tool_calls(trace, session_id)
+        tokens: dict[str, Any] = {**await harness._session_tokens(session_id)}
+        cost = score_reporter.estimate_cost_usd(tokens)
+        if cost is not None:
+            tokens["cost_usd"] = cost
         result.update(
             {
                 "tool_calls": int(drive.get("tool_calls") or 0),
@@ -501,7 +605,7 @@ async def _run_task(
                 "timeout": bool(drive.get("timeout")),
                 "error": str(drive.get("error") or ""),
                 "reply": str(drive.get("text") or "")[:2000],
-                "tokens": await harness._session_tokens(session_id),
+                "tokens": tokens,
                 "screenshot_refs": await _screenshot_refs(session_id),
             }
         )
@@ -587,6 +691,8 @@ def _build_report(
             "backend": backend_name,
             "semantic_backend": semantic_available,
             "approval_disabled": True,
+            "auto_screenshot": True,
+            "allowed_tools": ["desktop"],
         },
         "environment": environment_info(options.get("backend") or ""),
         "model": {
@@ -656,6 +762,7 @@ async def _run_host(
     try:
         harness._seed_persona(eval_workspace)
         harness.init_agent()
+        _install_desktop_only_gate()
         if "desktop" not in harness._main_tool_names():
             print("[evals] HARNESS FAILURE: desktop tool is not registered", flush=True)
             raise SystemExit(2)

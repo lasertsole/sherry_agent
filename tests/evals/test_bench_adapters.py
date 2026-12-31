@@ -312,7 +312,7 @@ class TestTauBench:
             tau_suite.available_tasks(surface, "retail")  # the fake's retail is empty
 
     def test_the_suite_skips_without_the_package(self, monkeypatch, capsys):
-        monkeypatch.setenv("MAIN_LLM_API_KEY", "sk-fake")
+        monkeypatch.delenv("MAIN_LLM_API_KEY", raising=False)
         monkeypatch.setitem(sys.modules, "tau_bench", None)  # import error shape
         monkeypatch.setattr(tau_suite.external_bench, "maybe_reexec", lambda *_: None)
         monkeypatch.setattr(sys, "argv", ["evals.py", "tau_bench"])

@@ -290,6 +290,8 @@ def scan_skills(use_cache: bool = True, expert_id: str | None = None) -> list[di
 
     for root in roots:
         for skill_file in root.glob("**/SKILL.md"):
+            if any(part.startswith(".") for part in skill_file.relative_to(root).parts):
+                continue
             if not is_allowed_skill_path(skill_file, root):
                 logger.warning(
                     "Ignoring SKILL.md outside allowed roots "

@@ -10,11 +10,12 @@ when the caller supplies them.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
 
-__all__ = ["build_report", "write_summary_txt"]
+__all__ = ["build_report", "estimate_cost_usd", "write_summary_txt"]
 
 
 def build_report(
@@ -56,6 +57,24 @@ def build_report(
     if extra:
         report.update(extra)
     return report
+
+
+def estimate_cost_usd(tokens: dict[str, Any] | None, model_name: str | None = None) -> float | None:
+    """Estimate USD cost from the configured pricing table (fail-open)."""
+    payload = tokens or {}
+    try:
+        from config.features.infra_side.model_pricing import resolve_model_pricing
+
+        price = resolve_model_pricing(model_name or os.getenv("MAIN_LLM_NAME", ""))
+        input_tokens = int(payload.get("input") or 0)
+        output_tokens = int(payload.get("output") or 0)
+        cost = (
+            input_tokens * float(price.get("input") or 0.0) / 1_000_000
+            + output_tokens * float(price.get("output") or 0.0) / 1_000_000
+        )
+        return round(cost, 6)
+    except Exception:  # noqa: BLE001 - cost reporting is advisory
+        return None
 
 
 def token_summary(results: list[dict[str, Any]]) -> dict[str, Any]:

@@ -72,7 +72,7 @@ class ThrashMixin:
         ratio = last_turn_tokens / total_tokens
         compress = ratio >= LAST_TURN_RATIO_THRESHOLD
         self._compress_last_turn = compress
-        logger.debug(
+        logger.trace(
             "Compaction: last-turn ratio={:.1f}%, compress_last_turn={}, session={}",
             ratio * 100,
             compress,

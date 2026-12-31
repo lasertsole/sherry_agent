@@ -180,6 +180,24 @@ class TestScoreReporter:
         assert report["token_summary"]["total_cost_usd"] == 0.01
         assert report["context_summary"]["avg_hit_rate"] == 0.7  # (0.9+0.5)/2
 
+    def test_estimate_cost_usd_uses_pricing_table_and_fails_open(self, monkeypatch):
+        from config.features.infra_side import model_pricing
+
+        monkeypatch.setattr(
+            model_pricing,
+            "resolve_model_pricing",
+            lambda _name: {"input": 2.0, "output": 4.0},
+        )
+        assert score_reporter.estimate_cost_usd(
+            {"input": 1_000_000, "output": 500_000}, "any-model"
+        ) == pytest.approx(4.0)
+
+        def boom(_name):
+            raise RuntimeError("broken pricing")
+
+        monkeypatch.setattr(model_pricing, "resolve_model_pricing", boom)
+        assert score_reporter.estimate_cost_usd({"input": 1, "output": 1}, "any") is None
+
     def test_code_intel_summary_aggregates_by_tool(self):
         results = [
             {

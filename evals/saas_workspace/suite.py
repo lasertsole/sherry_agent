@@ -204,12 +204,24 @@ def _run(bench: str, dataset_path: str | None, results_dir: Path | None) -> dict
         "cases_total": len(result["cases"]),
         "duration_s": round(time.monotonic() - started, 2),
     }
+    metrics_applicable = {
+        "completion_rate": True,
+        "state_consistency_rate": True,
+        "resume_rate": any(task.resume_required for task in tasks),
+        "version_lineage_accuracy": any(task.gold_lineage for task in tasks),
+        "chinese_understanding_accuracy": any(task.gold_intent for task in tasks),
+        "context_recall@1": True,
+        "context_recall@3": True,
+        "context_recall@5": True,
+    }
     report: dict[str, Any] = {
         "run_id": run_id,
         "suite": suite_name,
         "bench": bench,
+        "kind": "offline verifier-outcome fixture",
         "dataset": dataset_label,
         "isolation": "offline verifier-outcome scoring: no real agent or container",
+        "metrics_applicable": metrics_applicable,
         "trace_file": str(out_dir / "trace.jsonl"),
         "metrics": result["metrics"],
         "cases": result["cases"],
