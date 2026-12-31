@@ -9,6 +9,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
+import EdgeScrollbar from '../EdgeScrollbar.vue';
 import SessionListPanel from '../SessionListPanel.vue';
 import { useProjectDirectoryStore } from '@/stores/project-directory';
 import { primevueStub } from '../../../__tests__/primevue-stub';
@@ -219,5 +220,27 @@ describe('SessionListPanel project-dir grouping', () => {
     const wrapper = await mountPanel();
     expect(wrapper.get('[data-test="session-group-anon"]').exists()).toBe(true);
     expect(wrapper.findAll('.hi').map(item => item.attributes('data-sid'))).toContain('empty');
+  });
+
+  it('bleeds the scroll container to the sidebar resize handle and replaces the native scrollbar', async () => {
+    const wrapper = await mountPanel();
+    const scroll = wrapper.get('[data-test="session-list-scroll"]');
+    // -mr-3 cancels three quarters of the sidebar's px-4 right padding, bringing
+    // the custom scrollbar flush against the 4px resize handle; pr-3 keeps row insets.
+    expect(scroll.classes()).toContain('-mr-3');
+    expect(scroll.classes()).toContain('pr-3');
+    expect(scroll.classes()).toContain('overflow-auto');
+    // The native WebKitGTK bar draws a 1px trough line that CSS cannot suppress.
+    expect(scroll.classes()).toContain('scrollbar-hide');
+    // The rail itself only renders when the DOM reports overflow; happy-dom has
+    // zero geometry, so assert the custom scrollbar component is wired in.
+    expect(wrapper.findComponent(EdgeScrollbar).exists()).toBe(true);
+  });
+
+  it('keeps the select-multiple footer compact instead of reserving a tall row', async () => {
+    const wrapper = await mountPanel();
+    const footer = wrapper.get('[data-test="batch-mode-toggle"]').element.parentElement;
+    expect(footer?.classList.contains('h-9')).toBe(true);
+    expect(footer?.classList.contains('h-17')).toBe(false);
   });
 });

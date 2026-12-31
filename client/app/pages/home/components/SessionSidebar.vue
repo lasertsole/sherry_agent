@@ -15,18 +15,17 @@
     data-test="session-sidebar">
     <div
       v-if="!collapsed && extraWidth <= 0"
-      class="group absolute right-0 top-0 z-10 flex h-full w-2 items-center justify-center cursor-col-resize"
+      class="absolute right-0 top-0 z-10 flex h-full w-1 cursor-col-resize"
       :class="{ 'bg-gray-400/20': resizing }"
       role="separator"
       aria-orientation="vertical"
       :aria-label="t('sidebar.resize')"
       :title="t('sidebar.resize')"
       data-test="session-sidebar-resize"
-      @pointerdown="startResize">
-      <span
-        class="h-8 w-1 rounded-full transition-colors"
-        :class="resizing ? 'bg-gray-500' : 'bg-gray-400/70 group-hover:bg-gray-400'" />
-    </div>
+      @pointerdown="startResize" />
+    <!-- The resize grip's decorative pill is intentionally omitted so the
+         edge-hugging session scrollbar stays visually clean; the whole strip
+         remains draggable and highlights while resizing. -->
     <div
       class="flex flex-col px-4 h-full"
       :style="{ width: displayWidth + 'px' }">
