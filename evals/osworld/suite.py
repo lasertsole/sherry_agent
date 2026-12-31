@@ -313,7 +313,19 @@ async def _run(
 ) -> int:
     import agent.core  # noqa: F401
     from evals.coding_capability import suite as harness
+    from evals.deepswe import diagnostics
     from evals.sandbox import EvalSandbox
+    from evals.shared import runtime_trace
+    from evals.shared.event_ledger import (
+        EventLedger,
+        install as install_event_ledger,
+        uninstall as uninstall_event_ledger,
+    )
+    from evals.shared.tool_ledger import (
+        ToolCallLedger,
+        install as install_tool_ledger,
+        uninstall as uninstall_tool_ledger,
+    )
 
     run_id = external_bench.run_id_now()
     results_dir = REPO_ROOT / "evals" / "results" / SUITE / run_id
@@ -331,6 +343,8 @@ async def _run(
     sandbox = EvalSandbox(results_dir)
     sandbox.apply()
     os.environ["SANDBOX_POLICY"] = "auto"
+    install_tool_ledger(ToolCallLedger())
+    install_event_ledger(EventLedger())
     started = time.monotonic()
     results: list[dict[str, Any]] = []
     try:
@@ -368,6 +382,9 @@ async def _run(
                 "cancelled": False,
                 "error": "",
                 "reward_detail": "",
+                "runtime_trace": {},
+                "diagnostics": {},
+                "error_trace": "",
                 "tokens": {},
             }
             try:
@@ -402,13 +419,31 @@ async def _run(
                 if not resolved and not drive["timeout"] and not drive["error"]:
                     result["failure_kind"] = harness._failure_kind(False, drive)
                 result["duration_s"] = round(time.monotonic() - started_task, 1)
+                result["runtime_trace"] = await runtime_trace.collect_runtime_trace(session_id)
+                result["diagnostics"] = diagnostics.analyze(
+                    session_id,
+                    cache_health=None,
+                    exploration_result=None,
+                    extraction=None,
+                    orchestration_gate=None,
+                    continuations=int(result.get("tool_calls") or 0),
+                )
+                tokens: dict[str, Any] = dict(await harness._session_tokens(session_id))
+                agent_cost = score_reporter.estimate_cost_usd(tokens)
+                if agent_cost is not None:
+                    tokens["agent_cost_usd"] = round(agent_cost, 6)
+                    tokens["cost_usd"] = round(agent_cost, 6)
+                    tokens["cost_basis"] = "list_price_estimate"
+                result["tokens"] = tokens
             except TimeoutError:
                 result["timeout"] = True
                 result["failure_kind"] = "timeout"
+                result["error_trace"] = traceback.format_exc()[:4000]
                 result["duration_s"] = round(time.monotonic() - started_task, 1)
             except Exception as exc:  # noqa: BLE001
                 result["failure_kind"] = "harness"
                 result["error"] = f"{type(exc).__name__}: {exc}"
+                result["error_trace"] = traceback.format_exc()[:4000]
                 result["duration_s"] = round(time.monotonic() - started_task, 1)
             finally:
                 container.cleanup(keep_workdir=bool(options["keep_workdirs"]))
@@ -421,6 +456,8 @@ async def _run(
         traceback.print_exc()
         return 2
     finally:
+        uninstall_event_ledger()
+        uninstall_tool_ledger()
         sandbox.restore()
         sandbox.close_aiosqlite_connections()
 
@@ -439,6 +476,12 @@ async def _run(
             "grading": (
                 "native: vm_file_exists / vm_file_content_matches / vm_command_line "
                 "judged via docker exec; GUI getters are unjudged"
+            ),
+        },
+        extra={
+            "diagnostics": diagnostics.summary(results),
+            "cost_summary": runtime_trace.cost_summary(
+                results, model=str((harness._model_info() or {}).get("model") or "")
             ),
         },
     )

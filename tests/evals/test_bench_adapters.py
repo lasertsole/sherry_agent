@@ -558,3 +558,148 @@ class TestOsworld:
         finally:
             api_wrapper.remove_episode_tools()
         assert [t.name for t in agent_core.get_agent_tools()] == ["base_tool"]
+
+    def test_official_tau_loop_uses_env_step_and_calculate_reward(self, monkeypatch):
+        from types import SimpleNamespace
+
+        class FakeUser:
+            def __init__(self):
+                self.steps = []
+
+            def reset(self, instruction=None):
+                return "initial user message"
+
+            def step(self, content):
+                self.steps.append(content)
+                return "next user message"
+
+            def get_total_cost(self):
+                return 0.25
+
+        class FakeEnv:
+            wiki = "Service policy"
+
+            def __init__(self) -> None:
+                self.user = FakeUser()
+                self.reset_calls = []
+                self.actions = []
+                self.respond_index = 0
+
+            def reset(self, task_index=None):
+                self.reset_calls.append(task_index)
+                return SimpleNamespace(observation="initial user message", info=None)
+
+            def step(self, action):
+                self.actions.append(action)
+                if action.name != "respond":
+                    return SimpleNamespace(
+                        observation=f"tool:{action.name}", done=False, reward=0.0
+                    )
+                self.respond_index += 1
+                if self.respond_index == 1:
+                    return SimpleNamespace(observation="next user message", done=False, reward=0.0)
+                return SimpleNamespace(observation="###STOP###", done=True, reward=1.0)
+
+            def calculate_reward(self):
+                return SimpleNamespace(
+                    reward=1.0, info=SimpleNamespace(model_dump=lambda: {"r_actions": True})
+                )
+
+        env = FakeEnv()
+        prompts: list[str] = []
+
+        class FakeHarness:
+            async def _drive(self, session_id, prompt, progress=None, **kwargs):
+                prompts.append(prompt)
+                turn = len(prompts)
+                return {
+                    "text": f"agent turn {turn}",
+                    "tool_calls": 1 if turn == 1 else 0,
+                    "tool_names": {"lookup": 1} if turn == 1 else {},
+                    "timeout": False,
+                    "cancelled": False,
+                    "error": "",
+                }
+
+        task = {"task_id": "t", "index": 3, "raw": SimpleNamespace(), "_env": env}
+        result = __import__("asyncio").run(
+            api_wrapper.run_episode(
+                {"tau_bench": types.ModuleType("tau_bench")},
+                "airline",
+                task,
+                FakeHarness(),
+                "sess-1",
+                timeout=10,
+                max_turns=4,
+            )
+        )
+        assert result["grading"] == "official_tau_env_reward"
+        assert result["resolved"] is True and result["reward"] == 1.0
+        assert result["turns"] == 2 and result["user_turns"] == 2
+        assert result["stop_reason"] == "done"
+        assert result["user_cost_usd"] == 0.25
+        assert env.reset_calls == [3]
+        assert [a.name for a in env.actions] == ["respond", "respond"]
+        assert "initial user message" in prompts[0] and "Service policy" in prompts[0]
+        assert "next user message" in prompts[1]
+
+    def test_real_env_tools_call_env_step(self, monkeypatch):
+        from types import SimpleNamespace
+
+        monkeypatch.delenv("MAIN_LLM_API_KEY", raising=False)
+        monkeypatch.delenv("TAU_USER_API_KEY", raising=False)
+        env_calls: list[Any] = []
+
+        class FakeEnv:
+            def __init__(self, **kwargs):
+                self.tools_info = [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "lookup",
+                            "description": "Look up",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {"id": {"type": "string"}},
+                                "required": ["id"],
+                            },
+                        },
+                    }
+                ]
+                self.tools_map = {"lookup": object()}
+                self.data = {}
+
+            def reset(self, task_index=None):
+                return SimpleNamespace(observation="hi")
+
+            def step(self, action):
+                env_calls.append(action)
+                return SimpleNamespace(
+                    observation=f"called {action.name} {action.kwargs}", done=False, reward=0.0
+                )
+
+            def calculate_reward(self):
+                return SimpleNamespace(reward=0.0, info=None)
+
+        module = types.ModuleType("tau_bench.envs.airline")
+        setattr(module, "MockAirlineDomainEnv", FakeEnv)
+        monkeypatch.setitem(sys.modules, "tau_bench.envs.airline", module)
+        tools, env = api_wrapper.build_episode_tools(
+            {"tau_bench": types.ModuleType("tau_bench")},
+            "airline",
+            {"task_id": "t", "index": 0, "raw": SimpleNamespace()},
+        )
+        tools[0].invoke({"id": "x1"})
+        assert env_calls and env_calls[0].name == "lookup"
+        assert env_calls[0].kwargs == {"id": "x1"}
+        assert isinstance(env, FakeEnv)
+
+    def test_user_simulator_is_eval_only_and_requires_key(self, monkeypatch):
+        monkeypatch.delenv("TAU_USER_API_KEY", raising=False)
+        monkeypatch.delenv("MAIN_LLM_API_KEY", raising=False)
+        assert api_wrapper.make_user_simulator() is None
+        monkeypatch.setenv("MAIN_LLM_API_KEY", "sk-test")
+        monkeypatch.setenv("MAIN_LLM_PROVIDER", "deepseek")
+        monkeypatch.setenv("MAIN_LLM_NAME", "deepseek-flash")
+        sim = api_wrapper.make_user_simulator()
+        assert sim is not None and sim.model == "deepseek/deepseek-flash"

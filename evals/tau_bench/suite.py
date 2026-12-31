@@ -231,7 +231,19 @@ async def _run(
     options: dict[str, Any],
 ) -> int:
     from evals.coding_capability import suite as harness
+    from evals.deepswe import diagnostics
     from evals.sandbox import EvalSandbox
+    from evals.shared import runtime_trace
+    from evals.shared.event_ledger import (
+        EventLedger,
+        install as install_event_ledger,
+        uninstall as uninstall_event_ledger,
+    )
+    from evals.shared.tool_ledger import (
+        ToolCallLedger,
+        install as install_tool_ledger,
+        uninstall as uninstall_tool_ledger,
+    )
     from evals.tau_bench import api_wrapper
 
     run_id = external_bench.run_id_now()
@@ -244,8 +256,11 @@ async def _run(
     sandbox = EvalSandbox(results_dir)
     sandbox.apply()
     os.environ["SANDBOX_POLICY"] = "auto"
+    install_tool_ledger(ToolCallLedger())
+    install_event_ledger(EventLedger())
     started = time.monotonic()
     results: list[dict[str, Any]] = []
+    max_turns = int(os.getenv("TAU_MAX_TURNS", "10") or "10")
     try:
         harness.init_agent()
         external_bench.trim_tools()  # the episode surface is the API tools + question
@@ -271,15 +286,31 @@ async def _run(
                 "tool_calls": 0,
                 "tool_names": {},
                 "timeout": False,
+                "cancelled": False,
                 "error": "",
+                "reward": 0.0,
                 "reward_detail": "",
+                "turns": 0,
+                "user_turns": 0,
+                "stop_reason": "",
+                "grading": "",
+                "user_cost_usd": 0.0,
                 "tokens": {},
+                "runtime_trace": {},
+                "diagnostics": {},
+                "error_trace": "",
             }
             try:
                 api_wrapper.install_episode_tools(tools_by_id[task_id])
                 drive = await asyncio.wait_for(
                     api_wrapper.run_episode(
-                        surface, scene, task, harness, session_id, timeout=float(options["timeout"])
+                        surface,
+                        scene,
+                        task,
+                        harness,
+                        session_id,
+                        timeout=float(options["timeout"]),
+                        max_turns=max_turns,
                     ),
                     timeout=float(options["timeout"]) + 120.0,
                 )
@@ -288,28 +319,60 @@ async def _run(
                         "tool_calls": int(drive.get("tool_calls") or 0),
                         "tool_names": dict(drive.get("tool_names") or {}),
                         "timeout": bool(drive.get("timeout")),
+                        "cancelled": bool(drive.get("cancelled")),
                         "error": str(drive.get("error") or ""),
                         "reply": str(drive.get("text") or "")[:1500],
-                        "tokens": await harness._session_tokens(session_id),
+                        "reward": float(drive.get("reward") or 0.0),
                         "reward_detail": str(drive.get("reward_detail") or ""),
+                        "turns": int(drive.get("turns") or 0),
+                        "user_turns": int(drive.get("user_turns") or 0),
+                        "stop_reason": str(drive.get("stop_reason") or ""),
+                        "grading": str(drive.get("grading") or ""),
+                        "user_cost_usd": float(drive.get("user_cost_usd") or 0.0),
                     }
                 )
                 result["resolved"] = bool(drive.get("resolved"))
                 if not result["resolved"]:
                     result["failure_kind"] = harness._failure_kind(False, drive)
                 result["duration_s"] = round(time.monotonic() - started_task, 1)
+                result["runtime_trace"] = await runtime_trace.collect_runtime_trace(session_id)
+                result["diagnostics"] = diagnostics.analyze(
+                    session_id,
+                    cache_health=None,
+                    exploration_result=None,
+                    extraction=None,
+                    orchestration_gate=None,
+                    continuations=int(result.get("turns") or 0),
+                )
+                tokens: dict[str, Any] = dict(await harness._session_tokens(session_id))
+                agent_cost = score_reporter.estimate_cost_usd(tokens)
+                user_cost = float(result.get("user_cost_usd") or 0.0)
+                tokens["user_cost_usd"] = round(user_cost, 6)
+                if agent_cost is not None:
+                    tokens["agent_cost_usd"] = round(agent_cost, 6)
+                    tokens["cost_usd"] = round(agent_cost + user_cost, 6)
+                    tokens["cost_basis"] = "list_price_estimate"
+                result["tokens"] = tokens
             except Exception as exc:  # noqa: BLE001
                 result["failure_kind"] = "harness"
                 result["error"] = f"{type(exc).__name__}: {exc}"
+                result["error_trace"] = traceback.format_exc()[:4000]
                 result["duration_s"] = round(time.monotonic() - started_task, 1)
             finally:
                 api_wrapper.remove_episode_tools()
             results.append(result)
-            print(f"[evals] {task_id}: resolved={result['resolved']}", flush=True)
+            print(
+                f"[evals] {task_id}: resolved={result['resolved']} "
+                f"reward={result['reward']} turns={result['turns']} "
+                f"stop={result['stop_reason']}",
+                flush=True,
+            )
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         return 2
     finally:
+        uninstall_event_ledger()
+        uninstall_tool_ledger()
         sandbox.restore()
         sandbox.close_aiosqlite_connections()
 
@@ -325,10 +388,22 @@ async def _run(
             "dataset": f"tau_bench.envs.{options['scene']}"
             + (f" or {options.get('dataset')}" if options.get("dataset") else ""),
             "grading": (
-                "the adapter's generic checker over recorded calls + final response "
-                "(expected actions/outputs); not the package task_eval"
+                "official tau_bench env.calculate_reward() over env.step(Action) "
+                "multi-turn trajectory"
             ),
-            "user_simulator": "the main model through the package's interface",
+            "user_simulator": {
+                "strategy": os.getenv("TAU_USER_STRATEGY", "llm"),
+                "model": os.getenv("TAU_USER_MODEL") or os.getenv("MAIN_LLM_NAME", ""),
+                "provider": os.getenv("TAU_USER_PROVIDER") or os.getenv("MAIN_LLM_PROVIDER", ""),
+                "max_turns": max_turns,
+                "source": "eval-only",
+            },
+        },
+        extra={
+            "diagnostics": diagnostics.summary(results),
+            "cost_summary": runtime_trace.cost_summary(
+                results, model=str((harness._model_info() or {}).get("model") or "")
+            ),
         },
     )
     external_bench.write_report(results_dir, report)

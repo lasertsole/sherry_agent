@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import time
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
@@ -124,6 +126,126 @@ def recorded_calls() -> list[dict[str, Any]]:
     return list(_calls)
 
 
+class EvalLLMUserSimulator:
+    """Eval-only Tau user simulator backed by litellm + MAIN_LLM/TAU_USER env.
+
+    Kept entirely under ``evals/`` so no product config/surface is changed.
+    Uses the same system prompt as tau-bench's LLMUserSimulationEnv.
+    """
+
+    USER_PROMPT = """You are a user interacting with an agent.{instruction_display}
+Rules:
+- Just generate one line at a time to simulate the user's message.
+- Do not give away all the instruction at once. Only provide the information that is necessary for the current step.
+- Do not hallucinate information that is not provided in the instruction. For example, if the agent asks for the order id but it is not mentioned in the instruction, do not make up an order id, just say you do not remember or have it.
+- If the instruction goal is satisified, generate '###STOP###' as a standalone message without anything else to end the conversation.
+- Do not repeat the exact instruction in the conversation. Instead, use your own words to convey the same information.
+- Try to make the conversation as natural as possible, and stick to the personalities in the instruction."""
+
+    def __init__(
+        self, *, model: str, provider: str, api_key: str, api_base: str, temperature: float = 0.0
+    ) -> None:
+        self.model = model
+        self.provider = provider
+        self.api_key = api_key
+        self.api_base = api_base
+        self.temperature = temperature
+        self.messages: list[dict[str, Any]] = []
+        self.total_cost = 0.0
+
+    def build_system_prompt(self, instruction: str | None = None) -> str:
+        instruction_display = (
+            ("\n\nInstruction: " + instruction + "\n") if instruction is not None else ""
+        )
+        return self.USER_PROMPT.format(instruction_display=instruction_display)
+
+    def reset(self, instruction: str | None = None) -> str:
+        self.messages = [
+            {"role": "system", "content": self.build_system_prompt(instruction=instruction)},
+            {"role": "user", "content": "Hi! How can I help you today?"},
+        ]
+        return self._next()
+
+    def step(self, content: str) -> str:
+        self.messages.append({"role": "user", "content": content})
+        return self._next()
+
+    def _next(self) -> str:
+        from litellm import completion  # noqa: PLC0415 — eval-only optional dependency
+
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": self.messages,
+            "temperature": self.temperature,
+        }
+        if self.provider:
+            kwargs["custom_llm_provider"] = self.provider
+        if self.api_key:
+            kwargs["api_key"] = self.api_key
+        if self.api_base:
+            kwargs["api_base"] = self.api_base
+        result: Any = completion(**kwargs)
+        message = result.choices[0].message
+        if message is None:
+            return ""
+        self.messages.append(message.model_dump())
+        cost = getattr(result, "_hidden_params", {}) or {}
+        self.total_cost = float(cost.get("response_cost") or self.total_cost or 0.0)
+        return str(message.content or "")
+
+    def get_total_cost(self) -> float:
+        return self.total_cost
+
+
+def make_user_simulator() -> Any | None:
+    """Eval-only user simulator config from TAU_USER_* or MAIN_LLM_* env."""
+    api_key = os.getenv("TAU_USER_API_KEY") or os.getenv("MAIN_LLM_API_KEY") or ""
+    if not api_key.strip():
+        return None
+    provider = os.getenv("TAU_USER_PROVIDER") or os.getenv("MAIN_LLM_PROVIDER") or "openai"
+    name = os.getenv("TAU_USER_MODEL") or os.getenv("MAIN_LLM_NAME") or "gpt-4o"
+    model = name if "/" in name else f"{provider}/{name}"
+    api_base = os.getenv("TAU_USER_API_BASE") or os.getenv("MAIN_LLM_API_BASE") or ""
+    return EvalLLMUserSimulator(
+        model=model,
+        provider=provider,
+        api_key=api_key,
+        api_base=api_base,
+        temperature=float(os.getenv("TAU_USER_TEMPERATURE", "0") or 0),
+    )
+
+
+def _make_action(name: str, kwargs: dict[str, Any]) -> Any:
+    try:
+        from tau_bench.types import Action  # noqa: PLC0415
+
+        return Action(name=name, kwargs=kwargs)
+    except Exception:  # noqa: BLE001 - fake/legacy env tests do not need pydantic
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        return SimpleNamespace(name=name, kwargs=kwargs)
+
+
+def _respond_action_name() -> str:
+    try:
+        from tau_bench.types import RESPOND_ACTION_NAME  # noqa: PLC0415
+
+        return str(RESPOND_ACTION_NAME)
+    except Exception:  # noqa: BLE001
+        return "respond"
+
+
+def _reward_detail(result: Any) -> str:
+    info: Any = getattr(result, "info", None)
+    if info is not None and hasattr(info, "model_dump"):
+        info = info.model_dump()
+    payload = {
+        "reward": float(getattr(result, "reward", 0.0) or 0.0),
+        "info": info,
+    }
+    return json.dumps(payload, ensure_ascii=False, default=str)[:1200]
+
+
 def resolve_env_class(surface: dict[str, Any], scene: str) -> Any:
     """The env class for one scene, located by name — fail loudly when absent."""
     from importlib import import_module  # noqa: PLC0415 — lazy
@@ -162,6 +284,7 @@ def _tool_specs(env: Any) -> list[dict[str, Any]]:
                         "spec": tool,
                         "info": info,
                         "env_data": getattr(env, "data", None),
+                        "env": env,
                         "real": True,
                     }
                 )
@@ -193,6 +316,10 @@ def build_episode_tools(
             user_model="human",
             tool_call_timeout=40,
         )
+    if hasattr(env, "reset") and hasattr(env, "step"):
+        simulator = make_user_simulator()
+        if simulator is not None:
+            env.user = simulator
     wrapped: list[BaseTool] = []
     for entry in _tool_specs(env):
         function = entry["info"]
@@ -207,6 +334,17 @@ def build_episode_tools(
             def _invoke(**kwargs: Any) -> str:
                 _calls.append({"name": tool_name, "args": dict(kwargs)})
                 if entry.get("real"):
+                    env_obj = entry.get("env")
+                    if env_obj is not None and hasattr(env_obj, "step"):
+                        response = env_obj.step(_make_action(tool_name, dict(kwargs)))
+                        try:
+                            env_obj._sherry_last_done = bool(getattr(response, "done", False))
+                            env_obj._sherry_last_reward = float(
+                                getattr(response, "reward", 0.0) or 0.0
+                            )
+                        except Exception:  # noqa: BLE001, S110 - fake env may be immutable
+                            pass
+                        return str(getattr(response, "observation", response))[:4000]
                     result = spec.invoke(data=env_data, **kwargs)
                 elif callable(spec):
                     result = spec(**kwargs)
@@ -301,17 +439,15 @@ def remove_episode_tools() -> None:
         _original_get_agent_tools = None
 
 
-async def run_episode(
-    surface: dict[str, Any],
+async def _run_legacy_episode(
     scene: str,
-    task: dict[str, Any],
+    raw_task: Any,
     harness: Any,
     session_id: str,
     *,
     timeout: float,
 ) -> dict[str, Any]:
-    """Agent turn → user-simulator turn → … until a stop condition or budget."""
-    raw_task = task.get("raw")
+    """Fallback for old fake environments without env.step/reset."""
     instructions = str(
         getattr(raw_task, "instructions", None)
         or getattr(raw_task, "instruction", None)
@@ -332,15 +468,21 @@ async def run_episode(
         "tool_names": {},
         "text": "",
         "timeout": False,
+        "cancelled": False,
         "error": "",
         "resolved": False,
+        "reward": 0.0,
         "reward_detail": "",
+        "turns": 1,
+        "user_turns": 0,
+        "stop_reason": "legacy_single_turn",
+        "grading": "generic_checker_fallback",
+        "user_cost_usd": 0.0,
     }
     turn = await asyncio.wait_for(harness._drive(session_id, prompt), timeout=timeout)
-    drive["tool_calls"] += int(turn.get("tool_calls") or 0)
-    for name, count in (turn.get("tool_names") or {}).items():
-        drive["tool_names"][name] = drive["tool_names"].get(name, 0) + int(count)
-    drive["text"] += str(turn.get("text") or "")
+    drive["tool_calls"] = int(turn.get("tool_calls") or 0)
+    drive["tool_names"] = dict(turn.get("tool_names") or {})
+    drive["text"] = str(turn.get("text") or "")
     if turn.get("timeout") or turn.get("error"):
         drive["timeout"] = bool(turn.get("timeout"))
         drive["error"] = str(turn.get("error") or drive["error"])
@@ -355,7 +497,134 @@ async def run_episode(
     resolved, detail = _judge(drive["text"], expected_actions, outputs)
     drive["resolved"] = resolved
     drive["reward_detail"] = detail
+    drive["reward"] = 1.0 if resolved else 0.0
     return drive
+
+
+async def _run_official_episode(
+    scene: str,
+    env: Any,
+    task: dict[str, Any],
+    harness: Any,
+    session_id: str,
+    *,
+    timeout: float,
+    max_turns: int,
+) -> dict[str, Any]:
+    """Official Tau loop: env.reset -> agent turns -> env.step(Action) -> reward."""
+    drive: dict[str, Any] = {
+        "tool_calls": 0,
+        "tool_names": {},
+        "text": "",
+        "timeout": False,
+        "cancelled": False,
+        "error": "",
+        "resolved": False,
+        "reward": 0.0,
+        "reward_detail": "",
+        "turns": 0,
+        "user_turns": 0,
+        "stop_reason": "",
+        "grading": "official_tau_env_reward",
+        "user_cost_usd": 0.0,
+        "transcript": [],
+    }
+    started = time.monotonic()
+    try:
+        reset_resp = env.reset(int(task.get("index", 0)))
+        user_message = str(getattr(reset_resp, "observation", "") or "")
+        policy = str(getattr(env, "wiki", "") or "")
+        intro = f"You are a {scene} service agent. Use the provided API tools to serve the user."
+        if policy:
+            intro = f"{intro}\n\n{policy}"
+        prompt = f"{intro}\n\nCustomer: {user_message}"
+        respond_name = _respond_action_name()
+        last_text = ""
+        for _ in range(max(1, max_turns)):
+            try:
+                env._sherry_last_done = False
+            except Exception:  # noqa: BLE001, S110
+                pass
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                drive["timeout"] = True
+                drive["stop_reason"] = "timeout"
+                break
+            turn = await asyncio.wait_for(harness._drive(session_id, prompt), timeout=remaining)
+            drive["turns"] += 1
+            drive["tool_calls"] += int(turn.get("tool_calls") or 0)
+            for name, count in (turn.get("tool_names") or {}).items():
+                drive["tool_names"][name] = drive["tool_names"].get(name, 0) + int(count)
+            last_text = str(turn.get("text") or "")
+            drive["text"] = last_text
+            drive["transcript"].append({"turn": drive["turns"], "assistant": last_text[:2000]})
+            if turn.get("timeout") or turn.get("cancelled") or turn.get("error"):
+                drive["timeout"] = bool(turn.get("timeout"))
+                drive["cancelled"] = bool(turn.get("cancelled"))
+                drive["error"] = str(turn.get("error") or drive["error"])
+                drive["stop_reason"] = "agent_error"
+                break
+            if getattr(env, "_sherry_last_done", False):
+                drive["stop_reason"] = "tool_done"
+                break
+            env_resp = env.step(_make_action(respond_name, {"content": last_text}))
+            drive["user_turns"] += 1
+            if (
+                bool(getattr(env_resp, "done", False))
+                or float(getattr(env_resp, "reward", 0.0) or 0.0) >= 1 - 1e-6
+            ):
+                drive["stop_reason"] = "done"
+                break
+            user_message = str(getattr(env_resp, "observation", "") or "")
+            drive["transcript"].append({"turn": drive["turns"], "user": user_message[:2000]})
+            if "###STOP###" in user_message:
+                drive["stop_reason"] = "stop"
+                break
+            prompt = f"Customer: {user_message}"
+        else:
+            drive["stop_reason"] = "max_turns"
+        reward_result = env.calculate_reward()
+        reward = float(getattr(reward_result, "reward", 0.0) or 0.0)
+        drive["reward"] = reward
+        drive["resolved"] = reward >= 1 - 1e-6
+        drive["reward_detail"] = _reward_detail(reward_result)
+    except TimeoutError:
+        drive["timeout"] = True
+        drive["stop_reason"] = drive["stop_reason"] or "timeout"
+    except Exception as exc:  # noqa: BLE001 - per-task failure is reported
+        drive["error"] = f"{type(exc).__name__}: {exc}"
+        drive["stop_reason"] = drive["stop_reason"] or "harness"
+    try:
+        user_obj = getattr(env, "user", None)
+        if user_obj is not None and hasattr(user_obj, "get_total_cost"):
+            drive["user_cost_usd"] = float(user_obj.get_total_cost() or 0.0)
+    except Exception:  # noqa: BLE001, S110
+        pass
+    return drive
+
+
+async def run_episode(
+    surface: dict[str, Any],
+    scene: str,
+    task: dict[str, Any],
+    harness: Any,
+    session_id: str,
+    *,
+    timeout: float,
+    max_turns: int = 10,
+) -> dict[str, Any]:
+    """Run one official multi-turn episode when env supports it, else legacy."""
+    env = task.get("_env")
+    if (
+        env is not None
+        and hasattr(env, "reset")
+        and hasattr(env, "step")
+        and hasattr(env, "calculate_reward")
+    ):
+        return await _run_official_episode(
+            scene, env, task, harness, session_id, timeout=timeout, max_turns=max_turns
+        )
+    return await _run_legacy_episode(scene, task.get("raw"), harness, session_id, timeout=timeout)
 
 
 def _judge(final_text: str, expected_actions: Any, outputs: Any) -> tuple[bool, str]:
