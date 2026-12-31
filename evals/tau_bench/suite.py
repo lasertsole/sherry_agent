@@ -57,22 +57,46 @@ def import_tau_bench() -> dict[str, Any]:
     package is OPTIONAL, so a static import would fail type resolution."""
     from importlib import import_module  # noqa: PLC0415 — deliberately lazy
 
+    envs = import_module("tau_bench.envs")
     return {
         "tau_bench": import_module("tau_bench"),
-        "envs_data": import_module("tau_bench.envs.data"),
+        "envs": envs,
+        "envs_data": getattr(envs, "data", None),
     }
 
 
 def available_tasks(surface: dict[str, Any], scene: str) -> list[dict[str, Any]]:
-    """The package's task list for one scene: ``tau_bench.envs.<scene>.data``
-    exposes ``tasks`` as a list of Task objects with ``task_id``-shaped ids —
-    we read through ``getattr`` so a package-side rename fails loudly here."""
-    module = surface["envs_data"].get(scene) if hasattr(surface["envs_data"], "get") else None
-    if module is None:
-        from importlib import import_module  # noqa: PLC0415
+    """The package's task list for one scene.
 
-        module = import_module(f"tau_bench.envs.{scene}")
-    tasks = getattr(module, "tasks", None) or getattr(module, "TASKS", None)
+    Supports both the modern ``tau_bench.envs.<scene>.tasks_test`` modules
+    (``TASKS`` / ``TASKS_TEST``) and the legacy ``envs.data`` namespace used by
+    older adapters/tests. A package-side rename fails loudly here.
+    """
+    from importlib import import_module  # noqa: PLC0415
+
+    tasks = None
+    envs = surface.get("envs")
+    legacy = getattr(envs, "data", None) if envs is not None else None
+    if legacy is not None and hasattr(legacy, "get"):
+        module = legacy.get(scene)
+        if module is not None:
+            tasks = getattr(module, "tasks", None) or getattr(module, "TASKS", None)
+    if tasks is None:
+        for module_name, attrs in (
+            (f"tau_bench.envs.{scene}.tasks_test", ("TASKS", "TASKS_TEST")),
+            (f"tau_bench.envs.{scene}", ("tasks", "TASKS")),
+        ):
+            try:
+                module = import_module(module_name)
+            except ImportError:
+                continue
+            for attr in attrs:
+                candidate = getattr(module, attr, None)
+                if candidate is not None:
+                    tasks = candidate
+                    break
+            if tasks is not None:
+                break
     if tasks is None:
         raise RuntimeError(f"tau_bench.envs.{scene} exposes no tasks list")
     out: list[dict[str, Any]] = []
@@ -181,7 +205,8 @@ def _find_dataset(data_dir: Path) -> Path | None:
 def _parse_args(args: list[str]) -> dict[str, Any]:
     from evals.devbench.suite import _parse_args as base_parse
 
-    options = base_parse(args)
+    filtered: list[str] = []
+    scene = "retail"
     index = 0
     while index < len(args):
         if args[index] == "--scene":
@@ -190,11 +215,13 @@ def _parse_args(args: list[str]) -> dict[str, Any]:
             value = args[index + 1].strip().lower()
             if value not in _SCENES:
                 raise SystemExit(f"--scene must be one of {', '.join(_SCENES)}")
-            options["scene"] = value
+            scene = value
             index += 2
             continue
+        filtered.append(args[index])
         index += 1
-    options.setdefault("scene", "retail")
+    options = base_parse(filtered)
+    options["scene"] = scene
     return options
 
 
@@ -297,7 +324,10 @@ async def _run(
         benchmark={
             "dataset": f"tau_bench.envs.{options['scene']}"
             + (f" or {options.get('dataset')}" if options.get("dataset") else ""),
-            "grading": "the package's own reward (final state + expected actions)",
+            "grading": (
+                "the adapter's generic checker over recorded calls + final response "
+                "(expected actions/outputs); not the package task_eval"
+            ),
             "user_simulator": "the main model through the package's interface",
         },
     )

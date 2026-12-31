@@ -27,6 +27,7 @@ import asyncio
 import json
 from typing import Any
 
+from langchain.agents.middleware import AgentMiddleware
 from langchain_core.tools import BaseTool, StructuredTool
 
 __all__ = [
@@ -38,8 +39,83 @@ __all__ = [
     "recorded_calls",
 ]
 
-_installed: list[BaseTool] = []
 _calls: list[dict[str, Any]] = []
+_episode_tool_names: set[str] = set()
+_episode_gate_active = False
+
+
+class EpisodeToolGate(AgentMiddleware):
+    """Eval-only middleware: keep required scaffolding registered, hide all
+    non-episode tools from the model, and refuse out-of-episode calls."""
+
+    @staticmethod
+    def _filtered_tools(request: Any) -> Any:
+        if not _episode_gate_active:
+            return request
+        tools = getattr(request, "tools", None)
+        if not isinstance(tools, list):
+            return request
+        kept = [
+            tool
+            for tool in tools
+            if (
+                getattr(tool, "name", None)
+                or (tool.get("name") if isinstance(tool, dict) else None)
+            )
+            in _episode_tool_names
+        ]
+        if len(kept) == len(tools):
+            return request
+        return request.override(tools=kept)
+
+    def wrap_model_call(self, request: Any, handler: Any) -> Any:
+        return handler(self._filtered_tools(request))
+
+    async def awrap_model_call(self, request: Any, handler: Any) -> Any:
+        return await handler(self._filtered_tools(request))
+
+    @staticmethod
+    def _rejection(request: Any) -> Any | None:
+        from langchain_core.messages import ToolMessage
+
+        name = str(request.tool_call.get("name") or "")
+        if not _episode_gate_active or not name or name in _episode_tool_names:
+            return None
+        return ToolMessage(
+            content=(
+                f"Tool {name!r} is unavailable in this TAU-bench episode; "
+                "use the provided API tools."
+            ),
+            tool_call_id=request.tool_call.get("id", ""),
+            name=name,
+            status="error",
+        )
+
+    def wrap_tool_call(self, request: Any, handler: Any) -> Any:
+        refusal = self._rejection(request)
+        if refusal is not None:
+            return refusal
+        return handler(request)
+
+    async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+        refusal = self._rejection(request)
+        if refusal is not None:
+            return refusal
+        return await handler(request)
+
+
+def _install_episode_gate() -> None:
+    import agent.core as agent_core  # noqa: PLC0415 — lazy
+
+    original = agent_core._build_middlewares
+    if getattr(original, "_tau_episode_gate", False):
+        return
+
+    def build_with_gate(*args: Any, **kwargs: Any) -> list[Any]:
+        return [*original(*args, **kwargs), EpisodeToolGate()]
+
+    build_with_gate._tau_episode_gate = True  # type: ignore[attr-defined]
+    agent_core._build_middlewares = build_with_gate  # type: ignore[method-assign]
 
 
 def recorded_calls() -> list[dict[str, Any]]:
@@ -48,26 +124,51 @@ def recorded_calls() -> list[dict[str, Any]]:
 
 
 def resolve_env_class(surface: dict[str, Any], scene: str) -> Any:
-    """The env class for one scene, located by name (``AirlineEnv`` /
-    ``RetailEnv``) with a repr-based fallback — fail loudly when absent."""
+    """The env class for one scene, located by name — fail loudly when absent."""
     from importlib import import_module  # noqa: PLC0415 — lazy
 
     module = import_module(f"tau_bench.envs.{scene}")
-    for name in (f"{scene.capitalize()}Env", f"{scene.title()}Env", "TauBenchEnv"):
+    capitalized = scene.capitalize()
+    for name in (
+        f"{capitalized}Env",
+        f"{scene.title()}Env",
+        f"Mock{capitalized}DomainEnv",
+        f"Mock{scene.title()}DomainEnv",
+        "TauBenchEnv",
+    ):
         candidate = getattr(module, name, None)
         if candidate is not None:
             return candidate
     raise RuntimeError(f"no env class found in tau_bench.envs.{scene}")
 
 
-def _tool_specs(env_class: Any) -> list[dict[str, Any]]:
-    """The env's tool specs: objects with an ``info`` schema dict. Anything
-    without one is skipped (the package may carry helper members)."""
+def _tool_specs(env: Any) -> list[dict[str, Any]]:
+    """The env's tool specs in either the current package shape
+    (``tools_info`` + ``tools_map``) or the legacy ``tools`` shape."""
     specs = []
-    for entry in getattr(env_class, "tools", []) or []:
+    tools_info = getattr(env, "tools_info", None)
+    tools_map = getattr(env, "tools_map", None)
+    if isinstance(tools_info, list) and isinstance(tools_map, dict):
+        for item in tools_info:
+            info = item.get("function") if isinstance(item, dict) else None
+            if not isinstance(info, dict):
+                continue
+            name = str(info.get("name") or "")
+            tool = tools_map.get(name)
+            if name and tool is not None:
+                specs.append(
+                    {
+                        "spec": tool,
+                        "info": info,
+                        "env_data": getattr(env, "data", None),
+                        "real": True,
+                    }
+                )
+        return specs
+    for entry in getattr(env, "tools", []) or []:
         info = getattr(entry, "info", None)
         if isinstance(info, dict) and info.get("function"):
-            specs.append({"spec": entry, "info": info["function"]})
+            specs.append({"spec": entry, "info": info["function"], "real": False})
     return specs
 
 
@@ -77,12 +178,20 @@ def build_episode_tools(
     """Instantiate the env for one task and wrap its tools as Sherry tools."""
     env_class = resolve_env_class(surface, scene)
     raw_task = task.get("raw")
-    env = env_class(
-        getattr(raw_task, "user_scenario", raw_task) if raw_task is not None else raw_task,
-        user_strategy="human",
-        user_model="human",
-        tool_call_timeout=40,
-    )
+    try:
+        env = env_class(
+            user_strategy="human",
+            user_model="human",
+            task_split="test",
+            task_index=int(task.get("index", 0)),
+        )
+    except TypeError:
+        env = env_class(
+            getattr(raw_task, "user_scenario", raw_task) if raw_task is not None else raw_task,
+            user_strategy="human",
+            user_model="human",
+            tool_call_timeout=40,
+        )
     wrapped: list[BaseTool] = []
     for entry in _tool_specs(env):
         function = entry["info"]
@@ -90,17 +199,25 @@ def build_episode_tools(
         if not name:
             continue
 
-        def _make(spec: Any, tool_name: str):
+        def _make(entry: dict[str, Any], tool_name: str):
+            spec = entry["spec"]
+            env_data = entry.get("env_data")
+
             def _invoke(**kwargs: Any) -> str:
                 _calls.append({"name": tool_name, "args": dict(kwargs)})
-                result = spec(**kwargs) if callable(spec) else None
+                if entry.get("real"):
+                    result = spec.invoke(data=env_data, **kwargs)
+                elif callable(spec):
+                    result = spec(**kwargs)
+                else:
+                    result = None
                 return json.dumps(result, ensure_ascii=False, default=str)[:4000]
 
             return _invoke
 
         wrapped.append(
             StructuredTool.from_function(
-                func=_make(entry["spec"], name),
+                func=_make(entry, name),
                 name=name,
                 description=str(function.get("description") or name),
                 args_schema=_schema_to_args_model(name, function.get("parameters") or {}),
@@ -142,31 +259,26 @@ def _python_type(json_type: str) -> Any:
 
 
 def install_episode_tools(tools: list[BaseTool]) -> None:
-    """Swap the agent's tool surface for the episode's API tools (the
-    trim_tools mechanism is already in place — this swaps the terminal bridge
-    slot the harness owns)."""
-    from evals import external_bench  # noqa: PLC0415 — lazy
+    """Expose only the episode's API tools to the model.
 
-    del external_bench
+    The model-visible face is narrowed by an eval-only middleware (like the
+    desktop CUA suite); the product's required scaffolding tools stay
+    registered so the agent build's tool-scaffolding assertion still passes.
+    """
+    global _episode_gate_active
     remove_episode_tools()
-    import agent.core as agent_core  # noqa: PLC0415
-
-    original = agent_core.get_agent_tools
-    episode = list(tools)
-
-    def episode_tools() -> list[Any]:
-        return list(episode)
-
-    _installed.append(original)  # type: ignore[arg-type]
-    agent_core.get_agent_tools = episode_tools  # type: ignore[method-assign]
+    _calls.clear()
+    _episode_tool_names.clear()
+    _episode_tool_names.update(str(getattr(tool, "name", "")) for tool in tools)
+    _episode_gate_active = True
+    _install_episode_gate()
 
 
 def remove_episode_tools() -> None:
-    """Restore the agent's original tool surface (pop the last install)."""
-    import agent.core as agent_core  # noqa: PLC0415 — lazy
-
-    if _installed:
-        agent_core.get_agent_tools = _installed.pop()  # type: ignore[method-assign]
+    """Stop narrowing the tool face (the registered tools are untouched)."""
+    global _episode_gate_active
+    _episode_gate_active = False
+    _episode_tool_names.clear()
 
 
 async def run_episode(
@@ -182,7 +294,12 @@ async def run_episode(
     raw_task = task.get("raw")
     instructions = str(
         getattr(raw_task, "instructions", None)
-        or (raw_task.get("instructions") if isinstance(raw_task, dict) else "")
+        or getattr(raw_task, "instruction", None)
+        or (
+            (raw_task.get("instructions") or raw_task.get("instruction"))
+            if isinstance(raw_task, dict)
+            else ""
+        )
         or "Complete the customer's request using the API tools."
     )
     prompt = (
@@ -207,8 +324,10 @@ async def run_episode(
     if turn.get("timeout") or turn.get("error"):
         drive["timeout"] = bool(turn.get("timeout"))
         drive["error"] = str(turn.get("error") or drive["error"])
-    expected_actions = getattr(raw_task, "expected_actions", None) or (
-        raw_task.get("expected_actions") if isinstance(raw_task, dict) else None
+    expected_actions = (
+        getattr(raw_task, "expected_actions", None)
+        or getattr(raw_task, "actions", None)
+        or (raw_task.get("expected_actions") if isinstance(raw_task, dict) else None)
     )
     outputs = getattr(raw_task, "outputs", None) or (
         raw_task.get("outputs") if isinstance(raw_task, dict) else None
@@ -249,7 +368,15 @@ def _judge(final_text: str, expected_actions: Any, outputs: Any) -> tuple[bool, 
         if match is None:
             resolved = False
             details.append(f"missing action {name}({json.dumps(want_args, default=str)[:120]})")
-    for key, value in dict(outputs or {}).items():
+    if isinstance(outputs, dict):
+        output_items = list(outputs.items())
+    elif isinstance(outputs, (list, tuple, set)):
+        output_items = [(str(value), value) for value in outputs]
+    elif outputs:
+        output_items = [("output", outputs)]
+    else:
+        output_items = []
+    for key, value in output_items:
         if str(value).lower() not in (final_text or "").lower():
             resolved = False
             details.append(f"output {key}={value!r} not in the final response")

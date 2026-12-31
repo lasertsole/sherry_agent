@@ -88,6 +88,8 @@ def main() -> None:
             flush=True,
         )
         return
+    import config.path  # noqa: F401 - hydrate .env before the model-key check
+
     if not os.getenv("MAIN_LLM_API_KEY", "").strip():
         print(f"[evals] {SUITE} SKIPPED: MAIN_LLM_API_KEY is not configured", flush=True)
         raise SystemExit(3)

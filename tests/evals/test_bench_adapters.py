@@ -321,6 +321,71 @@ class TestTauBench:
         assert exc.value.code == 3
         assert "tau_bench package is not installed" in capsys.readouterr().out
 
+    def test_scene_flag_parses_before_base_parser(self):
+        options = tau_suite._parse_args(["--scene", "airline", "--dry-run"])
+        assert options["scene"] == "airline"
+        assert options["dry_run"] is True
+        with pytest.raises(SystemExit):
+            tau_suite._parse_args(["--scene", "unknown"])
+
+    def test_modern_env_shape_and_outputs_list(self, monkeypatch):
+        tool_spec = types.SimpleNamespace(
+            info={
+                "function": {
+                    "name": "book",
+                    "description": "Book",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                }
+            }
+        )
+
+        class FakeTool:
+            @staticmethod
+            def invoke(**kwargs):
+                return "booked"
+
+        class MockAirlineDomainEnv:
+            def __init__(self, **kwargs):
+                self.task_index = kwargs.get("task_index")
+                self.data = {"state": "initial"}
+                self.tools_info = [tool_spec.info]
+                self.tools_map = {"book": FakeTool}
+
+        module = types.ModuleType("tau_bench.envs.airline")
+        setattr(module, "MockAirlineDomainEnv", MockAirlineDomainEnv)
+        airline_tasks = types.ModuleType("tau_bench.envs.airline.tasks_test")
+        setattr(
+            airline_tasks,
+            "TASKS",
+            [
+                types.SimpleNamespace(
+                    instruction="Book it",
+                    actions=[{"name": "book", "kwargs": {}}],
+                    outputs=["CONFIRMED"],
+                )
+            ],
+        )
+        monkeypatch.setitem(sys.modules, "tau_bench.envs.airline", module)
+        monkeypatch.setitem(sys.modules, "tau_bench.envs.airline.tasks_test", airline_tasks)
+        surface = {
+            "tau_bench": types.ModuleType("tau_bench"),
+            "envs": types.ModuleType("tau_bench.envs"),
+            "envs_data": None,
+        }
+        tasks = tau_suite.available_tasks(surface, "airline")
+        assert tasks[0]["task_id"] == "0"
+        tools, env = api_wrapper.build_episode_tools(surface, "airline", tasks[0])
+        api_wrapper.install_episode_tools(tools)
+        try:
+            tools[0].invoke({})
+        finally:
+            api_wrapper.remove_episode_tools()
+        resolved, detail = api_wrapper._judge(
+            "done CONFIRMED", [{"name": "book", "kwargs": {}}], ["CONFIRMED"]
+        )
+        assert resolved and detail == ""
+        assert env.task_index == 0
+
 
 # ── webarena / visualwebarena ────────────────────────────────────────────────
 
