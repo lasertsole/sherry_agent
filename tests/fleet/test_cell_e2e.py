@@ -82,7 +82,7 @@ async def test_a_real_cell_is_spawned_proxied_restarted_and_stopped(tmp_path: Pa
             assert message.data == "echo:ping"
             await ws.close()
 
-            os.kill(pid, signal.SIGKILL)
+            manager._terminate(pid)
             await _wait_dead(manager, pid)
 
             assert await manager.supervise_once() == ["alice"]

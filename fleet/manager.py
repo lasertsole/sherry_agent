@@ -20,7 +20,7 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from loguru import logger
 from typing import Any
@@ -247,7 +247,15 @@ class FleetManager:
             out.parent.mkdir(parents=True, exist_ok=True)
             if path.suffix == ".db":
                 try:
-                    with sqlite3.connect(path, timeout=10) as src, sqlite3.connect(out) as dst:
+                    # Close both handles before returning: on Windows an open
+                    # SQLite connection locks the directory against rename,
+                    # which breaks a subsequent restore().
+                    with (
+                        closing(sqlite3.connect(path, timeout=10)) as src,
+                        closing(sqlite3.connect(out)) as dst,
+                        src,
+                        dst,
+                    ):
                         src.backup(dst)
                 except sqlite3.Error as exc:
                     raise FleetError(f"sqlite backup failed for {relative}: {exc}") from exc
@@ -507,14 +515,21 @@ class FleetManager:
 
     @staticmethod
     def _terminate(pid: int) -> None:
+        # Windows has no SIGKILL; os.kill(pid, SIGTERM) terminates the process
+        # immediately there (TerminateProcess), so fall back to it.
+        sig = getattr(signal, "SIGKILL", signal.SIGTERM)
         try:
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, sig)
         except OSError:
             pass
 
     @staticmethod
     def _reap(pid: int) -> None:
         """Collect a dead child so a restart does not leave zombies behind."""
+        # Windows exposes neither os.WNOHANG nor waitpid for detached cells
+        # spawned with a new process group; they leave no zombie to collect.
+        if not hasattr(os, "WNOHANG"):
+            return
         try:
             os.waitpid(pid, os.WNOHANG)
         except (ChildProcessError, OSError):
