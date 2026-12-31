@@ -26,6 +26,17 @@
           {{ t('auth.account.scopeHint') }}
         </p>
 
+        <!-- Cell / workspace switcher lives under the account menu, not the
+             top toolbar: switching cells is an account-level context change. -->
+        <div
+          class="flex flex-col gap-2 border-t border-solid border-gray-100 pt-3 dark:border-gray-800"
+          data-test="account-cell-section">
+          <p class="m-0 text-xs font-medium text-gray-500 dark:text-gray-400">
+            {{ t('auth.account.workspaceHint') }}
+          </p>
+          <TenantSwitcher />
+        </div>
+
         <!-- No account yet: first-time setup -->
         <template v-if="!auth.hasAccount">
           <p
@@ -236,6 +247,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import messages from '@/i18n/locales/components/AccountSettingsPanel.json';
+import TenantSwitcher from '~/components/TenantSwitcher.vue';
 
 const { t } = useI18n({ useScope: 'local', messages });
 const auth = useAuthStore();

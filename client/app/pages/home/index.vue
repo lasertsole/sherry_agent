@@ -209,7 +209,7 @@
                   '@max-[300px]:hidden!'
                 ]"
                 @click="toggleSidebarBodyWithHint" />
-              <TenantSwitcher /><span class="location truncate text-sm font-semibold">{{
+              <span class="location truncate text-sm font-semibold">{{
                 t(openSessionId ? 'nav.chat' : 'workbench.home')
               }}</span>
             </div>
@@ -499,7 +499,6 @@ import { storeToRefs } from 'pinia';
 import { useChatBackgroundStore } from '~/stores/chat-background';
 import {} from '@/common/floating-window';
 import { headerTools, toolboxTools } from './config';
-import TenantSwitcher from '~/components/TenantSwitcher.vue';
 import { buildHomeToolbarCommands, type HomeToolbarContext } from './dialogs';
 import { buildNotificationCommandEntries, buildSessionCommandEntries, buildToolbarCommandEntries } from './commands';
 

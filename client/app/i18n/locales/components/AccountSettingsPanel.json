@@ -34,7 +34,8 @@
         "empty": "暂无用户",
         "mustChange": "首次登录需修改初始密码",
         "roleUser": "普通用户",
-        "roleAdmin": "管理员"
+        "roleAdmin": "管理员",
+        "workspaceHint": "所属 Cell（工作区）：每个 Cell 拥有独立的会话、记忆与数据。"
       }
     }
   },
@@ -73,7 +74,8 @@
         "empty": "No users",
         "mustChange": "Change the initial password at first login",
         "roleUser": "User",
-        "roleAdmin": "Admin"
+        "roleAdmin": "Admin",
+        "workspaceHint": "Your Cells (workspaces): each has its own sessions, memory and data."
       }
     }
   },
@@ -112,7 +114,8 @@
         "empty": "ユーザーがいません",
         "mustChange": "初回ログイン時に初期パスワードを変更してください",
         "roleUser": "一般",
-        "roleAdmin": "管理者"
+        "roleAdmin": "管理者",
+        "workspaceHint": "所属セル（ワークスペース）：各セルはセッション・記憶・データを独立して保持します。"
       }
     }
   },
@@ -151,7 +154,8 @@
         "empty": "사용자가 없습니다",
         "mustChange": "첫 로그인 시 초기 비밀번호를 변경하세요",
         "roleUser": "사용자",
-        "roleAdmin": "관리자"
+        "roleAdmin": "관리자",
+        "workspaceHint": "소속 셀(작업 공간): 각 셀은 세션·기억·데이터를 독립적으로 보관합니다."
       }
     }
   }
