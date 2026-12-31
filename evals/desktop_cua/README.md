@@ -118,4 +118,10 @@ fresh screenshot), and reports `allowed_tools` / `auto_screenshot` in the
 report. The prompt tells the model the active backend
 (semantic vs pixel-only coordinate mode) and not to use terminal/file tools to
 verify. Each task's `tokens` include an estimated `cost_usd` from the pricing
-table, and the report includes `token_summary`.
+table (`cost_basis="list_price_estimate"`, cache-read/write tokens priced
+separately), and the report includes `token_summary`. Traces emit `tool_call`
+and transcript-derived `tool_result` events (`tool_call_id`, status, error,
+blocked, clipped reason); task rows add `tool_errors` / `tool_blocked` counts.
+Per-task backend selection applies when no `--backend` is pinned: `pixel_ok`
+tasks use the pixel backend, semantic tasks use the platform accessibility
+backend when available.

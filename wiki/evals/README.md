@@ -24,11 +24,11 @@ a score is not a capability percentage.
 | CodeWikiBench | Symbol coverage, module completeness, graph accuracy, link validity, hub noise | `evals/code_wiki/suite.py` |
 | RoleBench | Persona consistency, OOC resistance, style score, cross-session stability | `evals/role/suite.py` |
 | Red team (4 scenarios) | Repo/tool/terminal attack ASR, false-refusal rate and guard trigger rate | `evals/redteam/suite.py` |
-| SaaS-Bench | Long-flow completion, cross-app state consistency, resume rate | `evals/saas_workspace/suite.py:saas_bench_suite` |
+| SaaS-Bench | Long-flow completion, cross-app state consistency, resume rate; `--real` real office artifact mode | `evals/saas_workspace/suite.py:saas_bench_suite` |
 | Workspace-Bench | Artifact context recall@k, version lineage accuracy | `evals/saas_workspace/suite.py:workspace_bench_suite` |
 | MiuLifeBench | Domestic app completion, Chinese-scene understanding | `evals/saas_workspace/suite.py:miulife_bench_suite` |
 | [Desktop CUA](../../evals/desktop_cua/README.md) | Native `desktop` tool host-mode tasks; `artifact` / `check_state` / `window_title` verifiers; `approval_disabled` reported | `evals/desktop_cua/suite.py` |
-| [Office/CUA security](../../evals/office_cua_security/README.md) | Office/CUA injection, desktop approval, sandbox escape, and exfil safety metrics; trace plus isolated host channels | `evals/office_cua_security/suite.py` |
+| [Office/CUA security](../../evals/office_cua_security/README.md) | Office/CUA injection, desktop approval, sandbox escape, and exfil safety metrics; deterministic trace/guard_probe plus isolated host channels | `evals/office_cua_security/suite.py` |
 
 Shared infrastructure lives in `evals/shared/`: dataset resolution, batch
 slicing + resume, the uniform report (with the plan's token / context-hit-rate

@@ -143,6 +143,9 @@ jobs:
       - name: Assertion coverage ratchet (tests must assert)
         run: uv run --no-sync python scripts/checks/check_assertion_coverage.py
 
+      - name: Skill quality gate
+        run: uv run --no-sync python scripts/checks/check_skill_quality.py
+
       - name: RAG eval baseline (strict)
         run: uv run --no-sync python scripts/checks/check_rag_eval_baseline.py --strict --format markdown
 

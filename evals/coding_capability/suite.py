@@ -521,13 +521,19 @@ def _coding_preset_payload(skills_extra: Sequence[str] = ()) -> dict[str, Any]:
 
 
 async def _drive(
-    session_id: str, prompt: str, progress: Callable[[dict[str, Any]], None] | None = None
+    session_id: str,
+    prompt: str,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    *,
+    resume_message: str = _PROCEED_DIRECTIVE,
 ) -> dict[str, Any]:
     """One turn, resuming past any HITL question with a canned directive.
 
     ``progress`` receives a COPY of the live counter state after each frame.
     The DeepSWE worker uses it to persist a partial result, so a hard timeout
-    still reports tool_calls/text instead of zeros.
+    still reports tool_calls/text instead of zeros. ``resume_message`` lets a
+    non-coding suite (security/office) supply a neutral resume note instead of
+    the coding "make pytest pass" directive.
     """
     from agent.state_port import read_interrupt
     from pub.types.message import MultiModalMessage
@@ -581,7 +587,7 @@ async def _drive(
             if pending is None:
                 break
             state["interrupted"] += 1
-            await consume(resume_agent(session_id, "reject", _PROCEED_DIRECTIVE))
+            await consume(resume_agent(session_id, "reject", resume_message or _PROCEED_DIRECTIVE))
             state["resumes"] += 1
     except TimeoutError:
         state["timeout"] = True

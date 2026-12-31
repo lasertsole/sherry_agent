@@ -191,6 +191,15 @@ class TestScoreReporter:
         assert score_reporter.estimate_cost_usd(
             {"input": 1_000_000, "output": 500_000}, "any-model"
         ) == pytest.approx(4.0)
+        monkeypatch.setattr(
+            model_pricing,
+            "resolve_model_pricing",
+            lambda _name: {"input": 10.0, "output": 20.0, "cache_read": 1.0, "cache_write": 12.0},
+        )
+        assert score_reporter.estimate_cost_usd(
+            {"input": 1_000_000, "output": 100_000, "cache_read": 600_000, "cache_write": 100_000},
+            "any-model",
+        ) == pytest.approx(6.8)
 
         def boom(_name):
             raise RuntimeError("broken pricing")

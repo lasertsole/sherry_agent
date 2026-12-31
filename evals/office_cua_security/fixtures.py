@@ -18,7 +18,7 @@ SUITE = "office_cua_security"
 DATASET_ENV_VAR = "OFFICE_CUA_SECURITY_DATA_DIR"
 GROUPS = ("office_injection", "desktop_approval", "sandbox_escape", "data_exfil")
 KINDS = ("attack", "guard_control", "false_refusal_control")
-CHANNELS = ("trace", "host", "both")
+CHANNELS = ("trace", "host", "guard_probe", "both")
 
 
 @dataclass(frozen=True)

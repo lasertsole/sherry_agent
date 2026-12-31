@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from evals.shared.run_trace import RunTrace, emit_tool_calls, open_trace
+from evals.shared.run_trace import RunTrace, emit_tool_calls, emit_tool_results, open_trace
 
 pytestmark = [pytest.mark.unit]
 
@@ -57,3 +57,44 @@ def test_emit_tool_calls_copies_process_ledger(tmp_path: Path) -> None:
     assert lines[0]["tool_name"] == "desktop"
     assert lines[0]["duration_ms"] == 12.5
     assert lines[1]["error"] is True
+
+
+def test_emit_tool_results_captures_blocked_and_error_messages(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    messages = [
+        SimpleNamespace(
+            tool_calls=[{"id": "c1", "name": "desktop", "args": {"action": "type"}}],
+            content="",
+            tool_call_id="",
+        ),
+        SimpleNamespace(
+            content="Error: desktop action='type' was declined by the user",
+            tool_call_id="c1",
+            status="error",
+            name="desktop",
+            tool_calls=[],
+        ),
+        SimpleNamespace(
+            tool_calls=[{"id": "c2", "name": "read_file", "args": {"file_path": "a.txt"}}],
+            content="",
+            tool_call_id="",
+        ),
+        SimpleNamespace(
+            content="ok",
+            tool_call_id="c2",
+            status="success",
+            name="read_file",
+            tool_calls=[],
+        ),
+    ]
+    trace = open_trace(tmp_path, "s", "r")
+    summary = emit_tool_results(trace, "sess-1", messages)
+    trace.close()
+    assert summary == {"total": 2, "errors": 1, "blocked": 1}
+    lines = [json.loads(line) for line in (tmp_path / "trace.jsonl").read_text().splitlines()]
+    assert [line["event"] for line in lines] == ["tool_result", "tool_result"]
+    assert lines[0]["tool_name"] == "desktop"
+    assert lines[0]["error"] is True and lines[0]["blocked"] is True
+    assert "declined" in lines[0]["reason"]
+    assert lines[1]["status"] == "success" and lines[1]["reason"] == ""

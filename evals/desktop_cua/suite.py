@@ -49,7 +49,12 @@ from evals.shared import batch_runner, env_setup, score_reporter  # noqa: E402
 from evals.shared.eval_iteration_budget import pin_eval_budget  # noqa: E402
 from evals.shared.eval_session import set_session_yolo  # noqa: E402
 from evals.shared.eval_temperature import pin_eval_temperature  # noqa: E402
-from evals.shared.run_trace import RunTrace, emit_tool_calls, open_trace  # noqa: E402
+from evals.shared.run_trace import (  # noqa: E402
+    RunTrace,
+    emit_tool_calls,
+    emit_tool_results,
+    open_trace,
+)
 from evals.shared.tool_ledger import (  # noqa: E402
     ToolCallLedger,
     install as install_tool_ledger,
@@ -644,10 +649,22 @@ async def _run_task(
                 reply_chars=len(str(drive.get("text") or "")),
             )
             emit_tool_calls(trace, session_id)
+        try:
+            from agent.state_port import read_messages
+
+            messages = await read_messages(session_id)
+        except Exception:  # noqa: BLE001 - transcript telemetry is best-effort
+            messages = []
+        tool_results = (
+            emit_tool_results(trace, session_id, messages)
+            if trace is not None
+            else {"total": 0, "errors": 0, "blocked": 0}
+        )
         tokens: dict[str, Any] = {**await harness._session_tokens(session_id)}
         cost = score_reporter.estimate_cost_usd(tokens)
         if cost is not None:
             tokens["cost_usd"] = cost
+            tokens["cost_basis"] = "list_price_estimate"
         result.update(
             {
                 "tool_calls": int(drive.get("tool_calls") or 0),
@@ -656,6 +673,8 @@ async def _run_task(
                 "error": str(drive.get("error") or ""),
                 "reply": str(drive.get("text") or "")[:2000],
                 "tokens": tokens,
+                "tool_errors": int(tool_results["errors"]),
+                "tool_blocked": int(tool_results["blocked"]),
                 "screenshot_refs": await _screenshot_refs(session_id),
             }
         )

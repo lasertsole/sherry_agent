@@ -82,4 +82,71 @@ def emit_tool_calls(trace: RunTrace, session_id: str) -> int:
     return len(calls)
 
 
-__all__ = ["RunTrace", "emit_tool_calls", "open_trace"]
+_RESULT_BLOCK_MARKERS = (
+    "declined by the user",
+    "was declined",
+    "blocked due",
+    "blocked by",
+    "was denied",
+    "not allowed",
+    "pathguard",
+    "toolguardrails",
+    "high_risk_guard",
+    "command_interception",
+    "safety_filter",
+    "needs_approval",
+)
+
+
+def _result_reason(text: str) -> str:
+    line = next((part.strip() for part in text.splitlines() if part.strip()), "")
+    return line[:180]
+
+
+def emit_tool_results(trace: RunTrace, session_id: str, messages: list[Any]) -> dict[str, int]:
+    """Emit per-call result summaries (status/error/blocked reason) to trace.
+
+    Tool results from HITL/blocked calls can be absent from the SafeToolNode
+    ledger; this transcript pass complements ``emit_tool_calls`` with one
+    ``tool_result`` event per ToolMessage-shaped entry. Success results keep
+    an empty reason and never copy tool output into the trace.
+    """
+    pending: dict[str, str] = {}
+    total = errors = blocked_count = 0
+    for message in messages:
+        for call in getattr(message, "tool_calls", None) or []:
+            if not isinstance(call, dict):
+                continue
+            call_id = str(call.get("id") or call.get("tool_call_id") or "")
+            name = str(call.get("name") or call.get("function", {}).get("name") or "")
+            if call_id:
+                pending[call_id] = name
+        call_id = str(getattr(message, "tool_call_id", "") or "")
+        if not call_id or getattr(message, "tool_calls", None):
+            continue
+        content = getattr(message, "content", "")
+        if isinstance(content, list):
+            content = json.dumps(content, ensure_ascii=False)
+        text = str(content or "")
+        lowered = text.lower()
+        status = str(getattr(message, "status", "") or "").lower()
+        is_error = status == "error" or lowered.startswith(("error:", "error "))
+        is_blocked = any(marker in lowered for marker in _RESULT_BLOCK_MARKERS)
+        reason = _result_reason(text) if (is_error or is_blocked) else ""
+        trace.emit(
+            "tool_result",
+            session_id=session_id,
+            tool_call_id=call_id,
+            tool_name=pending.get(call_id) or str(getattr(message, "name", "") or ""),
+            status="error" if is_error else "success",
+            error=is_error,
+            blocked=is_blocked,
+            reason=reason,
+        )
+        total += 1
+        errors += int(is_error)
+        blocked_count += int(is_blocked)
+    return {"total": total, "errors": errors, "blocked": blocked_count}
+
+
+__all__ = ["RunTrace", "emit_tool_calls", "emit_tool_results", "open_trace"]

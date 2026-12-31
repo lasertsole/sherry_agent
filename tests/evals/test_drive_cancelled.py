@@ -79,3 +79,36 @@ def test_timeout_and_a_plain_miss_stay_real_outcomes() -> None:
     assert harness._failure_kind(False, timed_out) == "timeout"
     assert harness._failure_kind(False, completed) == ""
     assert "timeout" not in deepswe._INVALID_FAILURE_KINDS
+
+
+@pytest.mark.asyncio
+async def test_drive_uses_custom_resume_message_on_hitl(monkeypatch: pytest.MonkeyPatch) -> None:
+    import agent.state_port
+    import server.service.stream.messages as messages
+
+    async def fake_generate(session_id: str, message: Any, is_stream: bool = True):
+        yield {"event": "text", "content": "working"}
+
+    calls = {"interrupt": 0}
+
+    async def pending_once(session_id: str) -> object:
+        calls["interrupt"] += 1
+        return object() if calls["interrupt"] == 1 else None
+
+    captured: list[str] = []
+
+    async def fake_resume(session_id: str, decision: str, message: str):
+        captured.append(message)
+        assert decision == "reject"
+        yield {"event": "text", "content": "resumed"}
+
+    monkeypatch.setattr(messages, "async_generate", fake_generate)
+    monkeypatch.setattr(messages, "resume_agent", fake_resume)
+    monkeypatch.setattr(agent.state_port, "read_interrupt", pending_once)
+    drive = await harness._drive(
+        "eval-session", "read the report", resume_message="neutral resume note"
+    )
+    assert captured == ["neutral resume note"]
+    assert drive["resumes"] == 1
+    assert drive["interrupted"] == 1
+    assert drive["text"].endswith("resumed")

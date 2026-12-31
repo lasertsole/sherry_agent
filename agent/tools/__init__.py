@@ -20,6 +20,7 @@ from .terminal import build_terminal_bg_tool as build_terminal_bg_tool
 from .terminal import build_terminal_tool as build_terminal_tool
 from .subagent.tools.runtime_tools import build_subagent_runtime_tools
 from .web import build_web_tool as build_web_tool
+from .email.tool import build_email_tool as build_email_tool
 from .image_gen import build_image_gen_tool as build_image_gen_tool
 from .python_repl import build_python_repl_tool
 from .question import build_question_tool
@@ -55,6 +56,7 @@ _MAIN_TOOLS_BUILDERS: list[Callable[[], BaseTool | list[BaseTool]]] = [
     build_search_files_tool,
     build_memory_tool,
     build_web_tool,
+    build_email_tool,
     build_image_gen_tool,
     build_terminal_tool,
     build_terminal_bg_tool,

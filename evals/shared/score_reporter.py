@@ -60,7 +60,12 @@ def build_report(
 
 
 def estimate_cost_usd(tokens: dict[str, Any] | None, model_name: str | None = None) -> float | None:
-    """Estimate USD cost from the configured pricing table (fail-open)."""
+    """Estimate USD cost from the configured pricing table (fail-open).
+
+    Uses ``cache_read``/``cache_write`` token counts and prices when present;
+    otherwise preserves the historical input/output-only estimate. ``input``
+    includes cached tokens, so the cached share is billed at its cache rate.
+    """
     payload = tokens or {}
     try:
         from config.features.infra_side.model_pricing import resolve_model_pricing
@@ -68,10 +73,22 @@ def estimate_cost_usd(tokens: dict[str, Any] | None, model_name: str | None = No
         price = resolve_model_pricing(model_name or os.getenv("MAIN_LLM_NAME", ""))
         input_tokens = int(payload.get("input") or 0)
         output_tokens = int(payload.get("output") or 0)
-        cost = (
-            input_tokens * float(price.get("input") or 0.0) / 1_000_000
-            + output_tokens * float(price.get("output") or 0.0) / 1_000_000
-        )
+        cache_read = int(payload.get("cache_read") or 0)
+        cache_write = int(payload.get("cache_write") or 0)
+        in_price = float(price.get("input") or 0.0)
+        out_price = float(price.get("output") or 0.0)
+        if cache_read or cache_write:
+            uncached = max(0, input_tokens - cache_read - cache_write)
+            hit_price = float(price.get("cache_read", in_price))
+            write_price = float(price.get("cache_write", in_price))
+            cost = (
+                uncached * in_price
+                + cache_read * hit_price
+                + cache_write * write_price
+                + output_tokens * out_price
+            ) / 1_000_000
+        else:
+            cost = (input_tokens * in_price + output_tokens * out_price) / 1_000_000
         return round(cost, 6)
     except Exception:  # noqa: BLE001 - cost reporting is advisory
         return None
