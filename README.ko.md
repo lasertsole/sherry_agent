@@ -1,6 +1,6 @@
 # 🍊 EMA AI Agent - Sherry
 
-[**English**](README.md) · [**中文**](README.zh.md) · [**한국어**](README.ko.md) · [**日本語**](README.ja.md) · [**Wiki**](https://github.com/lasertsole/sherry_agent/wiki) · [**Releases**](https://github.com/lasertsole/sherry_agent/releases/latest)
+[**웹사이트**](https://lasertsole.github.io/sherry_agent/) · [**English**](README.md) · [**中文**](README.zh.md) · [**한국어**](README.ko.md) · [**日本語**](README.ja.md) · [**Wiki**](https://github.com/lasertsole/sherry_agent/wiki) · [**Releases**](https://github.com/lasertsole/sherry_agent/releases/latest)
 
 > 고정된 페르소나와 장기 기억을 가진 AI 롤플레이 파트너. 대화를 나누는 것은 물론, 데스크톱 앱에서 파일과 작업을 직접 다룰 수 있습니다.
 
