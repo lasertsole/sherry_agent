@@ -8,12 +8,20 @@ report records which mode ran.
 
 ## Prerequisites
 
-1. A task image: build the plan's Ubuntu+xfce image once and point the suite
+1. A task image: build the minimal terminal-first image once and point the suite
    at it (`OSWORLD_CONTAINER_IMAGE` or `--image`; default
    `sherry-eval-osworld-ubuntu`):
    ```bash
    docker build -t sherry-eval-osworld-ubuntu - < osworld/Dockerfile
    ```
+   On a WSL2 rootful podman host where netavark cannot create the default
+   bridge, build with `--network=none` and a cached base image:
+   ```bash
+   podman build --network=none --pull=never \
+     --build-arg BASE_IMAGE=docker.io/library/python:3.13-slim \
+     -t sherry-eval-osworld-ubuntu -f evals/osworld/Dockerfile .
+   ```
+   (the suite runs every task container with `network=none`).
 2. The dataset: `OSWORLD_DATA_DIR` (or `--dataset`) — the benchmark's
    `evaluation_examples/examples` JSONs flattened into one JSON/JSONL of
    `{id, instruction, config: {evaluator: {func, expected, ...}}}`.
