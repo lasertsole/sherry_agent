@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sqlite3
 from pathlib import Path
@@ -167,7 +168,7 @@ async def test_backup_and_restore_are_database_consistent(tmp_path: Path):
     (data_dir / "workspace" / "note.txt").write_text("original\n", encoding="utf-8")
     db_path = data_dir / "src" / "data" / "state.db"
     db_path.parent.mkdir(parents=True)
-    with sqlite3.connect(db_path) as db:
+    with contextlib.closing(sqlite3.connect(db_path)) as db, db:
         db.execute("CREATE TABLE items (name TEXT)")
         db.execute("INSERT INTO items VALUES ('one')")
     (data_dir / "logs").mkdir(exist_ok=True)
@@ -179,7 +180,7 @@ async def test_backup_and_restore_are_database_consistent(tmp_path: Path):
     assert result["files"] >= 3
     assert (backup_dir / "workspace" / "note.txt").read_text() == "original\n"
     assert not (backup_dir / "logs" / "cell.log").exists()
-    with sqlite3.connect(backup_dir / "src" / "data" / "state.db") as db:
+    with contextlib.closing(sqlite3.connect(backup_dir / "src" / "data" / "state.db")) as db, db:
         assert db.execute("SELECT name FROM items").fetchone() == ("one",)
 
     (data_dir / "workspace" / "note.txt").write_text("changed\n", encoding="utf-8")

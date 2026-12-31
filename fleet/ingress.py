@@ -105,6 +105,7 @@ _PUBLIC_PATHS = frozenset(
         "/auth/account",
         "/auth/tenant",
         "/auth/tenants",
+        "/auth/ws-ticket",
         "/health",
     }
 )
@@ -194,18 +195,32 @@ async def _active_tenant(request: web.Request, claims: dict[str, Any]) -> str | 
     return selected if selected in tenant_ids else tenant_ids[0]
 
 
-_STATIC_FILES = frozenset(
-    {"favicon.ico", "robots.txt", "_payload.json", "200.html", "404.html", "manifest.webmanifest"}
+_STATIC_EXTENSIONS = frozenset(
+    {
+        ".css", ".gif", ".ico", ".jpeg", ".jpg", ".js", ".json", ".png",
+        ".svg", ".txt", ".webmanifest", ".webp", ".woff", ".woff2",
+    }
 )
 _STATIC_PREFIXES = ("_nuxt/", "_ipx/", "assets/")
+
+
+def _public_static_files(config: IngressConfig) -> dict[str, Path]:
+    """Top-level SPA assets served without a session (brand icons, favicon, etc.)."""
+    if config.static_dir is None or not config.static_dir.is_dir():
+        return {}
+    return {
+        path.name: path
+        for path in sorted(config.static_dir.iterdir())
+        if path.is_file() and path.suffix.lower() in _STATIC_EXTENSIONS
+    }
 
 
 def _static_path(config: IngressConfig, path: str) -> bool:
     if config.static_dir is None:
         return False
     stripped = path.lstrip("/")
-    if stripped in _STATIC_FILES:
-        return (config.static_dir / stripped).is_file()
+    if stripped in _public_static_files(config):
+        return True
     return path == "/" or any(path.startswith(f"/{prefix}") for prefix in _STATIC_PREFIXES)
 
 
@@ -921,6 +936,13 @@ def _favicon(path: Path):
     return _handler
 
 
+async def _ws_ticket_stub(_request: web.Request) -> web.Response:
+    """The SPA asks for a ticket when login protection is on; the Ingress owns
+    both credentials and mints its own cell ticket during the WS proxy, so no
+    ticket is ever handed to the browser (avoiding a spurious 404)."""
+    return _json(200, {"success": True, "ticket": ""})
+
+
 async def _index(request: web.Request) -> web.StreamResponse:
     static_dir = request.app[CONFIG_KEY].static_dir
     if static_dir is None:
@@ -979,12 +1001,11 @@ async def create_app(
     app.router.add_delete("/auth/admin/users/{user_id}", admin_user_delete)
     app.router.add_post("/auth/remember/revoke", revoke_remember)
     app.router.add_get("/health", health)
+    app.router.add_get("/auth/ws-ticket", _ws_ticket_stub)
     if config.static_dir is not None:
         app.router.add_get("/", _index)
-        for name in sorted(_STATIC_FILES):
-            path = config.static_dir / name
-            if path.is_file():
-                app.router.add_get(f"/{name}", _favicon(path))
+        for name, path in _public_static_files(config).items():
+            app.router.add_get(f"/{name}", _favicon(path))
         for prefix in _STATIC_PREFIXES:
             directory = config.static_dir / prefix.rstrip("/")
             if directory.is_dir():
