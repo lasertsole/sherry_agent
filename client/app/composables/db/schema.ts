@@ -380,7 +380,7 @@ class HistoryDb extends Dexie {
   uploadCache!: Table<UploadCacheRow, number>;
 
   constructor() {
-    super('ema-history-cache');
+    super(cacheDbName());
     // version(1) is the fresh-start schema (no legacy user data to preserve);
     // later versions are additive table bumps, with no upgrade hooks.
     this.version(1).stores({
@@ -477,6 +477,30 @@ export interface AppFlag {
 export interface ShortcutRow {
   id: string;
   keys: string;
+}
+
+/**
+ * Resolve the Dexie database name for the active cell.
+ *
+ * Fleet hosts every cell on one origin, so IndexedDB is otherwise shared by all
+ * cells and empty-session placeholders, drafts and title overrides leak across
+ * them (a session created in `admin` showed up in `team-a` before its first
+ * message was persisted). The Ingress sets `sherry_tenant` before the SPA loads,
+ * and switching cells reloads the page, so scoping the database name to that
+ * cookie gives every cell its own local cache. A standalone cell has no such
+ * cookie and keeps the historical database name.
+ */
+export function cacheDbName(): string {
+  const fallback = 'ema-history-cache';
+  if (typeof document === 'undefined') return fallback;
+  const match = document.cookie.match(/(?:^|;\s*)sherry_tenant=([^;]+)/);
+  if (!match) return fallback;
+  try {
+    const tenant = decodeURIComponent(match[1]).trim();
+    return tenant ? `${fallback}--${tenant}` : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /**
