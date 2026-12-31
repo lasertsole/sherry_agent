@@ -16,8 +16,9 @@ Each task record (JSON array, JSONL, or `{"tasks": [...]}`) has:
 - `backend_requirement`: `semantic` or `pixel_ok`
 - `timeout_s`, optional `notes`
 
-The built-in 16 tasks drive a bundled Tk fixture app
-(`evals/desktop_cua/fixture_app.py`) so dry-run and local pixel smoke work
+The built-in 16 tasks drive bundled fixtures: pixel tasks use the Tk app
+(`evals/desktop_cua/fixture_app.py`), while semantic tasks use the GTK3 AT-SPI
+app (`evals/desktop_cua/fixture_gtk.py`), so dry-run and local smoke work
 without third-party apps. Pass a dataset under
 `DESKTOP_CUA_DATA_DIR` / `SHERRY_EVAL_DATA_ROOT/desktop_cua` /
 `evals/results/desktop_cua/data/` to evaluate real native apps.
@@ -63,7 +64,7 @@ per-task `tool_names`, `screenshot_refs`, `status`, `failure_kind`, and
 runs launchers in their own process group; task cleanup terminates the launched
 app. On Linux without `pyatspi`, the pixel backend supports screenshots,
 coordinates, keyboard, list_windows, and focus_app through X11; semantic tasks
-stay unjudged. Pixel tasks need a vision-capable main model (screenshots are
+stay unjudged until the AT-SPI semantic environment below is present. Pixel tasks need a vision-capable main model (screenshots are
 native image content) or a semantic backend; a text-only model cannot inspect
 screenshot-only state reliably. DeepSeek's client stringifies `role=tool` list
 content, so `ReasoningDeepSeekChat` lifts tool `image_url` blocks into a

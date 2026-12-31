@@ -144,10 +144,10 @@
 
 ## 八、落地状态（2026-12-31）
 
-- 已新增 `evals/desktop_cua/`：`fixtures.py`（16 个内置题、schema、加载校验）、`verifiers.py`（artifact/check_state/window_title，fail-closed）、`suite.py`（dry-run/host runner、报告字段、批量与任务选择）、`fixture_app.py`（Tk 本地夹具）和 `README.md`；已注册 `evals/evals.py desktop_cua`。
-- 环境搭建：`scripts/dev/desktop_cua_env.py` 支持 `smoke/start/status/stop`；`smoke` 在独立 Xvfb + openbox 上实际驱动 fixture app 并通过产物校验；Linux 无 `pyatspi` 时走 pixel，semantic 题 UNJUDGED。
+- 已新增 `evals/desktop_cua/`：`fixtures.py`（16 个内置题、schema、加载校验）、`verifiers.py`（artifact/check_state/window_title，fail-closed）、`suite.py`（dry-run/host runner、报告字段、批量与任务选择）、`fixture_app.py`（Tk pixel 夹具）、`fixture_gtk.py`（GTK AT-SPI semantic 夹具）和 `README.md`；已注册 `evals/evals.py desktop_cua`。
+- 环境搭建：`scripts/dev/desktop_cua_env.py` 支持 `smoke/smoke-semantic/start/status/stop`；`smoke` 在独立 Xvfb + openbox 上验证 pixel 链路，`smoke-semantic` 自动在 `dbus-run-session` 下验证 GTK + `pyatspi` semantic 链路。
 - 视觉链路修复（2026-12-31）：DeepSeek 客户端会把 `role=tool` 的列表内容序列化为字符串；`ReasoningDeepSeekChat` 现将工具截图 `image_url` 提升到尾部 `user` 多模态消息，并补 `deepseek/deepseek-flash` 的 `supports_images=true` 声明。实测 `deepseek-flash` + `desktop_cua` pixel 任务 `desktop-type-save` 得到 `verified=1/1`（17.2s）。
-- 记录限制：当前开发机无 `pyatspi`，semantic 题仍按 UNJUDGED 处理；`tests/evals/test_desktop_cua_suite.py` 已覆盖 schema、verifier、dry-run、报告和错误路径。
+- semantic 本机落地（2026-12-31，`403ad274`）：本机补齐 AT-SPI + Python 3.13 PyGObject，semantic 题使用 `fixture_gtk.py`，全量 16 题 16/16 verified（225.9s，估算 `$0.1256`，0 unjudged）；无 AT-SPI 的主机仍按 `unjudged` fail-closed，环境命令见 `evals/desktop_cua/README.md`。
 
 ---
 

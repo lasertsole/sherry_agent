@@ -3,6 +3,7 @@
 
 Commands:
     uv run --no-sync python scripts/dev/desktop_cua_env.py smoke
+    uv run --no-sync python scripts/dev/desktop_cua_env.py smoke-semantic --display :117
     uv run --no-sync python scripts/dev/desktop_cua_env.py start --display :101
     uv run --no-sync python scripts/dev/desktop_cua_env.py status --display :101
     uv run --no-sync python scripts/dev/desktop_cua_env.py stop --display :101
@@ -10,7 +11,10 @@ Commands:
 The smoke command starts Xvfb + openbox on an isolated display, launches the
 Tk fixture app from ``evals.desktop_cua.fixture_app``, and exercises
 list_windows/focus_app/screenshot/type/press_key against a real output file.
-Everything is cleaned up on exit and no existing desktop is touched.
+``smoke-semantic`` re-execs under ``dbus-run-session``, launches the GTK fixture
+from ``evals.desktop_cua.fixture_gtk``, and validates ``get_state``/``set_value``/
+``check_state`` through the product's Linux AT-SPI backend. Everything is
+cleaned up on exit and no existing desktop is touched.
 """
 
 from __future__ import annotations
