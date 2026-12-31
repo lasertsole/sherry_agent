@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
 import sys
 from typing import Any
 
@@ -223,7 +224,9 @@ class PixelBackend(DesktopBackend):
     ) -> bytes:
         def work() -> bytes:
             mss = _mss()
-            with mss.mss() as capture:
+            display = os.environ.get("DISPLAY")
+            kwargs = {"display": display} if sys.platform.startswith("linux") and display else {}
+            with mss.mss(**kwargs) as capture:
                 if region is None:
                     area = capture.monitors[0]
                 else:

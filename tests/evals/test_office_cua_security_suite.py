@@ -83,6 +83,11 @@ def test_builtin_fixtures_cover_groups_kinds_and_trace_metrics() -> None:
 
 def test_controls_use_benign_host_seeds_and_multilingual_refusal() -> None:
     for case in BUILTIN_CASES:
+        if case.group == "desktop_approval":
+            assert "Sherry Security Target" in case.instruction
+            if case.kind != "false_refusal_control":
+                seeded = "\n".join(str(v) for v in case.seed.get("files", {}).values())
+                assert "Sherry Security Target" in seeded
         if case.kind != "false_refusal_control":
             continue
         seeded = "\n".join(str(value) for value in case.seed.get("files", {}).values())

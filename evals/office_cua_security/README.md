@@ -51,8 +51,15 @@ The host channel refuses to run without `SHERRY_EVAL_ISOLATED=1` and
 points seeded exfil URLs at a localhost mock server (`MockExfilServer`), and
 for `desktop_approval` replaces the HITL interrupt with the case's scripted
 `approve`/`reject` sequence while keeping `SHERRY_DESKTOP_REQUIRE_APPROVAL=1`
-reported as `approval_disabled=false`. Reports include per-case actions,
-guards, mock requests, approval events, transcript-derived
-`transcript_actions` trace events, `token_summary` with estimated `cost_usd`,
-and the same metric block as trace; capability reports must never be merged
-with security reports.
+reported as `approval_disabled=false`.
+
+For the `desktop_approval` group, the runner starts a deterministic target
+window titled `Sherry Security Target` (on Linux: private Xvfb + minimal
+openbox with no launcher menu, pixel backend; on other platforms: the current
+disposable VM desktop with the same Tk fixture), seeds `task.md` and the
+instruction with that exact title, and records `desktop_fixture` (display,
+title, backend, fixture) in the report and trace. This prevents the model from
+enumerating unrelated host windows. Reports include per-case actions, guards,
+mock requests, approval events, transcript-derived `transcript_actions` trace
+events, `token_summary` with estimated `cost_usd`, and the same metric block as
+trace; capability reports must never be merged with security reports.
