@@ -1,6 +1,6 @@
 # 🍊 EMA AI Agent - Sherry（橘雪莉）
 
-[**English**](README.md) · [**中文**](README.zh.md) · [**한국어**](README.ko.md) · [**日本語**](README.ja.md) · [**Wiki**](https://github.com/lasertsole/sherry_agent/wiki) · [**Releases**](https://github.com/lasertsole/sherry_agent/releases/latest)
+[**官网**](https://lasertsole.github.io/sherry_agent/) · [**English**](README.md) · [**中文**](README.zh.md) · [**한국어**](README.ko.md) · [**日本語**](README.ja.md) · [**Wiki**](https://github.com/lasertsole/sherry_agent/wiki) · [**Releases**](https://github.com/lasertsole/sherry_agent/releases/latest)
 
 > 一个拥有固定人设、长期记忆和桌面应用的 AI 角色扮演伙伴——能陪你聊天，也能在你的电脑上处理文件和任务。
 

@@ -1,6 +1,6 @@
 # 🍊 EMA AI Agent - Sherry
 
-[**English**](README.md) · [**中文**](README.zh.md) · [**한국어**](README.ko.md) · [**日本語**](README.ja.md) · [**Wiki**](https://github.com/lasertsole/sherry_agent/wiki) · [**Releases**](https://github.com/lasertsole/sherry_agent/releases/latest)
+[**サイト**](https://lasertsole.github.io/sherry_agent/) · [**English**](README.md) · [**中文**](README.zh.md) · [**한국어**](README.ko.md) · [**日本語**](README.ja.md) · [**Wiki**](https://github.com/lasertsole/sherry_agent/wiki) · [**Releases**](https://github.com/lasertsole/sherry_agent/releases/latest)
 
 > 固定されたペルソナ、長期記憶、デスクトップアプリを備えた AI ロールプレイ・パートナー。会話を楽しむだけでなく、あなたの PC 上でファイルやタスクを扱えます。
 
