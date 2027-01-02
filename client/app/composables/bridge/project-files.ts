@@ -1,12 +1,10 @@
 /**
- * Project file browser bridge calls (`/project/tree` + `/project/file`) and the
- * system folder picker (`/system/dirs`).
+ * Project file browser bridge calls (`/project/tree` + `/project/file`).
  *
  * The tree calls are session-scoped like every other session API: the backend
- * resolves the paths inside that session's project directory only. The folder
- * picker deliberately is not — choosing a NEW project root starts outside the
- * current one — and answers the directory names of one absolute path, nothing
- * else (no files, no contents).
+ * resolves the paths inside that session's project directory only. There is no
+ * filesystem-enumeration call here — the folder dialog takes one absolute path
+ * and lets `PUT /sessions/project` validate it.
  *
  * @module bridge/project-files
  */
@@ -124,54 +122,4 @@ export async function fetchProjectFileBlob(sessionId: string, path: string): Pro
   }
   const mime = resp.headers.get('Content-Type')?.split(';')[0]?.trim() || 'application/octet-stream';
   return { bytes: await resp.arrayBuffer(), mime };
-}
-
-/** One subdirectory of a system folder level. */
-export interface SystemDirEntry {
-  name: string;
-  /** Absolute path of the child (what the picker binds when confirmed). */
-  path: string;
-}
-
-/** Response of `GET /system/dirs`. */
-export interface SystemDirLevel {
-  roots?: string[];
-  /** Absolute, symlink-resolved path of the level. */
-  path: string;
-  /** Parent directory, or null at the filesystem root (the "go up" stop). */
-  parent: string | null;
-  entries: SystemDirEntry[];
-  truncated: boolean;
-  total: number;
-}
-
-/**
- * List the subdirectories of one absolute path (the project-directory picker).
- *
- * @param path Absolute directory; '' starts at the server user's home.
- */
-export async function fetchSystemDirs(path = ''): Promise<SystemDirLevel> {
-  const res = await fetchApiPayload<{
-    path?: string;
-    parent?: string | null;
-    roots?: string[];
-    entries?: SystemDirEntry[];
-    truncated?: boolean;
-    total?: number;
-  }>({
-    url: '/system/dirs',
-    opts: { path },
-    method: 'get'
-  });
-  if (!res || typeof res.path !== 'string' || !Array.isArray(res.entries)) {
-    throw new Error('system folder request failed');
-  }
-  return {
-    path: res.path ?? path,
-    parent: res.parent ?? null,
-    roots: res.roots ?? [],
-    entries: res.entries ?? [],
-    truncated: res.truncated === true,
-    total: res.total ?? (res.entries ?? []).length
-  };
 }

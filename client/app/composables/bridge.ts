@@ -78,16 +78,9 @@ export {
   updateAccountRequest
 } from './bridge/auth';
 
-// ── Project files + system folder picker ────────────────
-export type {
-  ProjectTreeEntry,
-  ProjectTreeLevel,
-  ProjectFileContent,
-  ProjectFileBlob,
-  SystemDirEntry,
-  SystemDirLevel
-} from './bridge/project-files';
-export { fetchProjectTree, fetchProjectFile, fetchProjectFileBlob, fetchSystemDirs } from './bridge/project-files';
+// ── Project files ───────────────────────────────────────
+export type { ProjectTreeEntry, ProjectTreeLevel, ProjectFileContent, ProjectFileBlob } from './bridge/project-files';
+export { fetchProjectTree, fetchProjectFile, fetchProjectFileBlob } from './bridge/project-files';
 
 // ── System prompt ───────────────────────────────────────
 export {

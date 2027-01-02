@@ -4176,10 +4176,6 @@
       "asserting": 3,
       "tests": 3
     },
-    "tests/server/test_system_folders.py": {
-      "asserting": 17,
-      "tests": 17
-    },
     "tests/server/test_token_budget_settings.py": {
       "asserting": 15,
       "tests": 15

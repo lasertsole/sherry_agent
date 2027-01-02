@@ -498,16 +498,13 @@ Both panels keep their state in
 Choosing a directory is one action with two runtimes: the desktop build (Tauri)
 opens the OS folder dialog (`app/utils/project-directory.ts` →
 `@tauri-apps/plugin-dialog`), the browser build opens the in-app picker
-(`ProjectDirectoryPicker.vue`) — a browser cannot hand out an absolute path, so
-there is no typing channel. That picker is the one deliberate exception to the
-in-root rule (`GET /system/dirs`, `server/service/system_folders_service.py`):
-it lists the direct **subdirectories** of one absolute path (names only, no
-files, no contents; `FILE_BROWSER` caps the level) and sits behind the same
-gateway auth/CORS/CSRF middleware as every other route. The path must be inside
-an allowed browse root — the server user's home, the process default project
-directory and `TEMP_DIR`, extended by `SHERRY_DIR_PICKER_ROOTS`
-(os.pathsep-separated) — so the endpoint is not a whole-disk enumeration
-oracle; ``parent`` is omitted when the go-up target would be refused. The toolbar's files
+(`ProjectDirectoryPicker.vue`). That dialog takes ONE typed or pasted absolute
+path and never enumerates the server's filesystem: the value goes straight to
+`PUT /sessions/project`, which is the only authority on validity (absolute,
+existing, `Path.resolve()`-normalised). There is deliberately NO route that
+lists an arbitrary path — `GET /system/dirs`, its allowed-root allowlist and the
+`SHERRY_DIR_PICKER_ROOTS` escape hatch were removed — so the API cannot be
+turned into a directory oracle on a server deployment. The toolbar's files
 button (`pages/home/index.vue`) exists only while a session is open AND its
 project directory is bound — the tree it opens is scoped to both, so an unbound
 session shows no control at all (nothing to press, no empty picker) — and the

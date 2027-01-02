@@ -353,15 +353,9 @@
       "pendingLabel": "保留中",
       "unbound": "プロジェクトディレクトリ未設定",
       "pickerCancel": "キャンセル",
-      "pickerEmpty": "このフォルダーにサブフォルダーはありません",
-      "pickerHome": "ホーム",
       "pickerAddress": "プロジェクトの絶対パスを入力または貼り付け",
-      "pickerLocations": "参照先",
-      "pickerLoadFailed": "このフォルダーを読み取れませんでした",
       "pickerSelect": "このフォルダーを選択",
-      "pickerTitle": "プロジェクトディレクトリを選択",
-      "pickerTruncated": "先頭 {shown} 件のみ表示（全 {total} 件）",
-      "pickerUp": "上の階層へ"
+      "pickerTitle": "プロジェクトディレクトリを選択"
     },
     "highRiskGuard": "高リスク保護",
     "sessionSettings": "セッション設定",

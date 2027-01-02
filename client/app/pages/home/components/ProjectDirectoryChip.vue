@@ -55,9 +55,8 @@
 
       <div class="flex flex-col gap-1">
         <!-- One action, two runtimes: the desktop build opens the OS folder
-             dialog, the browser build opens the in-app folder picker (a browser
-             cannot hand out an absolute path, so it browses the server's
-             filesystem through `/system/dirs` instead of typing one). -->
+             dialog, the browser build opens the in-app picker, which takes ONE
+             absolute path and never enumerates the server's filesystem. -->
         <Button
           :label="t('toolbar.projectDirectory.browse')"
           icon="pi pi-folder-open"
