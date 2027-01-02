@@ -15,7 +15,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 FRONTEND_SUFFIXES = (".css", ".rs", ".js", ".ts", ".mjs", ".vue")
-FRONTEND_ALLOWLIST = frozenset({"scripts/version.mjs"})
+# docs/ is the GitHub Pages landing page deployed by pages.yml; index.html
+# references app.js and styles.css as its static assets.
+FRONTEND_ALLOWLIST = frozenset({"scripts/version.mjs", "docs/app.js", "docs/styles.css"})
 SKILL_ALLOWLIST = frozenset({"vendor/ldw/skills/dynamic-workflow/SKILL.md"})
 
 

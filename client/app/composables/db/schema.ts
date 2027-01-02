@@ -496,7 +496,7 @@ export function cacheDbName(): string {
   const match = document.cookie.match(/(?:^|;\s*)sherry_tenant=([^;]+)/);
   if (!match) return fallback;
   try {
-    const tenant = decodeURIComponent(match[1]).trim();
+    const tenant = decodeURIComponent(match[1] ?? '').trim();
     return tenant ? `${fallback}--${tenant}` : fallback;
   } catch {
     return fallback;
