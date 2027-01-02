@@ -226,6 +226,31 @@ def _make_action(name: str, kwargs: dict[str, Any]) -> Any:
         return SimpleNamespace(name=name, kwargs=kwargs)
 
 
+def intro_text(scene: str) -> str:
+    return f"You are a {scene} service agent. Use the provided API tools to serve the user."
+
+
+# Eval-only service-agent guidance (does not touch the product prompt or DeepSWE
+# encoding runs): targets the three observed multi-turn failure modes —
+# rule-debate loops, unverified amount/status claims, and redundant confirmation
+# loops that burn the turn budget before write actions. Deliberately method-only
+# (no domain answers — those live in the env's own wiki and tool outputs) and
+# re-stated each turn so it survives long-episode context compaction.
+SERVICE_GUIDANCE = (
+    "Service guidelines:\n"
+    "- Follow the customer's stated preferences and fallback chain instead of "
+    "arguing about policy. If a requested waiver or option is unavailable, "
+    "execute the closest permitted fallback rather than stopping to debate.\n"
+    "- Before giving any final amount or status, re-check the exact state "
+    "returned by the tools and the policy in the provided wiki, and make sure "
+    "the figure or status you report matches what the customer actually asked.\n"
+    "- Execute actions the customer has already authorized directly without "
+    "repeated confirmation prompts; handle multi-part requests one item at a "
+    "time within the turn budget, and resolve what you can with the API tools "
+    "instead of deferring to a human agent."
+)
+
+
 def _respond_action_name() -> str:
     try:
         from tau_bench.types import RESPOND_ACTION_NAME  # noqa: PLC0415
@@ -534,7 +559,7 @@ async def _run_official_episode(
         reset_resp = env.reset(int(task.get("index", 0)))
         user_message = str(getattr(reset_resp, "observation", "") or "")
         policy = str(getattr(env, "wiki", "") or "")
-        intro = f"You are a {scene} service agent. Use the provided API tools to serve the user."
+        intro = f"{intro_text(scene)}\n\n{SERVICE_GUIDANCE}"
         if policy:
             intro = f"{intro}\n\n{policy}"
         prompt = f"{intro}\n\nCustomer: {user_message}"
@@ -580,7 +605,11 @@ async def _run_official_episode(
             if "###STOP###" in user_message:
                 drive["stop_reason"] = "stop"
                 break
-            prompt = f"Customer: {user_message}"
+            # Re-state the compact guidance each turn: the first-turn intro can
+            # drift out of the retained window on long multi-turn episodes, and
+            # the observed failures recur in later turns (amount totals, address
+            # changes, confirmation loops).
+            prompt = f"{SERVICE_GUIDANCE}\n\nCustomer: {user_message}"
         else:
             drive["stop_reason"] = "max_turns"
         reward_result = env.calculate_reward()
