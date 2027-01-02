@@ -196,10 +196,7 @@ async def _active_tenant(request: web.Request, claims: dict[str, Any]) -> str | 
 
 
 _STATIC_EXTENSIONS = frozenset(
-    {
-        ".css", ".gif", ".ico", ".jpeg", ".jpg", ".js", ".json", ".png",
-        ".svg", ".txt", ".webmanifest", ".webp", ".woff", ".woff2",
-    }
+    ".css .gif .ico .jpeg .jpg .js .json .png .svg .txt .webmanifest .webp .woff .woff2".split()
 )
 _STATIC_PREFIXES = ("_nuxt/", "_ipx/", "assets/")
 
