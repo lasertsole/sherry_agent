@@ -353,15 +353,9 @@
       "pendingLabel": "待生效",
       "unbound": "未绑定项目目录",
       "pickerCancel": "取消",
-      "pickerEmpty": "此文件夹内没有子文件夹",
-      "pickerHome": "主目录",
       "pickerAddress": "输入或粘贴项目绝对路径",
-      "pickerLocations": "可浏览的位置",
-      "pickerLoadFailed": "无法读取该文件夹",
       "pickerSelect": "选择此文件夹",
-      "pickerTitle": "选择项目目录",
-      "pickerTruncated": "仅显示前 {shown} 个（共 {total} 个）",
-      "pickerUp": "上一级"
+      "pickerTitle": "选择项目目录"
     },
     "highRiskGuard": "高危防护",
     "sessionSettings": "会话设置",

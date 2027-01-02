@@ -353,15 +353,9 @@
       "pendingLabel": "대기 중",
       "unbound": "프로젝트 디렉터리 미설정",
       "pickerCancel": "취소",
-      "pickerEmpty": "이 폴더에는 하위 폴더가 없습니다",
-      "pickerHome": "홈",
       "pickerAddress": "프로젝트 절대 경로 입력 또는 붙여넣기",
-      "pickerLocations": "탐색 위치",
-      "pickerLoadFailed": "이 폴더를 읽을 수 없습니다",
       "pickerSelect": "이 폴더 선택",
-      "pickerTitle": "프로젝트 디렉터리 선택",
-      "pickerTruncated": "처음 {shown}개만 표시 (전체 {total}개)",
-      "pickerUp": "상위 폴더"
+      "pickerTitle": "프로젝트 디렉터리 선택"
     },
     "highRiskGuard": "고위험 보호",
     "sessionSettings": "세션 설정",

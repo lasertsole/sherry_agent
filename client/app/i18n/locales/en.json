@@ -353,15 +353,9 @@
       "pendingLabel": "Pending",
       "unbound": "No project directory bound",
       "pickerCancel": "Cancel",
-      "pickerEmpty": "No subfolders here",
-      "pickerHome": "Home",
       "pickerAddress": "Enter or paste an absolute project path",
-      "pickerLocations": "Browse locations",
-      "pickerLoadFailed": "This folder could not be read",
       "pickerSelect": "Use this folder",
-      "pickerTitle": "Choose a project directory",
-      "pickerTruncated": "Showing the first {shown} of {total}",
-      "pickerUp": "Up one level"
+      "pickerTitle": "Choose a project directory"
     },
     "highRiskGuard": "High-risk guard",
     "sessionSettings": "Session settings",

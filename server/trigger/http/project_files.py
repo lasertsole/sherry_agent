@@ -1,5 +1,4 @@
-"""Project file browsing routes (``GET /project/tree`` + ``/project/file``) and
-the system folder picker (``GET /system/dirs``).
+"""Project file browsing routes (``GET /project/tree`` + ``/project/file``).
 
 The tree is lazy: one directory level per call (a recursive tree with inline
 contents — the skills endpoint's shape — cannot serve a real project). Both tree
@@ -7,9 +6,9 @@ routes resolve inside the session's project directory only; auth, CORS and CSRF
 are inherited from the global middleware, and the blocking filesystem work runs
 in a worker thread.
 
-``/system/dirs`` is the one deliberate exception to the in-root rule: choosing a
-NEW project root starts outside the current one, so it lists an absolute path's
-direct subdirectories (names only — no files, no contents) for the picker.
+There is deliberately NO route that enumerates the filesystem outside the
+session's project directory: the browser build's folder dialog takes one typed
+absolute path and the server validates it on ``PUT /sessions/project``.
 """
 
 import asyncio
@@ -24,7 +23,6 @@ from server.service.project_files_service import (
     read_file,
     read_file_bytes,
 )
-from server.service.system_folders_service import list_subdirectories
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, not_found, ok, to_text_response
 
@@ -66,36 +64,6 @@ async def project_tree_handler(request):
             "session_id": session_id,
             "root": level.root,
             "path": level.path,
-            "entries": level.entries,
-            "truncated": level.truncated,
-            "total": level.total,
-        }
-    )
-
-
-@app.get("/system/dirs")
-async def system_dirs_handler(request):
-    """List the subdirectories of one absolute path — the project-directory picker.
-
-    Query: ``path`` (absolute; empty = the server user's home directory). Answers
-    ``{path, parent, entries, truncated, total}`` with ``entries`` carrying
-    ``{name, path}`` for directories only, so the browser build can offer a
-    folder dialog without a filesystem API of its own.
-    """
-    query = request.query_params or {}
-    # Percent-encoded like every other query value (`/home/me/My%20Proj`).
-    raw_path = unquote(query.get("path", "") or "")
-    try:
-        level = await asyncio.to_thread(list_subdirectories, raw_path or None)
-    except FileBrowserError as exc:
-        logger.info("system dirs refused: path={} reason={}", raw_path, exc.reason)
-        return _refusal(exc)
-    return ok(
-        {
-            "success": True,
-            "path": level.path,
-            "parent": level.parent,
-            "roots": level.roots,
             "entries": level.entries,
             "truncated": level.truncated,
             "total": level.total,
